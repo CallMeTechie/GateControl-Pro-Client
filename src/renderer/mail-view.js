@@ -2008,8 +2008,28 @@
 			const chips = MS.todoChips(ai, features());
 			if (chips.length) {
 				const row = el('div', { class: 'ml-ai-todos' });
+				const kindIcon = (c) => icon(c.kind === 'question' ? 'reply' : c.kind === 'amount' ? 'file' : 'check', 14);
 				for (const c of chips) {
-					if (c.calendar) {
+					if (c.task) {
+						// Mail 1.19.0: a suggestion — „Als Aufgabe übernehmen“ / „Aus den Aufgaben nehmen“ (and the family calendar) in its menu
+						const kids = [c.calendar ? icon('calendar', 14) : kindIcon(c), el('span', { text: c.text })];
+						if (c.taken) kids.push(icon('check', 13));
+						row.append(el('button', {
+							type: 'button', class: `ml-chip ml-todo${c.taken ? ' is-taken' : ''}`, 'aria-haspopup': 'menu', 'data-index': String(c.index),
+							title: t(c.taken ? 'mail.ai.taken' : 'mail.ai.suggestion'),
+							on: { click: (e) => {
+								const b = e.currentTarget;
+								const r = b.getBoundingClientRect();
+								const items = [[c.taken ? 'mail.ai.untask' : 'mail.ai.task', c.taken ? 'close' : 'plus', () => taskTodo(m, c.index, !c.taken)]];
+								if (c.calendar) items.push(['mail.ai.toCalendar', 'calendar', async () => {
+									const res = await call(api.todo(m.id, c.index));
+									if (res && res.ok) toast(t('mail.ai.inCalendar', { where: res.where || '' }), 'success');
+									else toast(errText(res), 'error');
+								}]);
+								popMenu(r.left, r.bottom + 4, items);
+							} },
+						}, kids));
+					} else if (c.calendar) {
 						row.append(el('button', { type: 'button', class: 'ml-chip ml-todo', title: t('mail.ai.toCalendar'), on: { click: async (e) => {
 							const b = e.currentTarget;
 							b.disabled = true;
@@ -2019,12 +2039,27 @@
 							else toast(errText(r), 'error');
 						} } }, [icon('calendar', 14), el('span', { text: c.text })]));
 					} else {
-						row.append(el('span', { class: 'ml-chip ml-todo is-static' }, [icon(c.kind === 'question' ? 'reply' : c.kind === 'amount' ? 'file' : 'check', 14), el('span', { text: c.text })]));
+						row.append(el('span', { class: 'ml-chip ml-todo is-static' }, [kindIcon(c), el('span', { text: c.text })]));
 					}
 				}
 				card.append(row);
 			}
 			return card;
+		}
+
+		/** Mail 1.19.0: a to-do of the AI into „Notizen & Aufgaben“ (or out again) — shown at once, back on a refusal. */
+		async function taskTodo(m, index, on) {
+			const id = m.id;
+			const set = (v) => { if (S.read && S.read.message.id === id && S.read.ai) { S.read.ai = MS.withTaken(S.read.ai, index, v); renderPane(); } };
+			set(on);
+			const r = await call(api.todo(id, index, { action: on ? 'task' : 'untask' }));
+			if (r && r.ok) {
+				set(!!r.taken);
+				toast(t(r.taken ? 'mail.ai.tasked' : 'mail.ai.untasked'), 'success');
+			} else {
+				set(!on);
+				toast(errText(r), 'error');
+			}
 		}
 
 		function attCard(m, a, R) {

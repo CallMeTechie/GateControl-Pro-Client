@@ -165,6 +165,15 @@ describe('mail-state', () => {
     assert.deepEqual(MS.todoChips(ai, ['mail', 'familyCalendar']).map((c) => c.calendar), [true, false, false]);
     assert.deepEqual(MS.todoChips(ai, ['mail']).map((c) => c.calendar), [false, false, false]);
     assert.deepEqual(MS.todoChips({ status: 'none' }, []), []);
+    // Mail 1.19.0: suggestions — „Als Aufgabe übernehmen“ only with todoTasks, the state from `taken`, the server's index
+    const sg = { status: 'done', todos: [{ kind: 'task', text: 'Termin bestätigen', taken: true, index: 1 }, { kind: 'deadline', text: 'Zahlen', date: '2026-12-10', taken: false, index: 3 }] };
+    assert.deepEqual(MS.todoChips(sg, ['mail', 'todoTasks']).map((c) => [c.index, c.task, c.taken, c.calendar]), [[1, true, true, false], [3, true, false, false]]);
+    assert.deepEqual(MS.todoChips(sg, ['mail']).map((c) => [c.task, c.taken]), [[false, false], [false, false]]);
+    assert.deepEqual(MS.todoChips(ai, ['mail', 'todoTasks']).map((c) => c.index), [0, 1, 2], 'without index from the core: the order');
+    assert.deepEqual(MS.withTaken(sg, 3, true).todos.map((x) => x.taken), [true, true]);
+    assert.deepEqual(MS.withTaken(sg, 1, false).todos.map((x) => x.taken), [false, false]);
+    assert.equal(sg.todos[0].taken, true, 'a new object');
+    assert.deepEqual(MS.withTaken(ai, 1, true).todos.map((x) => !!x.taken), [false, true, false]);
     assert.equal(MS.suggestionLine({ path: 'Finanzen › Strom', confidence: 0.95, reason: 'learned' }, t), 'mail.drive.inWhere(where=Finanzen › Strom) · mail.drive.reason.learned');
     assert.equal(MS.suggestionLine({ path: 'Team › Projekte', confidence: 0.64, reason: 'ai' }, t), 'mail.drive.inWhere(where=Team › Projekte) · mail.drive.sure(pct=64)');
   });

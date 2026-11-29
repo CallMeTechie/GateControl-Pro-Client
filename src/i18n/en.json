@@ -3183,7 +3183,13 @@
       "replies": "Reply suggestions",
       "toCalendar": "Add to the family calendar",
       "inCalendar": "Added: {{where}}",
-      "again": "Create again"
+      "again": "Create again",
+      "suggestion": "Suggested by the AI – click to take it over as a task",
+      "taken": "Taken over as a task – in „Notizen & Aufgaben“",
+      "task": "Take over as a task",
+      "untask": "Remove from the tasks",
+      "tasked": "Taken over as a task",
+      "untasked": "Removed from the tasks"
     },
     "att": {
       "open": "Open",
