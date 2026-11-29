@@ -156,6 +156,9 @@
 .ml-ai-todos { display: flex; flex-wrap: wrap; gap: 6px; }
 .ml-todo.is-static { cursor: default; color: var(--muted); }
 .ml-todo.on { background: var(--acc-bg); color: var(--acc-t); border-color: transparent; }
+/* Mail 1.19.0: taken over as a task into „Notizen & Aufgaben“ */
+.ml-todo.is-taken { border-color: var(--acc-t); }
+.ml-todo.is-taken > svg:last-child { color: var(--acc-t); }
 .ml-atts { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .ml-atts .ml-card { align-self: stretch; }
 .ml-att-top { display: flex; align-items: center; gap: 12px; min-width: 0; }

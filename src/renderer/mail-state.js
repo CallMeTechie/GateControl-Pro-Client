@@ -323,17 +323,29 @@
 
 	/**
 	 * The to-dos of the AI as chips: deadlines and events with a date → "In den Familienkalender" when the family
-	 * calendar is there ({ kind, text, index, calendar: true }); the others only show.
+	 * calendar is there ({ kind, text, index, calendar: true }); the others only show. Mail 1.19.0 (`todoTasks`): every
+	 * to-do is a suggestion — `task: true`, `taken` from the server („Als Aufgabe übernehmen“ / „Aus den Aufgaben
+	 * nehmen“). `index`: the position in the server's list (core ≥ todoTasks), else the order.
 	 */
 	function todoChips(ai, features) {
 		if (!ai || ai.status !== 'done') return [];
-		const cal = Array.isArray(features) && features.includes('familyCalendar');
-		return (ai.todos || []).map((td, index) => ({
-			index,
+		const has = (f) => Array.isArray(features) && features.includes(f);
+		const cal = has('familyCalendar');
+		const tasks = has('todoTasks');
+		return (ai.todos || []).map((td, i) => ({
+			index: Number.isInteger(td.index) && td.index >= 0 ? td.index : i,
 			kind: td.kind,
 			text: td.text,
 			calendar: cal && (td.kind === 'deadline' || td.kind === 'event') && !!td.date,
+			task: tasks,
+			taken: tasks && td.taken === true,
 		}));
+	}
+
+	/** Mail 1.19.0: the AI result with the to-do at server position `index` taken over (or not) — a new object. */
+	function withTaken(ai, index, taken) {
+		if (!ai || !Array.isArray(ai.todos)) return ai;
+		return { ...ai, todos: ai.todos.map((td, i) => ((Number.isInteger(td.index) && td.index >= 0 ? td.index : i) === index ? { ...td, taken: !!taken } : td)) };
 	}
 
 	/** "95 % sicher" of a suggestion (or null). */
@@ -1773,6 +1785,7 @@
 		rowActions,
 		actionCall,
 		todoChips,
+		withTaken,
 		confidence,
 		suggestionLine,
 		escapeHtml,

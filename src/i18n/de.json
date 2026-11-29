@@ -3183,7 +3183,13 @@
       "replies": "Antwortvorschläge",
       "toCalendar": "In den Familienkalender eintragen",
       "inCalendar": "Eingetragen: {{where}}",
-      "again": "Neu erstellen"
+      "again": "Neu erstellen",
+      "suggestion": "Vorschlag der KI – anklicken für „Als Aufgabe übernehmen“",
+      "taken": "Als Aufgabe übernommen – in „Notizen & Aufgaben“",
+      "task": "Als Aufgabe übernehmen",
+      "untask": "Aus den Aufgaben nehmen",
+      "tasked": "Als Aufgabe übernommen",
+      "untasked": "Aus den Aufgaben genommen"
     },
     "att": {
       "open": "Öffnen",
