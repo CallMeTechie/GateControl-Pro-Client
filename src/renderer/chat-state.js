@@ -891,6 +891,16 @@
 	}
 
 	/**
+	 * Whether an opened chat over a bridge is read again from the server: its link was not well when it was stored. The
+	 * state is the link's (per person and service); an older Messenger did not send such a chat again when the link came
+	 * back, so „hat die Brücke abgemeldet“ stayed in chats without a new message while others worked.
+	 */
+	function bridgeRecheck(c) {
+		const b = bridgeOf(c);
+		return !!b && b.state !== 'ok';
+	}
+
+	/**
 	 * Why a chat over a bridge takes nothing right now → null (it does) or { key, relink, warn }:
 	 * `key` is the text chat.bc.<key> ({{network}}), `relink` offers „Neu verknüpfen“ (Verknüpfte Dienste).
 	 */
@@ -2292,7 +2302,7 @@
 		replyPref, hasReplyPref, gcWayOf, replyChoices, replyFallback, onceWays, onceEntry, bridgeTakesLocation, plusMenu, placeMessageLine,
 		mergeNameOptions, mergeRequest, canMergeByHand, filterCandidates,
 		isChannel, channelEntryText, channelNetworks, filterChannels, hasOwnReaction, safeHref, linkify, richText, linkPreview, netGlyph,
-		bridgeOf, bridgeName, bridgeMark, bridgeLabel, bridgeNetworks, bridgeBlock, senderName, quoteName, senderKey, placeholderOf, placeholderText, bridgeFailure,
+		bridgeOf, bridgeName, bridgeMark, bridgeLabel, bridgeNetworks, bridgeBlock, bridgeRecheck, senderName, quoteName, senderKey, placeholderOf, placeholderText, bridgeFailure,
 		bridgeOutKind, bridgeTakesFiles, bridgeMediaRefusal, bridgeImageType, voiceMime, mediaTypeText,
 		NEW_CHAT_CC, newChatNumber, formatNumber, newChatServices, newChatState, newChatErrorState,
 		CONTACTS_NET, CONTACTS_FIRST, phoneKindText, contactPhonesSub, firstName, contactsShown, contactsService, contactChatError, startedLine,

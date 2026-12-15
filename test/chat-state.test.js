@@ -815,6 +815,15 @@ describe('chat-state: chats over a bridge (Messenger 1.14)', () => {
     assert.equal(CS.messageActions(msg(1, { mine: true, senderId: 7, createdAt: new Date(NOW - 60000).toISOString() }), direct(), ctx, NOW).edit, true);
   });
 
+  it('an opened chat over a bridge is read again while its stored link was not well (a stale „abgemeldet“)', () => {
+    const st = (state, extra = {}) => bridged({ bridge: { ...BRIDGE, state, ...extra } });
+    assert.equal(CS.bridgeRecheck(st('ok')), false);
+    assert.equal(CS.bridgeRecheck(st('ok', { closed: true })), false, 'closed is the chat\'s own, not the link\'s');
+    for (const s of ['logged_out', 'unreachable', 'unlinked', 'locked', 'off']) assert.equal(CS.bridgeRecheck(st(s)), true, s);
+    assert.equal(CS.bridgeRecheck(direct()), false);
+    assert.equal(CS.bridgeRecheck(null), false);
+  });
+
   it('why nothing goes out: the state of the link, with "Neu verknüpfen" where it helps', () => {
     assert.equal(CS.bridgeBlock(bridged()), null);
     assert.equal(CS.composerBlock(bridged()), null);
