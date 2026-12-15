@@ -156,7 +156,9 @@
 			title: name ? t('drive.vault.del.title', { name }) : t('drive.vault.del.titleLocked'),
 			facts: [plural(t, 'drive.vault.del.files', s.files), str(size)].filter(Boolean).join(' · '),
 			scope,
-			text: t(i.how === 'manage' ? 'drive.vault.del.textKeyless' : s.scope === 'mine' ? 'drive.vault.del.text' : 'drive.vault.del.textShared'),
+			text: t(i.how === 'manage' && s.keyless ? 'drive.vault.del.textKeyless' : s.scope === 'mine' ? 'drive.vault.del.text' : 'drive.vault.del.textShared'),
+			// Drive 1.37 'vaultPurge': why „LÖSCHEN“ is enough — an own approved device elsewhere, or managing the area
+			why: i.how === 'member' ? t('drive.vault.del.memberText') : i.how === 'manage' && !s.keyless ? t('drive.vault.del.manageText') : null,
 			offline: s.keyless ? null : t('drive.vault.del.offline'),
 			recovery: i.how === 'recovery',
 			recoveryText: i.how === 'recovery' ? t('drive.vault.del.recoveryText') : null,

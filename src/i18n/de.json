@@ -1679,7 +1679,8 @@
       "server": "Drive hat auf dem Server einen Fehler gemeldet ({{code}}). Bitte später erneut versuchen – bleibt es so, Drive auf dem Server aktualisieren.",
       "localOnly": "Dieser Ordner liegt nur auf „{{device}}“ – hier kann nichts hinein.",
       "localMoving": "Dieser Ordner wird gerade auf „{{device}}“ verschoben – Änderungen erst danach.",
-      "localNested": "Darunter liegt schon ein Ordner nur auf „{{device}}“."
+      "localNested": "Darunter liegt schon ein Ordner nur auf „{{device}}“.",
+      "vaultDelete": "Den Tresor selbst löschst du über „Tresor löschen …“."
     },
     "sync": {
       "title": "Ordner sichern",
@@ -2106,7 +2107,8 @@
         "restore": "kommt zurück",
         "revert": "alte Fassung",
         "trash": "Papierkorb",
-        "move": "Name/Ort"
+        "move": "Name/Ort",
+        "purge": "Endgültig"
       },
       "examples": "Beispiele",
       "more": "und {{count}} weitere",
@@ -2150,7 +2152,16 @@
       "lostDone": {
         "one": "1 ohne alte Fassung",
         "other": "{{count}} ohne alte Fassung"
-      }
+      },
+      "purge": {
+        "one": "1 seitdem neue Datei wird endgültig gelöscht",
+        "other": "{{count}} seitdem neue Dateien werden endgültig gelöscht"
+      },
+      "purged": {
+        "one": "1 endgültig gelöscht",
+        "other": "{{count}} endgültig gelöscht"
+      },
+      "purgeWarn": "Im Tresor gibt es keinen Papierkorb: Seitdem neue Dateien werden endgültig gelöscht und lassen sich danach nicht zurückholen."
     },
     "photos": {
       "title": "Fotos",
@@ -2503,7 +2514,9 @@
         "blockedHint": "Hole diese Ordner zuerst zurück auf den Server, oder exportiere und lösche sie auf dem jeweiligen Gerät.",
         "onDevice": "nur auf {{device}}",
         "someDevice": "einem Gerät",
-        "lockedFolder": "Gesperrter Ordner"
+        "lockedFolder": "Gesperrter Ordner",
+        "memberText": "Du hast ein freigegebenes Gerät für diesen Tresor – deshalb kannst du ihn auch von diesem PC aus löschen.",
+        "manageText": "Du verwaltest diesen Bereich – deshalb kannst du den Tresor auch ohne Schlüssel löschen."
       }
     },
     "docAi": {
@@ -2956,7 +2969,11 @@
         "undone": "Rückgängig gemacht",
         "undoExpired": "Das lässt sich nicht mehr rückgängig machen.",
         "undoRunning": "Der Auftrag läuft noch – Rückgängig geht erst danach.",
-        "undoNothing": "Da gibt es nichts rückgängig zu machen."
+        "undoNothing": "Da gibt es nichts rückgängig zu machen.",
+        "purge": {
+          "one": "1 Element endgültig gelöscht",
+          "other": "{{count}} Elemente endgültig gelöscht"
+        }
       },
       "photos": {
         "all": "Alle",
@@ -3473,7 +3490,21 @@
       "forgetText": "Mach das nur, wenn „{{device}}“ verloren ist. Der leere Ordner kommt in den Papierkorb, sein Inhalt ist dann nirgends mehr zu finden. Alle deine Geräte bekommen eine Mitteilung.",
       "forgetGo": "Platzhalter entfernen",
       "forgotten": "Platzhalter „{{name}}“ entfernt.",
-      "uploadHere": "Hierher hochladen"
+      "uploadHere": "Hierher hochladen",
+      "forgetTextPurge": "Mach das nur, wenn „{{device}}“ verloren ist. Der leere Ordner wird endgültig gelöscht, sein Inhalt ist dann nirgends mehr zu finden. Alle deine Geräte bekommen eine Mitteilung."
+    },
+    "purge": {
+      "menu": "Endgültig löschen",
+      "title": "„{{name}}“ endgültig löschen?",
+      "titleMany": {
+        "one": "1 Element endgültig löschen?",
+        "other": "{{count}} Elemente endgültig löschen?"
+      },
+      "textFile": "Die Datei wird sofort und unwiderruflich gelöscht – mit allen älteren Versionen.",
+      "textFolder": "Der Ordner wird mit allem, was darin liegt, sofort und unwiderruflich gelöscht – mit allen älteren Versionen.",
+      "textMany": "Die ausgewählten Elemente werden mit allem, was darin liegt, sofort und unwiderruflich gelöscht – mit allen älteren Versionen.",
+      "warn": "Im Tresor gibt es keinen Papierkorb und kein Rückgängig. Was du hier löschst, kann niemand wiederherstellen.",
+      "go": "Endgültig löschen"
     }
   },
   "mail": {

@@ -323,7 +323,7 @@ describe('page wiring', () => {
     const plurals = new Set(['drive.bulk.files', 'drive.bulk.folders', 'drive.bulk.drop.move', 'drive.bulk.drop.copy', 'drive.bulk.clip.cut', 'drive.bulk.clip.copied',
       'drive.bulk.menuTitle', 'drive.bulk.menuLabel', 'drive.bulk.linkTitle', 'drive.bulk.trashConfirm', 'drive.bulk.target.from', 'drive.bulk.target.count',
       'drive.bulk.conflict.title', 'drive.bulk.conflict.merges', 'drive.bulk.conflict.skipSub', 'drive.bulk.conflict.skipSubCopy', 'drive.bulk.blocked', 'drive.bulk.snack.move', 'drive.bulk.snack.copy',
-      'drive.bulk.snack.trash', 'drive.bulk.snack.restore', 'drive.bulk.op.move', 'drive.bulk.op.copy', 'drive.bulk.op.trash', 'drive.bulk.op.restore', 'drive.bulk.op.purge']);
+      'drive.bulk.snack.trash', 'drive.bulk.snack.purge', 'drive.bulk.snack.restore', 'drive.bulk.op.move', 'drive.bulk.op.copy', 'drive.bulk.op.trash', 'drive.bulk.op.restore', 'drive.bulk.op.purge']);
     for (const p of plurals) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
     assert.ok(keys.size > 90, `only ${keys.size} keys found`);
     for (const k of keys) {

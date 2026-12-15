@@ -397,6 +397,28 @@
 		return !!(me && Array.isArray(me.features) && me.features.includes(name));
 	}
 
+	// ── Deleting in a vault (Drive 1.37 'vaultPurge') ────
+
+	/** Does deleting `node` take it at once and for good — a node of a vault on a Drive with 'vaultPurge' (no trash, no undo)? */
+	function purgeOf(node, me) {
+		return !!(node && node.encrypted && hasFeature(me, 'vaultPurge'));
+	}
+
+	/**
+	 * The question before "Endgültig löschen" of one node or several (`items`) → { title, text, warn, go }: what goes
+	 * (a folder with everything in it, the older versions too), no trash and no undo in a vault.
+	 */
+	function purgeView(items, { t } = {}) {
+		const list = (Array.isArray(items) ? items : [items]).filter(Boolean);
+		const one = list.length === 1 ? list[0] : null;
+		return {
+			title: one ? t('drive.purge.title', { name: str(one.name) }) : plural(t, 'drive.purge.titleMany', list.length),
+			text: t(one ? (one.isDir ? 'drive.purge.textFolder' : 'drive.purge.textFile') : 'drive.purge.textMany'),
+			warn: t('drive.purge.warn'),
+			go: t('drive.purge.go'),
+		};
+	}
+
 	// ── Time travel (Drive 1.7) ─────────────────────────
 
 	const TT_PRESETS = [
@@ -442,18 +464,19 @@
 	}
 
 	/**
-	 * The preview → { empty, lines: [string], sample: [{ op, name, path }], limited: string|null }:
-	 * what comes back, gets the old content, goes into the trash, is moved.
+	 * The preview → { empty, lines: [string], sample: [{ op, name, path }], limited: string|null, forGood }:
+	 * what comes back, gets the old content, goes into the trash (Drive 1.37, a folder of a vault: for good), is moved.
 	 */
 	function timeTravelView(p, { t, locale } = {}) {
 		const x = p || {};
 		const lines = [];
+		const forGood = x.forGood === true;
 		if (x.restore) lines.push(plural(t, 'drive.tt.restore', x.restore));
 		if (x.revert) lines.push(plural(t, 'drive.tt.revert', x.revert));
-		if (x.trash) lines.push(plural(t, 'drive.tt.trash', x.trash));
+		if (x.trash) lines.push(plural(t, forGood ? 'drive.tt.purge' : 'drive.tt.trash', x.trash));
 		if (x.move) lines.push(plural(t, 'drive.tt.move', x.move));
 		const sample = (Array.isArray(x.sample) ? x.sample : []).slice(0, 8).map((s) => ({
-			op: ['restore', 'revert', 'trash', 'move'].includes(s.op) ? t(`drive.tt.op.${s.op}`) : '',
+			op: ['restore', 'revert', 'trash', 'move'].includes(s.op) ? t(`drive.tt.op.${forGood && s.op === 'trash' ? 'purge' : s.op}`) : '',
 			name: str(s.name),
 			path: str(s.path),
 		}));
@@ -468,6 +491,9 @@
 			sample,
 			more: Math.max(0, (Number(x.total) || 0) - sample.length),
 			limited: x.limited ? t('drive.tt.limited', { since: Number.isFinite(x.historySince) ? longWhen(x.historySince, locale) : '—' }) : null,
+			// Drive 1.37: what is new since goes for good — no "nichts geht verloren", and its undo cannot bring it back
+			forGood,
+			safe: forGood ? t('drive.tt.purgeWarn') : t('drive.tt.safe'),
 		};
 	}
 
@@ -483,13 +509,13 @@
 		}));
 	}
 
-	/** The result → "Zurückgesetzt: 3 zurückgeholt, …" (undo: "Rückgängig gemacht: …"). */
-	function timeTravelResultText(r, t, { undo = false } = {}) {
+	/** The result → "Zurückgesetzt: 3 zurückgeholt, …" (undo: "Rückgängig gemacht: …"; forGood: "… endgültig gelöscht"). */
+	function timeTravelResultText(r, t, { undo = false, forGood = false } = {}) {
 		const x = r || {};
 		const parts = [];
 		if (x.restored) parts.push(plural(t, 'drive.tt.restored', x.restored));
 		if (x.reverted) parts.push(plural(t, 'drive.tt.reverted', x.reverted));
-		if (x.trashed) parts.push(plural(t, 'drive.tt.trashed', x.trashed));
+		if (x.trashed) parts.push(plural(t, forGood ? 'drive.tt.purged' : 'drive.tt.trashed', x.trashed));
 		if (x.moved) parts.push(plural(t, 'drive.tt.moved', x.moved));
 		if (x.failed) parts.push(plural(t, 'drive.tt.failed', x.failed));
 		if (x.lost) parts.push(plural(t, 'drive.tt.lostDone', x.lost));
@@ -755,6 +781,8 @@
 		if (code === 'local_only' || code === 'local_moving' || code === 'local_nested') {
 			return t(`drive.err.${code === 'local_moving' ? 'localMoving' : code === 'local_nested' ? 'localNested' : 'localOnly'}`, { device: str(res.deviceName) || t('drive.local.otherDevice') });
 		}
+		// Drive 1.37 'vaultPurge': a vault's own folder goes only by „Tresor löschen …“
+		if (code === 'forbidden' && res.reason === 'vault_delete') return t('drive.err.vaultDelete');
 		if (code === 'conflict' && res.reason === 'purge_pending') {
 			const at = typeof res.purgeAt === 'string' ? Date.parse(res.purgeAt) : NaN;
 			return Number.isFinite(at) ? t('drive.local.forgetLater', { date: longWhen(at, res.locale) }) : t('drive.local.forgetLaterAny');
@@ -769,7 +797,7 @@
 		plural, extOf, kindOf, badgeOf, formatBytes, when,
 		validName, nameError,
 		sortAreas, areaLabel, areaHint, usage, currentArea, accessOf,
-		crumbs, rowView, localView, sortQuery, TYPE_ORDER, typeRank, sortRows, docAiSwitch, withDocAi, actionsFor, officeMode, OFFICE_EXTS, hasPortalLinks, hasFeature,
+		crumbs, rowView, localView, sortQuery, TYPE_ORDER, typeRank, sortRows, docAiSwitch, withDocAi, actionsFor, officeMode, OFFICE_EXTS, hasPortalLinks, hasFeature, purgeOf, purgeView,
 		localInputValue, parseLocalInput, timeTravelPresets, timeTravelError, longWhen, timeTravelView, timeTravelLinked, timeTravelResultText,
 		liveRelevant, throttle, guardView, folderQueuedText,
 		linkModes, pinOk, linkRequest, linkView,

@@ -337,7 +337,8 @@
 		/**
 		 * Verschieben / Kopieren / In den Papierkorb for `items`: (target dialog) → check → (the question) → the job.
 		 * @param {object} p - { op: 'move'|'copy'|'trash', items, target?: { folderId, path, name }, from?, startId?, vault?,
-		 *   vaultRoot?, canMove?, canCopy?, confirm?: boolean (trash: ask first — an older Drive has no "Rückgängig") }
+		 *   vaultRoot?, canMove?, canCopy?, confirm?: boolean (trash: ask first — an older Drive has no "Rückgängig"),
+	 *   purge?: boolean (trash of nodes of a vault, Drive 1.37 'vaultPurge': always asked first — „Endgültig löschen“) }
 		 * @returns {Promise<object|null>} the job's row once started
 		 */
 		async function run(p) {
@@ -351,7 +352,7 @@
 				op = target.mode;
 			}
 			if (op === 'copy' && !(has('bulk') && has('copyServer'))) { toast(t(has('bulk') ? 'drive.bulk.why.needsGc' : 'drive.bulk.why.needs112'), 'error'); return null; }
-			if (op === 'trash' && p.confirm) {
+			if (op === 'trash' && p.confirm && !p.purge) {
 				const yes = await confirmTrash(items);
 				if (!yes) return null;
 			}
@@ -376,8 +377,11 @@
 			} else if (blocked.size) {
 				toast(BS.blockedText(check.blocked, t), 'info');
 			}
+			// Drive 1.37 'vaultPurge': nodes of a vault go for good (ops/check forGood) — asked first, no "Rückgängig"
+			const forGood = op === 'trash' && (!!p.purge || Number(check.forGood) > 0);
+			if (forGood && !(await confirmPurge(go))) return null;
 			const parents = [...new Set(go.map((x) => x.parentId).filter(Boolean))];
-			const meta = { name: go[0].name, count: go.length, target: target ? target.name : null, parents };
+			const meta = { name: go[0].name, count: go.length, target: target ? target.name : null, parents, ...(forGood ? { forGood: true } : {}) };
 			const r = await Promise.resolve(api.ops.start(op, go.map((x) => x.id), { target: target ? target.folderId : null, onConflict, meta })).catch(fail);
 			if (!r || !r.ok) { toast(jobError(r), 'error'); return null; }
 			jobs.set(r.op.opId, { ids: go.map((x) => x.id), names: go.map((x) => x.name), targetId: target ? target.folderId : null });
@@ -390,6 +394,22 @@
 				const dlg = openDialog({ title: DS.plural(t, 'drive.bulk.trashConfirm', items.length), host, closeLabel: t('drive.close'), onClose: (v) => resolve(!!v) });
 				dlg.body.append(el('p', { class: 'dv-p', text: t(items.some((x) => x.isDir) ? 'drive.removeFolderText' : 'drive.removeText') }));
 				dlg.foot.append(el('span', { class: 'dv-grow' }), el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.cancel'), on: { click: () => dlg.close(false) } }), el('button', { type: 'button', class: 'btn btn-danger', text: t('drive.remove'), on: { click: () => dlg.close(true) } }));
+			});
+		}
+
+		/** "Endgültig löschen" of nodes of a vault (Drive 1.37): what goes, no trash, no undo → true when confirmed. */
+		function confirmPurge(items) {
+			return new Promise((resolve) => {
+				const v = DS.purgeView(items, { t });
+				const dlg = openDialog({ title: v.title, host, closeLabel: t('drive.close'), onClose: (x) => resolve(!!x) });
+				dlg.box.classList.add('dv-purge-dlg');
+				const go = el('button', { type: 'button', class: 'btn btn-danger dv-purge-go', on: { click: () => dlg.close(true) } }, [icon('trash', 14), el('span', { text: v.go })]);
+				dlg.body.append(
+					el('p', { class: 'dv-p dv-purge-text', text: v.text }),
+					el('div', { class: 'dv-note is-warn dv-purge-warn' }, [icon('alert', 14), el('span', { text: v.warn })]),
+				);
+				dlg.foot.append(el('span', { class: 'dv-grow' }), el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.cancel'), on: { click: () => dlg.close(false) } }), go);
+				setTimeout(() => go.focus(), 0);
 			});
 		}
 

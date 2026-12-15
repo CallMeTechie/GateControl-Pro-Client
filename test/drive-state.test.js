@@ -272,7 +272,7 @@ describe('page wiring', () => {
     for (const m of ['view', 'download', 'upload']) keys.add(`drive.link.mode.${m}`);
     for (const k of Object.values(DS.ERROR_CODES)) keys.add(`drive.err.${k}`);
     keys.add('drive.err.generic');
-    const plurals = new Set(['drive.trash.files', 'drive.upload.rejected', 'drive.guard.more', 'drive.guard.files', 'drive.upload.folders', 'drive.upload.files', 'drive.upload.skipped', 'drive.transfer.folderDone', 'drive.transfer.more']);
+    const plurals = new Set(['drive.trash.files', 'drive.upload.rejected', 'drive.guard.more', 'drive.guard.files', 'drive.upload.folders', 'drive.upload.files', 'drive.upload.skipped', 'drive.transfer.folderDone', 'drive.transfer.more', 'drive.purge.titleMany']);
     for (const p of plurals) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
     assert.ok(keys.size > 150, `only ${keys.size} keys found`);
     for (const k of keys) {

@@ -230,10 +230,12 @@ describe('page wiring (Drive 1.7)', () => {
     const keys = new Set();
     for (const m of src.matchAll(/['"`](drive\.(?:tt|photos|storage)\.[A-Za-z0-9_.]+)['"`]/g)) if (!m[1].endsWith('.')) keys.add(m[1]);
     for (const k of ['hour', 'day', 'week', 'month']) keys.add(`drive.tt.preset.${k}`);
-    for (const k of ['restore', 'revert', 'trash', 'move']) keys.add(`drive.tt.op.${k}`);
+    for (const k of ['restore', 'revert', 'trash', 'move', 'purge']) keys.add(`drive.tt.op.${k}`);
     for (const k of ['files', 'versions', 'trash']) keys.add(`drive.storage.part.${k}`);
     for (const k of ['drive.tt.linkedSync', 'drive.tt.linkedBackup', 'drive.tt.linkedSyncH', 'drive.tt.linkedBackupH', 'drive.tt.done', 'drive.tt.undone', 'drive.storage.intro', 'drive.storage.introAll', 'drive.storage.all', 'drive.storage.mine', 'drive.photos.album.frameOnDone', 'drive.photos.album.frameOffDone']) keys.add(k);
     const plurals = ['drive.tt.restore', 'drive.tt.revert', 'drive.tt.trash', 'drive.tt.move', 'drive.tt.restored', 'drive.tt.reverted', 'drive.tt.trashed', 'drive.tt.moved', 'drive.tt.failed',
+      // Drive 1.37 'vaultPurge' (drive-137-state.test.js)
+      'drive.tt.purge', 'drive.tt.purged',
       'drive.photos.addTitle', 'drive.photos.added', 'drive.photos.yearsAgo', 'drive.photos.count', 'drive.photos.album.removed',
       // Drive 1.31 'framePhotos' (drive-131-state.test.js)
       'drive.photos.frame.added', 'drive.photos.frame.removed', 'drive.photos.frame.skipped',

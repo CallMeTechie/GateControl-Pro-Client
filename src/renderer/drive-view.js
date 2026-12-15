@@ -1295,7 +1295,8 @@
 			if (!lv || !vaultId || !api.vault || typeof api.vault.localForget !== 'function') return;
 			confirmDialog({
 				title: t('drive.local.forgetTitle', { name: n.name }),
-				text: t('drive.local.forgetText', { device: lv.device }),
+				// Drive 1.37 'vaultPurge': the empty folder goes for good, not into the trash
+				text: t(DS.hasFeature(S.me, 'vaultPurge') ? 'drive.local.forgetTextPurge' : 'drive.local.forgetText', { device: lv.device }),
 				confirm: t('drive.local.forgetGo'),
 				danger: true,
 				run: async () => {
@@ -1558,10 +1559,43 @@
 		}
 
 		function trashNode(n) {
+			// Drive 1.37 'vaultPurge': in a vault at once and for good — no trash, no undo
+			if (DS.purgeOf(n, S.me)) { purgeDialog([n]); return; }
 			confirmDialog({
 				title: t('drive.removeTitle', { name: n.name }), text: t(n.isDir ? 'drive.removeFolderText' : 'drive.removeText'), confirm: t('drive.remove'), danger: true,
 				run: async () => { const r = await api.remove(n.id); if (r && r.ok) { toast(t('drive.done.trash'), 'success'); refreshView(); } return r; },
 			});
+		}
+
+		/**
+		 * "Endgültig löschen" of nodes of a vault (Drive 1.37): the warning, then one call per node (a vault's own folder
+		 * is refused: „Tresor löschen …“). Without the job of several (bulkUi) — with it, doTrash asks the same.
+		 */
+		function purgeDialog(items) {
+			const v = DS.purgeView(items, { t });
+			const dlg = openDialog({ title: v.title, host, closeLabel: t('drive.close') });
+			dlg.box.classList.add('dv-purge-dlg');
+			const errEl = el('span', { class: 'dv-dlg-err', role: 'alert' });
+			const ok = el('button', { type: 'button', class: 'btn btn-danger dv-purge-go' }, [icon('trash', 14), el('span', { text: v.go })]);
+			ok.addEventListener('click', async () => {
+				ok.disabled = true;
+				errEl.textContent = '';
+				let r = null;
+				for (const n of items) {
+					r = await Promise.resolve(api.remove(n.id)).catch(fail);
+					if (!r || !r.ok) break;
+				}
+				if (r && r.ok) { dlg.close(r); toast(t('drive.done.purge'), 'success'); refreshView(); return; }
+				ok.disabled = false;
+				errEl.textContent = DS.errorText(r, t);
+				refreshView();
+			});
+			dlg.body.append(
+				el('p', { class: 'dv-p dv-purge-text', text: v.text }),
+				el('div', { class: 'dv-note is-warn dv-purge-warn' }, [icon('alert', 14), el('span', { text: v.warn })]),
+			);
+			dlg.foot.append(errEl, el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.cancel'), on: { click: () => dlg.close(null) } }), ok);
+			setTimeout(() => ok.focus(), 0);
 		}
 
 		async function moveNode(n) {
@@ -1681,27 +1715,32 @@
 					return;
 				}
 				for (const l of DS.timeTravelLinked(r.linked, t)) dlg.body.appendChild(el('div', { class: `dv-note${l.mode === 'sync' ? '' : ' is-muted'}` }, [el('b', { text: t(l.mode === 'sync' ? 'drive.tt.linkedSyncH' : 'drive.tt.linkedBackupH') }), ' ', l.text]));
-				dlg.body.appendChild(el('p', { class: 'dv-p', text: t('drive.tt.safe') }));
-				const ok = el('button', { type: 'button', class: 'btn btn-pri', text: t('drive.tt.run') });
-				ok.addEventListener('click', () => run(at, ok));
+				// Drive 1.37: in a vault what is new since goes for good — a warning instead of "nichts geht verloren"
+				dlg.body.appendChild(v.forGood
+					? el('div', { class: 'dv-note is-warn dv-tt-purge' }, [icon('alert', 14), el('span', { text: v.safe })])
+					: el('p', { class: 'dv-p', text: v.safe }));
+				const ok = el('button', { type: 'button', class: `btn ${v.forGood ? 'btn-danger' : 'btn-pri'}`, text: t('drive.tt.run') });
+				ok.addEventListener('click', () => run(at, ok, { forGood: v.forGood }));
 				dlg.foot.append(errEl, el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.back'), on: { click: back } }), ok);
 			}
 
-			async function run(when, btn, { undo = false } = {}) {
+			async function run(when, btn, { undo = false, forGood = false } = {}) {
 				if (btn) btn.disabled = true;
 				errEl.textContent = '';
 				const r = await Promise.resolve(api.timeTravel(n.id, new Date(when).toISOString())).catch(fail);
 				if (btn) btn.disabled = false;
 				if (!r || !r.ok) { errEl.textContent = DS.errorText(r, t); if (dlg.closed) toast(DS.errorText(r, t), 'error'); return; }
 				refreshView();
-				const text = DS.timeTravelResultText(r, t, { undo });
+				const text = DS.timeTravelResultText(r, t, { undo, forGood });
 				toast(text, 'success');
 				if (dlg.closed) return;
 				clear(dlg.body);
 				clear(dlg.foot);
 				dlg.body.append(el('div', { class: 'dv-share-ok' }, [icon('check', 16), el('span', { text })]));
-				if (!undo) dlg.body.appendChild(el('p', { class: 'dv-p', text: t('drive.tt.undoHint') }));
-				const undoBtn = !undo && Number.isFinite(r.before) ? el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.tt.undo') }) : null;
+				// Drive 1.37: what went for good does not come back — then no "Rückgängig" at all
+				const canUndo = !undo && Number.isFinite(r.before) && !(forGood && r.trashed);
+				if (canUndo) dlg.body.appendChild(el('p', { class: 'dv-p', text: t('drive.tt.undoHint') }));
+				const undoBtn = canUndo ? el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.tt.undo') }) : null;
 				if (undoBtn) undoBtn.addEventListener('click', () => run(r.before, undoBtn, { undo: true }));
 				dlg.foot.append(...[errEl, undoBtn, el('button', { type: 'button', class: 'btn btn-pri', text: t('drive.close'), on: { click: () => dlg.close(null) } })].filter(Boolean));
 			}
@@ -1871,7 +1910,7 @@
 			// Drive 1.20 'offline': a mark of the person (phones, home gateway) — not a copy on this PC
 			if (acts.offline) item('offline', t(S.offline.has(n.id) ? 'drive.offline.menuOff' : 'drive.offline.menuOn'), () => toggleOffline(n));
 			if (acts.portal) item('cloud', t('drive.portal.open'), () => openInPortal(n));
-			if (acts.remove) item('trash', t('drive.remove'), () => trashNode(n), true);
+			if (acts.remove) item('trash', t(DS.purgeOf(n, S.me) ? 'drive.purge.menu' : 'drive.remove'), () => trashNode(n), true);
 			showMenu(items, anchor, at);
 		}
 
@@ -2009,7 +2048,7 @@
 				btn('move', 'move', t('drive.bulk.moveTo'), () => doMove(selItems(), 'move')),
 				btn('copy', 'copy', t('drive.bulk.copyTo'), () => doMove(selItems(), 'copy')),
 				btn('link', 'link', t('drive.bulk.link'), () => doLink(selItems())),
-				btn('trash', 'trash', t('drive.bulk.trash'), () => doTrash(selItems()), true),
+				btn('trash', 'trash', t(selPurge(selItems()) ? 'drive.purge.menu' : 'drive.bulk.trash'), () => doTrash(selItems()), true),
 			);
 		}
 
@@ -2049,9 +2088,16 @@
 			if (row && row.kind !== 'copy') clearSel();
 		}
 
+		/** Drive 1.37 'vaultPurge': does deleting the selection take it for good (nodes of a vault)? */
+		function selPurge(items) {
+			return (items || []).some((x) => DS.purgeOf(x, S.me));
+		}
+
 		async function doTrash(items) {
-			if (!bulkUi || !items.length) return;
-			const row = await bulkUi.run({ op: 'trash', items, confirm: !DS.hasFeature(S.me, 'bulk') });
+			if (!items.length) return;
+			if (!bulkUi) { if (selPurge(items)) purgeDialog(items); return; }
+			// in a vault (Drive 1.37) always asked first: "Endgültig löschen", no undo
+			const row = await bulkUi.run({ op: 'trash', items, confirm: !DS.hasFeature(S.me, 'bulk'), purge: selPurge(items) });
 			if (row) clearSel();
 		}
 
@@ -2144,7 +2190,7 @@
 				{ key: 'rename', icon: 'pen', label: t('drive.rename'), kbd: 'F2', act: a.rename, run: () => renameNode(items[0]) },
 				{ key: 'link', icon: 'link', label: t('drive.bulk.link'), act: a.link, run: () => doLink(items) },
 				'sep',
-				{ key: 'trash', icon: 'trash', label: t('drive.bulk.trashMenu'), kbd: t('drive.bulk.key.del'), act: a.trash, run: () => doTrash(items), danger: true },
+				{ key: 'trash', icon: 'trash', label: t(selPurge(items) ? 'drive.purge.menu' : 'drive.bulk.trashMenu'), kbd: t('drive.bulk.key.del'), act: a.trash, run: () => doTrash(items), danger: true },
 			];
 			closeMenu();
 			const els = entries.map((x) => (x === 'sep' ? el('div', { class: 'dv-menu-sep', role: 'separator' }) : el('button', {
