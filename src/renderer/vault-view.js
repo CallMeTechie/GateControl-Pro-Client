@@ -2837,7 +2837,7 @@
 				if (!res) { info.appendChild(el('span', { text: t('vault.tags.checking') })); merge.textContent = ''; return; }
 				if (!res.ok) { info.appendChild(el('span', { text: VS.errorText(res, t) })); merge.textContent = ''; return; }
 				const x = VS.retagInfo(t, res, { rename, tag: it.tag, target: to || '', vaults: S.vaults });
-				info.append(el('b', { text: x.main }), x.more.length ? el('span', { text: x.more.join(' ') }) : null);
+				info.append(...[el('b', { text: x.main }), x.more.length ? el('span', { text: x.more.join(' ') }) : null].filter(Boolean));
 				merge.textContent = rename ? (same ? t('vault.tags.mergeHint') : x.merge) : '';
 			}
 			async function check(debounce) {

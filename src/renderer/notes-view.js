@@ -1041,8 +1041,8 @@
 				ask.hidden = false;
 				ask.setAttribute('data-card', 'no-calendar');
 				ask.setAttribute('data-why', NS.eventWhy(why));
-				ask.append(el('div', { class: 'nz-evask-body' }, [el('b', { text: t('notes.ev.noCalTitle') }), el('span', { class: 'nz-evask-tx', text: t(`notes.ev.noCal.${NS.eventWhy(why)}`) })]),
-					input.value.trim() ? btn(t('notes.ev.asTask'), () => saveTask(), 'btn-sec', 'check', { 'data-act': 'as-task' }) : null);
+				ask.append(...[el('div', { class: 'nz-evask-body' }, [el('b', { text: t('notes.ev.noCalTitle') }), el('span', { class: 'nz-evask-tx', text: t(`notes.ev.noCal.${NS.eventWhy(why)}`) })]),
+					input.value.trim() ? btn(t('notes.ev.asTask'), () => saveTask(), 'btn-sec', 'check', { 'data-act': 'as-task' }) : null].filter(Boolean));
 			};
 			const eventChip = (c) => {
 				const attrs = { class: `chip nz-qchip nz-qchip-ev${c.plain ? ' plain' : ''}${c.suggest ? ' is-suggest' : ''}`, 'data-kind': c.kind };

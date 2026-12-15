@@ -290,7 +290,7 @@
 				const to = await o.pickFolder({ title: t('drive.ki.file.otherTitle'), confirm: t('drive.moveHere'), remember: false });
 				if (to && to.folderId) take(other, to.folderId);
 			});
-			bar.append(
+			bar.append(...[
 				el('span', { class: 'dv-ki-bar-h' }, [icon('folder', 15), el('span', { text: t('drive.ki.file.suggestion') })]),
 				el('div', { class: 'dv-ki-bar-tx' }, [
 					el('span', { class: 'dv-ki-d', text: t('drive.ki.file.as') }),
@@ -304,7 +304,7 @@
 					other,
 					el('button', { type: 'button', class: 'dv-ib dv-ki-x', 'aria-label': t('drive.ki.file.dismiss'), title: t('drive.ki.file.dismiss'), on: { click: () => hideBar() } }, [icon('close', 15)]),
 				]),
-			);
+			].filter(Boolean));
 			bar.hidden = false;
 		}
 
