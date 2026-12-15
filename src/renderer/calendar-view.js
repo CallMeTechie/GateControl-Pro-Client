@@ -726,11 +726,11 @@
 				const dlg = openDialog({ title, closeLabel: t('mail.close'), onClose: (v) => resolve(v || null) });
 				dlg.body.append(el('p', { class: 'ml-p', text: t('mail.cal.scopeText') }));
 				if (!seriesOk) dlg.body.append(el('p', { class: 'ml-note cal-scope-note', text: t('mail.cal.scopeOnlyOne') }));
-				dlg.foot.append(
+				dlg.foot.append(...[
 					el('button', { type: 'button', class: 'btn btn-sec', text: t('mail.cancel'), on: { click: () => dlg.close(null) } }),
 					el('button', { type: 'button', class: `btn ${seriesOk ? 'btn-sec' : 'btn-pri'} cal-scope-one`, text: t('mail.cal.scopeOne'), on: { click: () => dlg.close('occurrence') } }),
 					seriesOk ? el('button', { type: 'button', class: 'btn btn-pri cal-scope-all', text: t('mail.cal.scopeAll'), on: { click: () => dlg.close('series') } }) : null,
-				);
+				].filter(Boolean));
 			});
 		}
 
@@ -1593,7 +1593,7 @@
 					const r = await call(api.respondInvitation(inv.id, { response, comment: comment.value.trim() || undefined, calendarId: target.value ? Number(target.value) : undefined, ...extra }));
 					done(r, `mail.cal.answered.${response}`);
 				};
-				area.append(
+				area.append(...[
 					el('div', { class: 'cal-answer' }, [
 						el('button', { type: 'button', class: 'btn btn-pri btn-sm cal-inv-yes', text: t('mail.cal.accept'), on: { click: () => answer('accepted') } }),
 						el('button', { type: 'button', class: 'btn btn-sec btn-sm cal-inv-maybe', text: t('mail.cal.tentative'), on: { click: () => answer('tentative') } }),
@@ -1605,7 +1605,7 @@
 					]),
 					comment,
 					inv.calendarChoices.length ? el('label', { class: 'cal-inv-target' }, [el('span', { class: 'ml-sub', text: t('mail.cal.inv.target') }), target]) : null,
-				);
+				].filter(Boolean));
 				if (answered) card.append(el('button', { type: 'button', class: 'btn btn-ghost btn-xs cal-inv-change', text: t('mail.cal.inv.change'), on: { click: (e) => { area.hidden = false; e.currentTarget.remove(); } } }));
 				card.append(area);
 			} else if (inv.method === 'cancel' && inv.state === 'open') {

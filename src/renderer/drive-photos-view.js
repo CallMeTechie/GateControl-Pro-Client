@@ -761,7 +761,7 @@
 					askFrame([p.id]).then((ok) => { if (ok && list[i] === p && frameBtn.isConnected) label(); });
 				}
 				if (c) meta.appendChild(el('div', { class: 'scan-reason dpv-scan-reason', 'data-tone': c.tone, role: 'note' }, [icon('shield', 14), el('span', { text: SCAN.reason(p.scan, t) })]));
-				dlg.foot.append(
+				dlg.foot.append(...[
 					el('span', { class: 'dv-grow' }),
 					p.parentId ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => { dlg.close(null); o.openFolder(p.parentId); } } }, [icon('folder', 14), el('span', { text: t('drive.search.showFolder') })]) : null,
 					me && me.links && me.links.node ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => portal(p.id) } }, [icon('cloud', 14), el('span', { text: t('drive.portal.open') })]) : null,
@@ -772,7 +772,7 @@
 					!blocked && o.print && o.print.can(p) ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm dpv-print', on: { click: () => o.print.go([p]) } }, [icon('print', 14), el('span', { text: t('print.menu.viewer') })]) : null,
 					blocked ? null : el('button', { type: 'button', class: 'btn btn-sec btn-sm', on: { click: () => saveAs(p) } }, [icon('down', 14), el('span', { text: t('drive.saveAs') })]),
 					blocked ? null : el('button', { type: 'button', class: 'btn btn-pri btn-sm', on: { click: () => openFile(p) } }, [icon('open', 14), el('span', { text: t('drive.open') })]),
-				);
+				].filter(Boolean));
 			}
 			show();
 		}

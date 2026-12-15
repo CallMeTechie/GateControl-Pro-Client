@@ -2797,14 +2797,14 @@
 			renderComposeParts();
 			const dlg = openDialog({ title: t('scan.fileBlocked'), closeLabel: t('mail.close') });
 			dlg.body.append(el('p', { class: 'ml-p', text: errText(r) }));
-			dlg.foot.append(
+			dlg.foot.append(...[
 				el('button', { type: 'button', class: 'btn btn-sec', text: t('mail.cancel'), on: { click: () => dlg.close() } }),
 				att ? el('button', { type: 'button', class: 'btn btn-danger', text: t('scan.remove'), on: { click: async () => {
 					dlg.close();
 					const d = await removeAtt(att);
 					if (d && S.compose === C) send(sendAt);
 				} } }) : null,
-			);
+			].filter(Boolean));
 		}
 
 		async function addFiles(paths, dropped) {

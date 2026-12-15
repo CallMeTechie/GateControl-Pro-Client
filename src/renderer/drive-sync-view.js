@@ -153,7 +153,7 @@
 			clear(head);
 			const sum = SS.summary(st, ctx());
 			const anyFolder = st.folders.length > 0;
-			head.append(
+			head.append(...[
 				el('div', { class: 'dsv-head-tx' }, [
 					el('h2', { class: 'dsv-h', text: t('drive.sync.title') }),
 					el('p', { class: 'dv-p', text: t('drive.sync.intro') }),
@@ -161,7 +161,7 @@
 				el('span', { class: `dsv-pill is-${sum.cls}`, role: 'status' }, [icon(sum.cls === 'ok' ? 'check' : sum.cls === 'run' ? 'refresh' : sum.cls === 'pause' ? 'pause' : 'alert', 14, '2.4'), el('span', { text: sum.text })]),
 				anyFolder ? el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': 'pause-all', on: { click: () => call(() => api.pause(null, !st.paused)) } }, [icon(st.paused ? 'play' : 'pause', 14), el('span', { text: t(st.paused ? 'drive.sync.resumeAll' : 'drive.sync.pauseAll') })]) : null,
 				anyFolder ? el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': 'run-all', disabled: st.paused ? true : null, on: { click: () => call(() => api.run(null), 'drive.sync.done.run') } }, [icon('refresh', 14), el('span', { text: t('drive.sync.runAll') })]) : null,
-			);
+			].filter(Boolean));
 		}
 
 		function renderAsks() {
