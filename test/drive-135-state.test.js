@@ -119,3 +119,154 @@ describe('Drive 1.35: "Tresor löschen"', () => {
     assert.match(view, /e\.event === 'deleted' && e\.vault/);
   });
 });
+
+// ── the dialog itself (drive-vault-view.js deleteVault) with a minimal fake DOM ──
+
+function fakeUi() {
+  const dialogs = [];
+  const node = (tag, attrs = {}, kids = []) => {
+    const n = {
+      tag, attrs: {}, children: [], listeners: {}, classes: new Set(), textContent: '', value: '', disabled: false,
+      classList: { add: (...c) => c.forEach((x) => n.classes.add(x)) },
+      addEventListener: (ev, fn) => { (n.listeners[ev] = n.listeners[ev] || []).push(fn); },
+      fire: async (ev, e = {}) => { for (const fn of n.listeners[ev] || []) await fn({ key: '', ...e }); },
+      append: (...k) => { for (const x of k) if (x) n.children.push(x); },
+      appendChild: (x) => { n.children.push(x); return x; },
+      focus() {},
+      find: (pred) => { if (pred(n)) return n; for (const c of n.children) { const f = c && c.find ? c.find(pred) : null; if (f) return f; } return null; },
+      text: () => [n.textContent, ...n.children.map((c) => (c && c.text ? c.text() : ''))].join(' '),
+    };
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined) continue;
+      if (k === 'text') n.textContent = String(v);
+      else if (k === 'class') String(v).split(/\s+/).filter(Boolean).forEach((c) => n.classes.add(c));
+      else if (k === 'on') for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn);
+      else if (k === 'disabled') n.disabled = !!v;
+      else n.attrs[k] = v;
+    }
+    for (const c of [].concat(kids || [])) if (c) n.children.push(typeof c === 'string' ? node('#text', { text: c }) : c);
+    return n;
+  };
+  const openDialog = ({ title }) => {
+    const d = { title, box: node('div', { class: 'dv-dlg' }), body: node('div'), foot: node('div'), closed: undefined };
+    d.close = (v) => { d.closed = v; };
+    d.setTitle = (x) => { d.title = x; };
+    d.find = (pred) => d.body.find(pred) || d.foot.find(pred);
+    d.text = () => `${d.body.text()} ${d.foot.text()}`;
+    dialogs.push(d);
+    return d;
+  };
+  return { ui: { el: node, icon: (name) => node('svg', { 'data-icon': name }), clear() {}, openDialog }, dialogs };
+}
+
+function loadView() {
+  global.self = { GCDriveVaultState: VS, GCDriveState: require('../src/renderer/drive-state') };
+  delete require.cache[require.resolve('../src/renderer/drive-vault-view')];
+  require('../src/renderer/drive-vault-view');
+  const V = global.self.GCDriveVaultView;
+  delete global.self;
+  return V;
+}
+
+describe('Drive 1.35: the dialog of "Tresor löschen" (fake DOM)', () => {
+  const INFO = { ok: true, summary: summary(), how: 'device', name: 'Alte Unterlagen', blocked: [] };
+  const make = (vault) => {
+    const { ui, dialogs } = fakeUi();
+    const toasts = [];
+    const calls = [];
+    const view = loadView().create({ api: { vault }, t, ui, host: {}, toast: (x, type) => toasts.push([x, type]), errorText: (r) => `err:${r && r.code}`, changed: () => calls.push('changed') });
+    return { view, dialogs, toasts, calls };
+  };
+  const byClass = (c) => (n) => n.classes && n.classes.has(c);
+
+  it('the name typed enables "Endgültig löschen"; sent via this PC; the page hears it', async () => {
+    const sent = [];
+    const { view, dialogs, toasts } = make({ deleteInfo: async () => INFO, remove: async (id, o) => { sent.push([id, o]); return { ok: true, via: 'device' }; } });
+    const gone = [];
+    const busy = [];
+    await view.deleteVault('V1', { scopeLabel: () => 'Privat', size: () => '1,8 GB', busy: (x) => busy.push(x), deleted: (id) => gone.push(id) });
+    const dlg = dialogs.at(-1);
+    assert.equal(dlg.title, 'drive.vault.del.title(name=Alte Unterlagen)');
+    assert.match(dlg.text(), /drive\.vault\.del\.text\b/);
+    assert.match(dlg.text(), /drive\.vault\.del\.offline/);
+    const go = dlg.find(byClass('dv-vdel-go'));
+    const input = dlg.find(byClass('dv-vdel-in'));
+    assert.equal(go.disabled, true);
+    input.value = 'Alte';
+    await input.fire('input');
+    assert.equal(go.disabled, true);
+    await go.fire('click');
+    assert.deepEqual(sent, [], 'nothing sent before the name is right');
+    input.value = 'Alte Unterlagen';
+    await input.fire('input');
+    assert.equal(go.disabled, false);
+    await go.fire('click');
+    assert.deepEqual(sent, [['V1', { via: 'device', recoveryKey: undefined }]]);
+    assert.equal(dlg.closed, true);
+    assert.deepEqual(gone, ['V1']);
+    assert.deepEqual(busy, ['V1', null]);
+    assert.deepEqual(toasts, [['drive.vault.del.done(name=Alte Unterlagen)', 'success']]);
+  });
+
+  it('approved but locked: Windows Hello first, then the summary again; cancelled: nothing', async () => {
+    let n = 0;
+    const unlocks = [];
+    const vault = {
+      deleteInfo: async () => (++n === 1 ? { ...INFO, how: 'unlock', name: null } : INFO),
+      unlock: async (id) => { unlocks.push(id); return { ok: true }; },
+      remove: async () => ({ ok: true }),
+    };
+    const a = make(vault);
+    await a.view.deleteVault('V1');
+    assert.deepEqual(unlocks, ['V1']);
+    assert.deepEqual(a.calls, ['changed']);
+    assert.equal(a.dialogs.at(-1).title, 'drive.vault.del.title(name=Alte Unterlagen)');
+    const b = make({ deleteInfo: async () => ({ ...INFO, how: 'unlock' }), unlock: async () => ({ ok: false, code: 'hello_cancelled' }) });
+    await b.view.deleteVault('V1');
+    assert.equal(b.dialogs.length, 0);
+    assert.deepEqual(b.toasts, []);
+  });
+
+  it('with the recovery key: its field, „LÖSCHEN“; a wrong key named; 409 local_only → „Noch nicht möglich“', async () => {
+    const answers = [{ ok: false, code: 'forbidden', reason: 'recovery_auth' }, { ok: false, code: 'local_only', blocked: [{ name: null, deviceName: 'Pixel 8' }] }];
+    const sent = [];
+    const { view, dialogs } = make({ deleteInfo: async () => ({ ...INFO, how: 'recovery', name: null }), remove: async (id, o) => { sent.push(o); return answers.shift(); } });
+    await view.deleteVault('V1');
+    const dlg = dialogs.at(-1);
+    assert.equal(dlg.title, 'drive.vault.del.titleLocked');
+    const key = dlg.find(byClass('dv-rk-in'));
+    const input = dlg.find(byClass('dv-vdel-in'));
+    const go = dlg.find(byClass('dv-vdel-go'));
+    input.value = 'drive.vault.del.word';
+    await input.fire('input');
+    assert.equal(go.disabled, true, 'the key is missing');
+    key.value = RK;
+    await key.fire('input');
+    assert.equal(go.disabled, false);
+    await go.fire('click');
+    assert.deepEqual(sent, [{ via: 'recovery', recoveryKey: RK }]);
+    assert.match(dlg.text(), /drive\.err\.recoveryKey/);
+    assert.equal(dlg.closed, undefined);
+    await go.fire('click');
+    assert.equal(dlg.closed, null);
+    const blocked = dialogs.at(-1);
+    assert.equal(blocked.title, 'drive.vault.del.blockedTitle');
+    assert.match(blocked.text(), /drive\.vault\.del\.lockedFolder/);
+    assert.match(blocked.text(), /drive\.vault\.del\.onDevice\(device=Pixel 8\)/);
+  });
+
+  it('blocked already in the summary, not allowed, or an error: no confirmation', async () => {
+    const a = make({ deleteInfo: async () => ({ ...INFO, blocked: [{ name: 'Steuer 2019', deviceName: 'Pixel 8' }] }) });
+    await a.view.deleteVault('V1');
+    assert.equal(a.dialogs.at(-1).title, 'drive.vault.del.blockedTitle');
+    assert.match(a.dialogs.at(-1).text(), /Steuer 2019/);
+    const b = make({ deleteInfo: async () => ({ ...INFO, how: null }) });
+    await b.view.deleteVault('V1');
+    assert.equal(b.dialogs.at(-1).title, 'drive.vault.del.titleLocked');
+    assert.match(b.dialogs.at(-1).text(), /drive\.vault\.del\.notAllowed/);
+    const c = make({ deleteInfo: async () => ({ ok: false, code: 'unsupported' }) });
+    await c.view.deleteVault('V1');
+    assert.equal(c.dialogs.length, 0);
+    assert.deepEqual(c.toasts, [['err:unsupported', 'error']]);
+  });
+});
