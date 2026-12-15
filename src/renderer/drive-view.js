@@ -1280,10 +1280,10 @@
 			if (!lv) return;
 			const dlg = openDialog({ title: lv.title, host, closeLabel: t('drive.close') });
 			dlg.box.classList.add('dv-local-dlg');
-			dlg.body.append(
+			dlg.body.append(...[
 				el('div', { class: 'dv-local-head' }, [el('span', { class: 'dv-local-ic', 'aria-hidden': 'true' }, [icon(lv.icon, 18)]), el('p', { class: 'dv-p dv-local-text', text: lv.text })]),
 				lv.more ? el('p', { class: 'dv-p', text: lv.more }) : null,
-			);
+			].filter(Boolean));
 			if (lv.canForget) dlg.foot.append(el('button', { type: 'button', class: 'btn btn-sec btn-sm dv-local-forget', text: t('drive.local.forget'), on: { click: () => { dlg.close(null); forgetLocal(n); } } }));
 			dlg.foot.append(el('span', { class: 'dv-grow' }), el('button', { type: 'button', class: 'btn btn-pri btn-sm', text: t('drive.close'), on: { click: () => dlg.close(null) } }));
 		}
@@ -1751,11 +1751,11 @@
 				clear(result);
 				result.hidden = false;
 				const url = el('input', { type: 'text', class: 'dv-input dv-url', readonly: true, value: link.url || '', 'aria-label': t('drive.share.url') });
-				result.append(
+				result.append(...[
 					el('div', { class: 'dv-share-ok' }, [icon('check', 16), el('span', { text: t('drive.share.created') })]),
 					el('div', { class: 'dv-share-urlrow' }, [url, el('button', { type: 'button', class: 'btn btn-sec btn-sm', on: { click: () => copy(link.url) } }, [icon('copy', 14), el('span', { text: t('drive.share.copy') })])]),
 					draft.pin ? el('span', { class: 'dv-pick-note', text: t('drive.share.pinNote') }) : null,
-				);
+				].filter(Boolean));
 				url.addEventListener('focus', () => url.select());
 			}
 			async function loadExisting() {
@@ -2298,11 +2298,11 @@
 			refs.main.hidden = !refs.empty.hidden;
 			clear(refs.empty);
 			if (!refs.empty.hidden) {
-				refs.empty.append(
+				refs.empty.append(...[
 					el('span', { class: 'dv-gate-ic' }, [icon('cloud', 30, '1.8')]),
 					el('p', { class: 'dv-p', text: gate ? t(gate) : DS.errorText(S.error, t) }),
 					!gate ? el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('drive.retry'), on: { click: () => reload() } }) : null,
-				);
+				].filter(Boolean));
 				refs.sub.textContent = '';
 				return;
 			}

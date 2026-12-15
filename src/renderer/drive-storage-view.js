@@ -234,11 +234,11 @@
 			const errEl = el('span', { class: 'dv-dlg-err', role: 'alert' });
 			const ok = el('button', { type: 'button', class: 'btn btn-danger', text: t('drive.remove') });
 			const list = el('ul', { class: 'dsg-trash-list' }, files.slice(0, 8).map((f) => el('li', { text: f.path || f.name })));
-			dlg.body.append(
+			dlg.body.append(...[
 				el('p', { class: 'dv-p', text: [t('drive.storage.trashText', { size: fmt(files.reduce((n, f) => n + (f.size || 0), 0)) }), days ? t('drive.trash.info', { n: days }) : ''].filter(Boolean).join(' ') }),
 				list,
 				files.length > 8 ? el('span', { class: 'dv-pick-note', text: pl('drive.storage.andMore', files.length - 8) }) : null,
-			);
+			].filter(Boolean));
 			ok.addEventListener('click', async () => {
 				ok.disabled = true;
 				let failed = 0;
