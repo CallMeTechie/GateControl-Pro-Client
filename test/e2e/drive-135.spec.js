@@ -75,7 +75,8 @@ test.describe('drive 1.35: Tresor löschen', () => {
     await expect(dlg.locator('.dv-dlg-h')).toHaveText(/„Alte Unterlagen“ löschen\?|Delete “Alte Unterlagen”\?/);
     await expect(dlg.locator('.dv-vdel-scope')).toHaveText(/Privat · nur deine Geräte haben den Schlüssel|Private · only your devices have the key/);
     await expect(dlg.locator('.dv-vdel-text')).toContainText(/sofort und unwiderruflich|at once and for good/);
-    await expect(dlg).not.toContainText(/30 Tage|30 days|Papierkorb legen|Rückgängig\b/);
+    // at once and for good: no 30 days, no trash to restore from, no "null" of an empty part
+    await expect(dlg).not.toContainText(/30 Tage|30 days|in den Papierkorb|into the trash|wiederherstellbar|restorable|null/);
     await expect(dlg.locator('.dv-vdel-offline')).toBeVisible();
     const go = dlg.locator('.dv-vdel-go');
     await expect(go).toHaveText(/Endgültig löschen|Delete for good/);
@@ -100,6 +101,8 @@ test.describe('drive 1.35: Tresor löschen', () => {
   });
 
   test('without the feature no menu; the live event deleted closes the vault shown', async ({ launchApp, mock }) => {
+    // the push stream (live events) exists only with the notification center
+    mock.setPush({ topics: [], items: [] });
     const d = await mock.setDrive({ features: ['vault', 'vaultsApart'] });
     const { app, page } = await launchApp();
     await app.evaluate(() => globalThis.__gcE2E.useFakeConsent());

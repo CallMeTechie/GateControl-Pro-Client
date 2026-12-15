@@ -130,7 +130,7 @@ function fakeUi() {
       classList: { add: (...c) => c.forEach((x) => n.classes.add(x)) },
       addEventListener: (ev, fn) => { (n.listeners[ev] = n.listeners[ev] || []).push(fn); },
       fire: async (ev, e = {}) => { for (const fn of n.listeners[ev] || []) await fn({ key: '', ...e }); },
-      append: (...k) => { for (const x of k) if (x) n.children.push(x); },
+      append: (...k) => { for (const x of k) { if (x === null || x === undefined) throw new Error('append(null) writes "null"'); n.children.push(x); } },
       appendChild: (x) => { n.children.push(x); return x; },
       focus() {},
       find: (pred) => { if (pred(n)) return n; for (const c of n.children) { const f = c && c.find ? c.find(pred) : null; if (f) return f; } return null; },

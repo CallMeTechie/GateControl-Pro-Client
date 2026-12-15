@@ -405,7 +405,8 @@
 			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
 			if (key) key.addEventListener('input', check);
 			go.addEventListener('click', send);
-			dlg.body.append(
+			// no null into append(): the DOM would write it as the text "null"
+			dlg.body.append(...[
 				el('div', { class: 'dv-vdel-facts' }, [el('b', { class: 'dv-vdel-count', text: v.facts }), el('span', { class: 'dv-row-sub dv-vdel-scope', text: v.scope })]),
 				el('p', { class: 'dv-p dv-vdel-text', text: v.text }),
 				v.offline ? el('div', { class: 'dv-note is-warn dv-vdel-offline' }, [icon('alert', 14), el('span', { text: v.offline })]) : null,
@@ -414,7 +415,7 @@
 				key,
 				el('label', { class: 'lbl', for: id, text: v.label }),
 				input,
-			);
+			].filter(Boolean));
 			dlg.foot.append(errEl, el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.cancel'), on: { click: () => dlg.close(null) } }), go);
 			setTimeout(() => (key || input).focus(), 0);
 			return dlg;
