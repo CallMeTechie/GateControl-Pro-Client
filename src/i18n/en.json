@@ -1679,7 +1679,8 @@
       "server": "Drive reported an error on the server ({{code}}). Please try again later – if it stays, update Drive on the server.",
       "localOnly": "This folder is only on “{{device}}” – nothing can go in here.",
       "localMoving": "This folder is being moved to “{{device}}” – changes only afterwards.",
-      "localNested": "A folder below is already only on “{{device}}”."
+      "localNested": "A folder below is already only on “{{device}}”.",
+      "vaultDelete": "Delete the vault itself with “Delete vault …”."
     },
     "sync": {
       "title": "Back up folders",
@@ -2106,7 +2107,8 @@
         "restore": "comes back",
         "revert": "old content",
         "trash": "trash",
-        "move": "name/place"
+        "move": "name/place",
+        "purge": "For good"
       },
       "examples": "Examples",
       "more": "and {{count}} more",
@@ -2150,7 +2152,16 @@
       "lostDone": {
         "one": "1 without an earlier content",
         "other": "{{count}} without an earlier content"
-      }
+      },
+      "purge": {
+        "one": "1 file new since then is deleted for good",
+        "other": "{{count}} files new since then are deleted for good"
+      },
+      "purged": {
+        "one": "1 deleted for good",
+        "other": "{{count}} deleted for good"
+      },
+      "purgeWarn": "A vault has no trash: files new since then are deleted for good and cannot be brought back afterwards."
     },
     "photos": {
       "title": "Photos",
@@ -2503,7 +2514,9 @@
         "blockedHint": "Bring these folders back to the server first, or export and delete them on that device.",
         "onDevice": "only on {{device}}",
         "someDevice": "a device",
-        "lockedFolder": "Locked folder"
+        "lockedFolder": "Locked folder",
+        "memberText": "You have an approved device for this vault – so you can delete it from this PC, too.",
+        "manageText": "You manage this area – so you can delete the vault without a key, too."
       }
     },
     "docAi": {
@@ -2956,7 +2969,11 @@
         "undone": "Undone",
         "undoExpired": "This can no longer be undone.",
         "undoRunning": "The job is still running – undo works once it is done.",
-        "undoNothing": "There is nothing to undo."
+        "undoNothing": "There is nothing to undo.",
+        "purge": {
+          "one": "1 item deleted for good",
+          "other": "{{count}} items deleted for good"
+        }
       },
       "photos": {
         "all": "All",
@@ -3473,7 +3490,21 @@
       "forgetText": "Only do this if “{{device}}” is lost. The empty folder goes into the trash, its content can then not be found anywhere. All your devices get a notification.",
       "forgetGo": "Remove placeholder",
       "forgotten": "Placeholder “{{name}}” removed.",
-      "uploadHere": "Upload here"
+      "uploadHere": "Upload here",
+      "forgetTextPurge": "Only do this if “{{device}}” is lost. The empty folder is deleted for good, its content can then not be found anywhere. All your devices get a notification."
+    },
+    "purge": {
+      "menu": "Delete for good",
+      "title": "Delete “{{name}}” for good?",
+      "titleMany": {
+        "one": "Delete 1 item for good?",
+        "other": "Delete {{count}} items for good?"
+      },
+      "textFile": "The file is deleted at once and for good – with all older versions.",
+      "textFolder": "The folder is deleted at once and for good with everything in it – with all older versions.",
+      "textMany": "The selected items are deleted at once and for good with everything in them – with all older versions.",
+      "warn": "A vault has no trash and no undo. Nobody can bring back what you delete here.",
+      "go": "Delete for good"
     }
   },
   "mail": {

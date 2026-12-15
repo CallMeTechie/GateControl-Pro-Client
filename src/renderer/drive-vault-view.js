@@ -354,7 +354,8 @@
 
 		/**
 		 * "Tresor löschen …" (Drive 1.35): what goes and who it touches (drive:vault:delete-info), approved but locked →
-		 * Windows Hello first; the name — or „LÖSCHEN“ with the recovery key / as the area's manager — typed before
+		 * Windows Hello first; the name — or „LÖSCHEN“ with the recovery key / as the area's manager / (Drive 1.37) with an
+		 * own approved device elsewhere ('member') — typed before
 		 * "Endgültig löschen" works. At once and for good. d: { scopeLabel(areaId), size(bytes), busy(vaultId | null),
 		 * deleted(vaultId, name) }.
 		 */
@@ -409,6 +410,7 @@
 			dlg.body.append(...[
 				el('div', { class: 'dv-vdel-facts' }, [el('b', { class: 'dv-vdel-count', text: v.facts }), el('span', { class: 'dv-row-sub dv-vdel-scope', text: v.scope })]),
 				el('p', { class: 'dv-p dv-vdel-text', text: v.text }),
+				v.why ? el('p', { class: 'dv-p dv-vdel-why', text: v.why }) : null,
 				v.offline ? el('div', { class: 'dv-note is-warn dv-vdel-offline' }, [icon('alert', 14), el('span', { text: v.offline })]) : null,
 				v.recoveryText ? el('p', { class: 'dv-p', text: v.recoveryText }) : null,
 				key ? el('label', { class: 'lbl', for: kid, text: t('drive.vault.recovery.label') }) : null,

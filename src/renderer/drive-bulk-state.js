@@ -332,8 +332,10 @@
 		const target = str(r.targetName).split(' › ').pop() || '…';
 		const count = Number(r.count) || 0;
 		if (kind === 'undo') return t('drive.bulk.op.undo');
-		if (r.name && count <= 1) return t(`drive.bulk.op.${kind}One`, { name: r.name, target });
-		return plural(t, `drive.bulk.op.${kind}`, count || Number(r.total) || 0, { target });
+		// Drive 1.37 'vaultPurge': a trash of nodes of a vault is "Lösche … endgültig"
+		const k = kind === 'trash' && r.forGood ? 'purge' : kind;
+		if (r.name && count <= 1) return t(`drive.bulk.op.${k}One`, { name: r.name, target });
+		return plural(t, `drive.bulk.op.${k}`, count || Number(r.total) || 0, { target });
 	}
 
 	/**
@@ -375,7 +377,7 @@
 			cancel: running,
 			// the jobs of the server go on without the app
 			server: running && !r.local,
-			undo: !running && !!r.undoable && !r.undone && Number.isFinite(r.undoUntil) && r.undoUntil > now,
+			undo: !running && !!r.undoable && !r.undone && !r.forGood && Number.isFinite(r.undoUntil) && r.undoUntil > now,
 		};
 	}
 
@@ -389,7 +391,7 @@
 		if (r.undo) text = t('drive.bulk.snack.undone');
 		else if (r.state === 'cancelled') text = t('drive.bulk.op.cancelled');
 		else if (r.state === 'failed') return null;
-		else if (r.kind === 'trash') text = plural(t, 'drive.bulk.snack.trash', count);
+		else if (r.kind === 'trash') text = plural(t, r.forGood ? 'drive.bulk.snack.purge' : 'drive.bulk.snack.trash', count);
 		else if (r.kind === 'copy') text = plural(t, 'drive.bulk.snack.copy', count, { target });
 		else if (r.kind === 'move') text = plural(t, 'drive.bulk.snack.move', count, { target });
 		else if (r.kind === 'restore') text = plural(t, 'drive.bulk.snack.restore', count);
@@ -398,7 +400,7 @@
 		const extra = [];
 		if (res.skipped) extra.push(t('drive.bulk.op.skipped', { count: res.skipped }));
 		if (failedOf(res)) extra.push(t('drive.bulk.op.failedSome', { count: failedOf(res) }));
-		return { text: [text, ...extra].join(' · '), undo: !!r.undoable && !r.undo && Number.isFinite(r.undoUntil) && r.undoUntil > now, warn: !!failedOf(res) };
+		return { text: [text, ...extra].join(' · '), undo: !!r.undoable && !r.undo && !r.forGood && Number.isFinite(r.undoUntil) && r.undoUntil > now, warn: !!failedOf(res) };
 	}
 
 	/** How long the note stays (ms): until "Rückgängig" ends, at most 12 s, at least 6 s. */
