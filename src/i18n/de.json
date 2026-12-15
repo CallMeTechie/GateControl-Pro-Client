@@ -2467,6 +2467,43 @@
           "one": "1 Datei wurde nicht verschoben – das Original bleibt auf diesem PC.",
           "other": "{{count}} Dateien wurden nicht verschoben – die Originale bleiben auf diesem PC."
         }
+      },
+      "del": {
+        "menu": "Tresor löschen …",
+        "menuHint": "Sofort und unwiderruflich",
+        "menuTitle": "Weitere Aktionen für den Tresor",
+        "title": "„{{name}}“ löschen?",
+        "titleLocked": "Tresor löschen?",
+        "files": {
+          "one": "1 Datei",
+          "other": "{{count}} Dateien"
+        },
+        "people": {
+          "one": "1 Person mit freigegebenem Gerät",
+          "other": "{{count}} Personen mit freigegebenem Gerät"
+        },
+        "private": "Privat · nur deine Geräte haben den Schlüssel",
+        "keyless": "Kein Gerät ist mehr freigegeben",
+        "text": "Der Tresor wird sofort und unwiderruflich gelöscht – mit allem Inhalt, allen Versionen, den Dateien im Speicher, allen Schlüsseln, den freigegebenen Geräten und dem Wiederherstellungszugang. Danach kann niemand den Inhalt wieder öffnen, auch kein Administrator und auch nicht mit dem Wiederherstellungsschlüssel. Es gibt keinen Papierkorb und kein Rückgängig.",
+        "textShared": "Der Tresor wird für alle sofort und unwiderruflich gelöscht – mit allem Inhalt, allen Versionen, allen Schlüsseln und den freigegebenen Geräten. Die anderen Personen bekommen eine Mitteilung „Tresor wurde gelöscht“. Es gibt keinen Papierkorb und kein Rückgängig.",
+        "textKeyless": "Für diesen Tresor ist kein Gerät mehr freigegeben, niemand kann ihn mit einem Gerät öffnen. Als Verwalter dieses Bereichs kannst du ihn entfernen. Er wird sofort und unwiderruflich gelöscht – mit allem Inhalt, allen Versionen und dem Wiederherstellungszugang.",
+        "offline": "Die Offline-Kopien dieses Tresors auf den Geräten werden ebenfalls gelöscht.",
+        "recoveryText": "Dieser PC ist für den Tresor nicht freigegeben. Mit dem Wiederherstellungsschlüssel kannst du ihn trotzdem löschen.",
+        "typeName": "Zur Bestätigung den Namen eintippen",
+        "typeWord": "Zur Bestätigung „{{word}}“ eintippen",
+        "word": "LÖSCHEN",
+        "go": "Endgültig löschen",
+        "done": "„{{name}}“ wurde gelöscht.",
+        "donePlain": "Der Tresor wurde gelöscht.",
+        "elsewhere": "Dieser Tresor wurde gelöscht.",
+        "notAllowed": "Du kannst diesen Tresor nicht löschen. Dazu brauchst du das Schreibrecht und ein für ihn freigegebenes Gerät oder seinen Wiederherstellungsschlüssel.",
+        "proof": "Der Nachweis dieses PCs ist abgelaufen – bitte noch einmal versuchen.",
+        "blockedTitle": "Noch nicht möglich",
+        "blockedText": "In diesem Tresor liegen Ordner, die nur auf einem Gerät gespeichert sind. Ihr Inhalt ist nicht auf dem Server, also würde er beim Löschen ohne Rückweg verloren gehen.",
+        "blockedHint": "Hole diese Ordner zuerst zurück auf den Server, oder exportiere und lösche sie auf dem jeweiligen Gerät.",
+        "onDevice": "nur auf {{device}}",
+        "someDevice": "einem Gerät",
+        "lockedFolder": "Gesperrter Ordner"
       }
     },
     "docAi": {

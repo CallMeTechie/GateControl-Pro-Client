@@ -227,7 +227,8 @@ describe('push targets and the page', () => {
     for (const k of Object.values(DS.ERROR_CODES)) keys.add(`drive.err.${k}`);
     for (const k of ['one', 'other']) { keys.add(`drive.vault.pending.${k}`); keys.add(`drive.deadline.ago.${k}`); }
     // plural keys ("In Tresor verschieben"): their one / other
-    for (const base of ['drive.vault.move.done', 'drive.vault.move.notMoved']) { keys.delete(base); keys.add(`${base}.one`); keys.add(`${base}.other`); }
+    // Drive 1.35 "Tresor löschen": files, people
+    for (const base of ['drive.vault.move.done', 'drive.vault.move.notMoved', 'drive.vault.del.files', 'drive.vault.del.people']) { keys.delete(base); keys.add(`${base}.one`); keys.add(`${base}.other`); }
     for (const k of keys) {
       assert.ok(typeof de[k] === 'string' && de[k], `de: ${k}`);
       assert.ok(typeof en[k] === 'string' && en[k], `en: ${k}`);

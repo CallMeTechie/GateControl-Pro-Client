@@ -18,6 +18,10 @@
  * Windows Hello is not set up, the card says so and offers Windows' sign-in
  * options.
  *
+ * Drive 1.35 'vaultDelete': "Tresor löschen …" (deleteVault) — the summary, Windows Hello first when approved but
+ * locked, the name (or „LÖSCHEN“) typed, then at once and for good; „Noch nicht möglich“ with the folders of „Nur auf
+ * diesem Gerät“.
+ *
  * Data: window.gatecontrol.drive.vault; logic: drive-vault-state.js
  * (window.GCDriveVaultState) and drive-menu-state.js; texts: drive.vault.*,
  * drive.lock.*. Server text only via textContent.
@@ -320,7 +324,103 @@
 			return dlg;
 		}
 
-		return { createDialog, recoverDialog, gate, devicesDialog, rotateDialog };
+		// ── "Tresor löschen" (Drive plugin 1.35, 'vaultDelete') ─
+
+		/** A dialog with a text and "Schließen" (not allowed). */
+		function noteDialog(title, text) {
+			const dlg = openDialog({ title, host: o.host, closeLabel: t('drive.close') });
+			dlg.box.classList.add('dv-vault-dlg', 'dv-vdel-dlg');
+			dlg.body.appendChild(el('p', { class: 'dv-p', text }));
+			dlg.foot.append(el('span', { class: 'dv-grow' }), el('button', { type: 'button', class: 'btn btn-pri', text: t('drive.close'), on: { click: () => dlg.close(null) } }));
+			return dlg;
+		}
+
+		/** „Noch nicht möglich“: the folders of „Nur auf diesem Gerät“ and the devices they lie on. */
+		function blockedDialog(list) {
+			const dlg = openDialog({ title: t('drive.vault.del.blockedTitle'), host: o.host, closeLabel: t('drive.close') });
+			dlg.box.classList.add('dv-vault-dlg', 'dv-vdel-dlg', 'dv-vdel-blocked');
+			dlg.body.append(
+				el('p', { class: 'dv-p', text: t('drive.vault.del.blockedText') }),
+				el('ul', { class: 'dv-vdel-local' }, VS.blockedRows(list, { t }).map((r) => el('li', { class: 'dv-vdel-local-row' }, [
+					el('span', { class: 'dv-row-ic' }, [icon('folder', 16)]),
+					el('b', { text: r.name }),
+					el('span', { class: 'dv-row-sub', text: r.device }),
+				]))),
+				el('p', { class: 'dv-p', text: t('drive.vault.del.blockedHint') }),
+			);
+			dlg.foot.append(el('span', { class: 'dv-grow' }), el('button', { type: 'button', class: 'btn btn-pri', text: t('drive.close'), on: { click: () => dlg.close(null) } }));
+			return dlg;
+		}
+
+		/**
+		 * "Tresor löschen …" (Drive 1.35): what goes and who it touches (drive:vault:delete-info), approved but locked →
+		 * Windows Hello first; the name — or „LÖSCHEN“ with the recovery key / as the area's manager — typed before
+		 * "Endgültig löschen" works. At once and for good. d: { scopeLabel(areaId), size(bytes), busy(vaultId | null),
+		 * deleted(vaultId, name) }.
+		 */
+		async function deleteVault(vaultId, d = {}) {
+			if (!vapi || typeof vapi.deleteInfo !== 'function') return;
+			let info = await Promise.resolve(vapi.deleteInfo(vaultId)).catch(fail);
+			if (info && info.ok && info.how === 'unlock') {
+				const u = await Promise.resolve(vapi.unlock(vaultId)).catch(fail);
+				if (!u || !u.ok) { if (!u || u.code !== 'hello_cancelled') o.toast(o.errorText(u, t), 'error'); return; }
+				if (typeof o.changed === 'function') o.changed();
+				info = await Promise.resolve(vapi.deleteInfo(vaultId)).catch(fail);
+			}
+			if (!info || !info.ok) { o.toast(o.errorText(info, t), 'error'); return; }
+			if (Array.isArray(info.blocked) && info.blocked.length) { blockedDialog(info.blocked); return; }
+			if (!info.how || info.how === 'unlock') { noteDialog(t('drive.vault.del.titleLocked'), t('drive.vault.del.notAllowed')); return; }
+			const s = info.summary || {};
+			const v = VS.deleteView(info, { t, scopeLabel: typeof d.scopeLabel === 'function' ? d.scopeLabel(s.areaId) : '', size: typeof d.size === 'function' ? d.size(s.bytes) : '' });
+			const dlg = openDialog({ title: v.title, host: o.host, closeLabel: t('drive.close') });
+			dlg.box.classList.add('dv-vault-dlg', 'dv-vdel-dlg');
+			const id = nextId('dv-vdel-in');
+			const input = el('input', { id, type: 'text', class: 'dv-input dv-vdel-in', autocomplete: 'off', spellcheck: 'false' });
+			const kid = nextId('dv-vdel-rk');
+			const key = v.recovery ? el('textarea', { id: kid, class: 'dv-input dv-rk-in', rows: '3', spellcheck: 'false', autocomplete: 'off', placeholder: 'XXXX-XXXX-…' }) : null;
+			const errEl = el('span', { class: 'dv-dlg-err', role: 'alert' });
+			const go = el('button', { type: 'button', class: 'btn btn-danger dv-vdel-go', disabled: true }, [icon('trash', 14), el('span', { text: v.go })]);
+			let busy = false;
+			const check = () => { go.disabled = busy || !VS.deleteReady(v, input.value, key ? key.value : ''); };
+			const send = async () => {
+				if (busy || !VS.deleteReady(v, input.value, key ? key.value : '')) return;
+				busy = true;
+				check();
+				errEl.textContent = '';
+				if (typeof d.busy === 'function') d.busy(vaultId);
+				const r = await Promise.resolve(vapi.remove(vaultId, { via: info.how, recoveryKey: key ? key.value : undefined })).catch(fail);
+				if (typeof d.busy === 'function') d.busy(null);
+				busy = false;
+				if (r && r.ok) {
+					dlg.close(true);
+					o.toast(info.how === 'device' && info.name ? t('drive.vault.del.done', { name: info.name }) : t('drive.vault.del.donePlain'), 'success');
+					if (typeof d.deleted === 'function') d.deleted(vaultId);
+					return;
+				}
+				if (r && r.code === 'local_only' && Array.isArray(r.blocked)) { dlg.close(null); blockedDialog(r.blocked); return; }
+				check();
+				errEl.textContent = VS.deleteErrorText(r, t, o.errorText);
+			};
+			input.addEventListener('input', check);
+			input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+			if (key) key.addEventListener('input', check);
+			go.addEventListener('click', send);
+			dlg.body.append(
+				el('div', { class: 'dv-vdel-facts' }, [el('b', { class: 'dv-vdel-count', text: v.facts }), el('span', { class: 'dv-row-sub dv-vdel-scope', text: v.scope })]),
+				el('p', { class: 'dv-p dv-vdel-text', text: v.text }),
+				v.offline ? el('div', { class: 'dv-note is-warn dv-vdel-offline' }, [icon('alert', 14), el('span', { text: v.offline })]) : null,
+				v.recoveryText ? el('p', { class: 'dv-p', text: v.recoveryText }) : null,
+				key ? el('label', { class: 'lbl', for: kid, text: t('drive.vault.recovery.label') }) : null,
+				key,
+				el('label', { class: 'lbl', for: id, text: v.label }),
+				input,
+			);
+			dlg.foot.append(errEl, el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.cancel'), on: { click: () => dlg.close(null) } }), go);
+			setTimeout(() => (key || input).focus(), 0);
+			return dlg;
+		}
+
+		return { createDialog, recoverDialog, gate, devicesDialog, rotateDialog, deleteVault, blockedDialog };
 	}
 
 	root.GCDriveVaultView = { create };

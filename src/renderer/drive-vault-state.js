@@ -6,7 +6,7 @@
  * shows the state of this PC for a vault ("Zugriff anfragen", waiting for an
  * approval with this PC's safety number, open), the requests of other devices
  * with their safety numbers, the recovery key (once, after making a vault or
- * a new key) and the field to type it. Pure helpers for drive-vault-view.js,
+ * a new key) and the field to type it; "Tresor löschen" (Drive 1.35: the confirmation, „Noch nicht möglich“). Pure helpers for drive-vault-view.js,
  * loaded as a plain script (window.GCDriveVaultState) and required by the
  * node tests (test/drive-18-state.test.js).
  */
@@ -131,5 +131,64 @@
 		return out;
 	}
 
-	return { vaultAvailable, gateView, deviceRows, recoveryKeyClean, recoveryKeyShape, recoveryKeyLines, safetyMatches, folderNote, VAULT_MODES, VAULT_MODE_DEFAULT, vaultModeView, moveToasts };
+	// ── "Tresor löschen" (Drive plugin 1.35, 'vaultDelete') ─
+
+	/** Does the Drive offer "Tresor löschen" (feature vaultDelete)? */
+	function canDeleteVault(me) {
+		return !!(me && Array.isArray(me.features) && me.features.includes('vaultDelete'));
+	}
+
+	/**
+	 * The confirmation of "Tresor löschen" (the core's drive:vault:delete-info { summary, how, name }) → { title, facts,
+	 * scope, text, offline, recovery, recoveryText, label, word, go }: the name is typed when this PC deletes it with its
+	 * key ('device'), else „LÖSCHEN“ (with the recovery key or as the area's manager — nobody can read the name then).
+	 * At once and for good: no trash, no undo.
+	 */
+	function deleteView(info, { t, scopeLabel = '', size = '' } = {}) {
+		const i = info || {};
+		const s = i.summary || {};
+		const name = i.how === 'device' && i.name ? str(i.name) : '';
+		const word = name || t('drive.vault.del.word');
+		const scope = s.keyless ? t('drive.vault.del.keyless')
+			: s.scope === 'mine' ? t('drive.vault.del.private')
+				: [str(scopeLabel), plural(t, 'drive.vault.del.people', s.people)].filter(Boolean).join(' · ');
+		return {
+			title: name ? t('drive.vault.del.title', { name }) : t('drive.vault.del.titleLocked'),
+			facts: [plural(t, 'drive.vault.del.files', s.files), str(size)].filter(Boolean).join(' · '),
+			scope,
+			text: t(i.how === 'manage' ? 'drive.vault.del.textKeyless' : s.scope === 'mine' ? 'drive.vault.del.text' : 'drive.vault.del.textShared'),
+			offline: s.keyless ? null : t('drive.vault.del.offline'),
+			recovery: i.how === 'recovery',
+			recoveryText: i.how === 'recovery' ? t('drive.vault.del.recoveryText') : null,
+			label: name ? t('drive.vault.del.typeName') : t('drive.vault.del.typeWord', { word }),
+			word,
+			go: t('drive.vault.del.go'),
+		};
+	}
+
+	/** Is "Endgültig löschen" ready: the name (or the word) typed exactly, with 'recovery' a recovery key's shape too? */
+	function deleteReady(view, typed, key = '') {
+		const v = view || {};
+		if (!v.word || str(typed).trim().normalize('NFC') !== str(v.word).normalize('NFC')) return false;
+		return !v.recovery || recoveryKeyShape(key);
+	}
+
+	/** The refusal of "Endgültig löschen" → its text (a wrong recovery key, a used proof, not allowed; else errorText). */
+	function deleteErrorText(res, t, errorText) {
+		const r = res || {};
+		if (r.code === 'recovery_key' || (r.code === 'forbidden' && r.reason === 'recovery_auth')) return t('drive.err.recoveryKey');
+		if (r.code === 'forbidden' && r.reason === 'proof') return t('drive.vault.del.proof');
+		if (r.code === 'forbidden' && (r.reason === 'device' || r.reason === 'manage')) return t('drive.vault.del.notAllowed');
+		return typeof errorText === 'function' ? errorText(r, t) : t('drive.err.generic', { code: str(r.code) || 'failed' });
+	}
+
+	/** „Noch nicht möglich“: the folders of „Nur auf diesem Gerät“ → [{ name, device }] (a name without a key here: „Gesperrter Ordner“). */
+	function blockedRows(list, { t } = {}) {
+		return (Array.isArray(list) ? list : []).map((f) => ({
+			name: f && f.name ? str(f.name) : t('drive.vault.del.lockedFolder'),
+			device: t('drive.vault.del.onDevice', { device: (f && str(f.deviceName)) || t('drive.vault.del.someDevice') }),
+		}));
+	}
+
+	return { vaultAvailable, gateView, deviceRows, recoveryKeyClean, recoveryKeyShape, recoveryKeyLines, safetyMatches, folderNote, VAULT_MODES, VAULT_MODE_DEFAULT, vaultModeView, moveToasts, canDeleteVault, deleteView, deleteReady, deleteErrorText, blockedRows };
 });
