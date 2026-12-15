@@ -2467,6 +2467,43 @@
           "one": "1 file was not moved – the original stays on this PC.",
           "other": "{{count}} files were not moved – the originals stay on this PC."
         }
+      },
+      "del": {
+        "menu": "Delete vault …",
+        "menuHint": "At once and for good",
+        "menuTitle": "More actions for the vault",
+        "title": "Delete “{{name}}”?",
+        "titleLocked": "Delete vault?",
+        "files": {
+          "one": "1 file",
+          "other": "{{count}} files"
+        },
+        "people": {
+          "one": "1 person with an approved device",
+          "other": "{{count}} people with an approved device"
+        },
+        "private": "Private · only your devices have the key",
+        "keyless": "No device is approved any more",
+        "text": "The vault is deleted at once and for good – with everything in it, every version, the files in the storage, every key, the approved devices and the recovery access. Afterwards nobody can open the content again, no administrator and not with the recovery key either. There is no trash and no undo.",
+        "textShared": "The vault is deleted for everyone at once and for good – with everything in it, every version, every key and the approved devices. The other people get a notification “Vault was deleted”. There is no trash and no undo.",
+        "textKeyless": "No device is approved for this vault any more, nobody can open it with a device. As a manager of this area you can remove it. It is deleted at once and for good – with everything in it, every version and the recovery access.",
+        "offline": "The offline copies of this vault on the devices are deleted too.",
+        "recoveryText": "This PC is not approved for the vault. With the recovery key you can delete it all the same.",
+        "typeName": "Type the name to confirm",
+        "typeWord": "Type “{{word}}” to confirm",
+        "word": "DELETE",
+        "go": "Delete for good",
+        "done": "“{{name}}” was deleted.",
+        "donePlain": "The vault was deleted.",
+        "elsewhere": "This vault was deleted.",
+        "notAllowed": "You cannot delete this vault. That needs the write right and a device approved for it or its recovery key.",
+        "proof": "This PC's proof has expired – please try again.",
+        "blockedTitle": "Not possible yet",
+        "blockedText": "This vault holds folders that are stored on one device only. Their content is not on the server, so deleting would lose it with no way back.",
+        "blockedHint": "Bring these folders back to the server first, or export and delete them on that device.",
+        "onDevice": "only on {{device}}",
+        "someDevice": "a device",
+        "lockedFolder": "Locked folder"
       }
     },
     "docAi": {

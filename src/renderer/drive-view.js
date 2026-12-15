@@ -61,6 +61,10 @@
  * open with the recovery key, "Geräte" (requests with safety numbers). A
  * click on a deadline push opens the file's details (open(context)).
  *
+ * Drive 1.35 'vaultDelete': "Tresor löschen …" from a right click on a vault in the menu "Tresore" and from ⋯ in the
+ * vault (drive-vault-view.js deleteVault); a vault deleted — here or, by the live event `vault` 'deleted', elsewhere —
+ * closes when shown (its dialogs and the viewer too) and leaves the menu.
+ *
  * Drive 1.12 (several at once, drive-bulk-view.js / drive-bulk-state.js): a check box per row and the tri-state
  * one of the head; a click on a row selects it (the name still opens, a double click on the row opens), Strg+click
  * one more, Umschalt+click a range, Strg+A all, Esc none; the green bar of the selection (Herunterladen (ZIP),
@@ -439,6 +443,7 @@
 			livePending: false,
 			vaultStatus: null, // Drive 1.9: { supported, device } of this PC
 			vaults: [],        // Drive 1.9: the vaults (pending requests, needsRotation)
+			deletingVault: null, // Drive 1.35: the vault "Endgültig löschen" is sending for (its live event is no surprise)
 			offline: new Set(), // Drive 1.20: the node ids the person marked "offline verfügbar" (GET offline)
 			// Drive 1.11: the menu's tree (node id → { items, loading, error }), the unfolded nodes (kept on this PC),
 			// the vault lock's status, the last activity sent to the core
@@ -765,7 +770,11 @@
 		if (typeof api.onGuard === 'function') api.onGuard((g) => { S.guard = g || null; renderGuard(); });
 		// Drive 1.9: a request, an approval, a new key of a vault folder
 		if (api.vault && typeof api.vault.onEvent === 'function') {
-			api.vault.onEvent(() => { if (S.shown && vaultOn()) loadVaults().then(() => { if (S.view === 'folder') live.request(); }); });
+			api.vault.onEvent((e) => {
+				// Drive 1.35: deleted (here or elsewhere) — a vault shown closes
+				if (e && e.event === 'deleted' && e.vault) { vaultGone(e.vault, { elsewhere: S.deletingVault !== e.vault }); return; }
+				if (S.shown && vaultOn()) loadVaults().then(() => { if (S.view === 'folder') live.request(); });
+			});
 		}
 		// Drive 1.11: the vaults locked (time without use, window hidden, Windows locked, by hand) / unlocked
 		// "In Tresor verschieben": a batch is through — moved, originals deleted or kept (and why)
@@ -826,6 +835,56 @@
 			S.vaults = r && r.ok ? r.vaults : [];
 		}
 		const vaultOf = (id) => S.vaults.find((v) => v.id === id) || null;
+
+		// ── "Tresor löschen" (Drive 1.35, 'vaultDelete') ──
+
+		const canDeleteVault = () => !!vaultUi && vaultOn() && root.GCDriveVaultState.canDeleteVault(S.me);
+
+		/** The menu of a vault (⋯ in the vault, a right click in the menu "Tresore"): "Tresor löschen …". */
+		function vaultMenu(vaultId, anchor, at) {
+			if (!canDeleteVault()) return;
+			closeMenu();
+			const del = el('button', { type: 'button', role: 'menuitem', class: 'dv-menu-item has-sub is-danger', 'data-item': 'vault-delete', on: { click: () => { closeMenu(); deleteVault(vaultId); } } }, [
+				icon('trash', 15),
+				el('span', { class: 'dv-menu-tx' }, [el('span', { text: t('drive.vault.del.menu') }), el('span', { class: 'dv-menu-sub', text: t('drive.vault.del.menuHint') })]),
+			]);
+			showMenu([del], anchor, at);
+		}
+
+		function deleteVault(vaultId) {
+			vaultUi.deleteVault(vaultId, {
+				scopeLabel: (areaId) => MS.vaultScope(S.areas.find((a) => a.id === areaId), t),
+				size: (bytes) => DS.formatBytes(bytes, locale()),
+				busy: (id) => { S.deletingVault = id; },
+				deleted: (id) => vaultGone(id, { elsewhere: false }),
+			});
+		}
+
+		/**
+		 * A vault is gone (deleted here or elsewhere): its dialogs and the viewer close; shown, the page goes to the top
+		 * folder of its area ("Dieser Tresor wurde gelöscht." when it happened elsewhere); the menu loads the vaults again.
+		 */
+		function vaultGone(vaultId, { elsewhere = false } = {}) {
+			const shown = !!(S.folder && S.folder.vault && S.folder.vault.id === vaultId);
+			const v = vaultOf(vaultId);
+			const areaId = v ? v.areaId : (shown ? S.folder.node.areaId : null);
+			if (shown) {
+				closeMenu();
+				for (const d of host.querySelectorAll('.dv-scrim')) { if (d.querySelector('.dv-vdev') && !d.querySelector('.dv-rk')) d.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); }
+				if (vaultViewer && vaultViewer.isOpen()) vaultViewer.close();
+				S.folder = null;
+				S.dirty = true;
+				if (elsewhere) toast(t('drive.vault.del.elsewhere'), 'info');
+			}
+			S.vaults = S.vaults.filter((x) => x.id !== vaultId);
+			if (!S.shown) return;
+			loadVaults().then(() => {
+				if (!shown) { renderSide(); return; }
+				const a = S.areas.find((x) => x.id === areaId) || DS.currentArea(S.areas, S.areaId);
+				if (a) loadFolder(a.rootId);
+				else render();
+			});
+		}
 
 		/** Drive 1.20 'offline': which nodes the person keeps "offline verfügbar" (the tick of the row menu). */
 		async function loadOffline() {
@@ -2305,6 +2364,10 @@
 					const b = sideButton({ label: v.name, sub: v.sub, ic: v.locked ? 'lock' : 'vault', on: v.current, cls: ` dv-vault-item${v.locked ? ' is-locked' : ''}`, onClick: () => { refs.search.value = ''; S.query = ''; loadFolder(v.nodeId); } });
 					b.setAttribute('data-vault', v.vaultId);
 					b.setAttribute('data-key', `v:${v.vaultId}`);
+					// Drive 1.35: a right click opens the vault's menu ("Tresor löschen …")
+					if (canDeleteVault()) {
+						b.addEventListener('contextmenu', (e) => { e.preventDefault(); vaultMenu(v.vaultId, b, { left: e.clientX, top: e.clientY }); });
+					}
 					box.appendChild(b);
 				}
 				scroll.appendChild(box);
@@ -2441,6 +2504,8 @@
 					tt ? el('button', { type: 'button', class: 'dv-ib dv-tt-btn', title: t('drive.tt.menu'), 'aria-label': t('drive.tt.menu'), on: { click: () => timeTravelDialog(S.folder.node) } }, [icon('restore', 16)]) : null,
 					fv && fv.state === 'open' && vaultUi ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-vault-devices', on: { click: () => vaultUi.devicesDialog(fv.id, { onRotate: () => vaultUi.rotateDialog(fv.id) }) } }, [icon('device', 14), el('span', { text: t('drive.vault.devices.button') }), vInfo && vInfo.pending ? el('span', { class: 'dv-count', text: String(vInfo.pending) }) : null]) : null,
 					fv && fv.state === 'open' && S.lock && S.lock.enforced && api.vault && typeof api.vault.lock === 'function' ? el('button', { type: 'button', class: 'dv-ib dv-vault-lock', title: t('drive.lock.now'), 'aria-label': t('drive.lock.now'), on: { click: () => Promise.resolve(api.vault.lock()).catch(() => {}) } }, [icon('lock', 16)]) : null,
+					// Drive 1.35: the vault's menu ("Tresor löschen …"), also while this PC cannot open it
+					fv && canDeleteVault() ? el('button', { type: 'button', class: 'dv-ib dv-vault-more', title: t('drive.vault.del.menuTitle'), 'aria-label': t('drive.vault.del.menuTitle'), 'aria-haspopup': 'menu', on: { click: (e) => vaultMenu(fv.id, e.currentTarget) } }, [icon('more', 16)]) : null,
 					plus,
 					w ? el('button', { type: 'button', class: `btn btn-pri btn-sm dv-upload${fv ? ' is-move' : ''}`, ...(fv ? { title: t('drive.vault.move.title') } : {}), on: { click: pickAndUpload } }, [icon('upload', 14), el('span', { text: t(fv ? 'drive.vault.move.button' : 'drive.upload.button') })]) : null].filter(Boolean));
 				if (fv && fv.state === 'open') { refs.note.hidden = false; refs.note.textContent = root.GCDriveVaultState.folderNote(vInfo, { t }); refs.note.classList.toggle('is-warn', !!(vInfo && vInfo.needsRotation)); }
