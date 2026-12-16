@@ -1002,7 +1002,13 @@
 			} else if (!S.view) {
 				clear(refs.msgs).appendChild(el('div', { class: 'cv-empty', text: CS.errorText(fresh, t) }));
 			}
-			if (refs.input && document.activeElement !== refs.q) refs.input.focus();
+			// a chat over a bridge stored while its link was not well (abgemeldet, …): read again, so the bar does not hold on
+			// to a state that is long gone
+			if (CS.bridgeRecheck(curConv())) {
+				const r = await api.conversation(id).catch(() => null);
+				if (S.cur === id && r && r.ok !== false && r.conversation) await refreshList();
+			}
+			if (S.cur === id && refs.input && document.activeElement !== refs.q) refs.input.focus();
 		}
 
 		function closeChat() {
