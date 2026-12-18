@@ -685,6 +685,7 @@
 		/** The column heads of the list in one line (reading pane below). */
 		function lineHead() {
 			return el('div', { class: 'ml-cols', 'aria-hidden': 'true' }, [
+				el('span', { class: 'ml-cols-u' }),
 				el('span', { class: 'ml-cols-av' }),
 				el('span', { class: 'ml-line-from', text: t('mail.view.colFrom') }),
 				el('span', { class: 'ml-line-tx', text: t('mail.view.colSubject') }),
@@ -694,10 +695,11 @@
 		}
 
 		/** A row in one line: picture, sender, subject – preview, symbols, time (the quick buttons on hover). */
-		function lineCells(m, { pick, color, acts, now }) {
+		function lineCells(m, { unread, pick, acts, now }) {
 			return [
+				unread,
 				pick,
-				el('span', { class: 'ml-line-from' }, [dot(color), el('span', { class: 'ml-row-from', text: MS.senderName(m.from, t) }), m.threadCount > 1 && S.me && S.me.settings.threads ? el('span', { class: 'ml-row-n', text: String(m.threadCount) }) : null]),
+				el('span', { class: 'ml-line-from' }, [el('span', { class: 'ml-row-from', text: MS.senderName(m.from, t) }), m.threadCount > 1 && S.me && S.me.settings.threads ? el('span', { class: 'ml-row-n', text: String(m.threadCount) }) : null]),
 				el('span', { class: 'ml-line-tx' }, [
 					m.invite ? el('span', { class: `ml-row-inv is-${m.invite}`, text: t(`mail.cal.label.${m.invite}`) }) : null,
 					el('b', { text: m.subject || t('mail.noSubject') }),
@@ -1159,8 +1161,12 @@
 			const now = Date.now();
 			const picked = !!(S.sel && S.sel.ids.has(m.id));
 			const on = !S.sel && S.selectedId === m.id;
-			const av = el('span', { class: 'ml-av', text: MS.initials(m.from) });
-			av.style.background = color;
+			// the account's colour as a small dot on the picture; the dot in front of the row only for unread mail
+			const av = el('span', { class: 'ml-av ml-row-av', text: MS.initials(m.from) });
+			const accDot = el('span', { class: 'ml-av-dot' });
+			accDot.style.background = color;
+			av.append(accDot);
+			const unread = el('span', { class: 'ml-row-u' }, m.unread ? [el('span', { class: 'sr-only', text: t('mail.filter.unread') })] : []);
 			const acts = el('span', { class: 'ml-row-acts' });
 			for (const a of MS.rowActions(S.me && S.me.settings, m)) {
 				acts.append(el('button', { type: 'button', class: 'ml-ib ml-ib-sm', title: t(a.key), 'aria-label': t(a.key), tabindex: '-1', on: { click: (e) => { e.stopPropagation(); runAction(a.action, [m], { row: true }); } } }, [icon(a.icon, 15)]));
@@ -1179,10 +1185,11 @@
 					dragstart: (e) => dragStart(e, m),
 					dragend: () => dragEnd(),
 				},
-			}, line ? lineCells(m, { pick, color, acts, now }) : [
+			}, line ? lineCells(m, { unread, pick, acts, now }) : [
+				unread,
 				pick,
 				el('span', { class: 'ml-row-main' }, [
-					el('span', { class: 'ml-row-l1' }, [dot(color), el('span', { class: 'ml-row-from', text: MS.senderName(m.from, t) }), m.threadCount > 1 && S.me && S.me.settings.threads ? el('span', { class: 'ml-row-n', text: String(m.threadCount) }) : null, el('span', { class: 'ml-row-time', text: MS.timeLabel(m.date, now, lang(), t) })]),
+					el('span', { class: 'ml-row-l1' }, [el('span', { class: 'ml-row-from', text: MS.senderName(m.from, t) }), m.threadCount > 1 && S.me && S.me.settings.threads ? el('span', { class: 'ml-row-n', text: String(m.threadCount) }) : null, el('span', { class: 'ml-row-time', text: MS.timeLabel(m.date, now, lang(), t) })]),
 					el('span', { class: 'ml-row-subj' }, [m.invite ? el('span', { class: `ml-row-inv is-${m.invite}`, text: t(`mail.cal.label.${m.invite}`) }) : null, el('span', { text: m.subject || t('mail.noSubject') })]),
 					el('span', { class: 'ml-row-snip', text: m.snippet || '' }),
 					m.ai && m.ai.summary && has('ai') ? el('span', { class: 'ml-row-ai' }, [icon('spark', 12), el('span', { text: m.ai.summary })]) : null,

@@ -64,6 +64,12 @@ test.describe('mail', () => {
     await expect(row(root, 101)).toHaveCount(0);
     await root.locator('.ml-chip').first().click();
     await page.screenshot({ path: test.info().outputPath('mail-list.png') });
+    // unread (mockup „Ungelesen deutlicher“): a dot in the accent in front, said to screen readers; the account's
+    // colour as the small dot on the picture, no longer in front of the sender
+    await expect(row(root, 101)).toHaveClass(/is-unread/);
+    await expect(row(root, 101).locator('.ml-row-u .sr-only')).toHaveText(/^(Ungelesen|Unread)$/);
+    await expect(row(root, 101).locator('.ml-row-av .ml-av-dot')).toHaveCount(1);
+    await expect(row(root, 101).locator('.ml-row-l1 .ml-dot')).toHaveCount(0);
 
     // read: marked read, AI summary, attachment with suggestion, pictures blocked
     await row(root, 101).click();
@@ -73,6 +79,11 @@ test.describe('mail', () => {
     await expect(root.locator('.ml-att-sugname')).toHaveText('2026-11-03 Stadtwerke Rechnung.pdf');
     await expect(root.locator('.ml-sug')).toHaveText(['Danke']);
     await expect.poll(() => m.srv.state.messages.get(101).unread).toBe(false);
+    // read now: no dot (its place kept), selected
+    await expect(row(root, 101)).not.toHaveClass(/is-unread/);
+    await expect(row(root, 101)).toHaveClass(/\bon\b/);
+    await expect(row(root, 101).locator('.ml-row-u')).toHaveCount(1);
+    await expect(row(root, 101).locator('.ml-row-u .sr-only')).toHaveCount(0);
     const frameEl = root.locator('iframe.ml-frame');
     await expect(frameEl).toHaveAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
     const frame = page.frameLocator('iframe.ml-frame');
