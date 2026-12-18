@@ -1368,6 +1368,160 @@
         "other": "{{ count }} Einträge konnten nicht geändert werden."
       },
       "vaultCount": "„{{ vault }}“ {{ count }}"
+    },
+    "backup": {
+      "section": "Backup-Codes",
+      "left": "{{ left }} von {{ total }} übrig",
+      "single": "1 Wiederherstellungscode",
+      "singleUsed": "Wiederherstellungscode verbraucht",
+      "show": "Anzeigen",
+      "hide": "Verdecken",
+      "import": "Importieren …",
+      "copyNext": "Nächsten kopieren",
+      "copyCode": "Kopieren",
+      "codeLabel": "Backup-Code",
+      "copiedAsk": "„{{ code }}“ kopiert · wird in {{ seconds }} s gelöscht",
+      "markUsed": "Als verbraucht",
+      "marked": "„{{ code }}“ als verbraucht markiert.",
+      "tick": "„{{ code }}“ als verbraucht markieren",
+      "untick": "„{{ code }}“ wieder als offen markieren",
+      "readOnlyHint": "Abhaken nur mit Schreibrecht",
+      "later": "Diese Backup-Codes stammen aus einer neueren Version und lassen sich hier nicht anzeigen oder ändern.",
+      "noneLeft": "Keine Backup-Codes mehr übrig.",
+      "fewLeft": {
+        "one": "Nur noch {{ count }} Backup-Code übrig.",
+        "other": "Nur noch {{ count }} Backup-Codes übrig."
+      },
+      "renewHint": "Erzeuge beim Dienst neue und importiere sie hier.",
+      "added": {
+        "file": "Importiert am {{ date }} aus einer Textdatei",
+        "pdf": "Importiert am {{ date }} aus einer PDF-Datei",
+        "paste": "Eingefügt am {{ date }}",
+        "manual": "Eingetragen am {{ date }}",
+        "note": "Am {{ date }} aus der Notiz übernommen",
+        "import": "Am {{ date }} importiert",
+        "plain": "Hinzugefügt am {{ date }}"
+      },
+      "lastUsed": "zuletzt verbraucht am {{ date }}",
+      "banner": {
+        "one": "Bei {{ count }} Dienst fast keine Backup-Codes mehr.",
+        "other": "Bei {{ count }} Diensten fast keine Backup-Codes mehr."
+      },
+      "bannerShow": "Zeigen",
+      "filter": "Wenige Backup-Codes ({{ count }})",
+      "filterSection": "Wenige Backup-Codes",
+      "badgeTitle": "{{ left }} von {{ total }} Backup-Codes übrig",
+      "newItem": "Backup-Codes importieren",
+      "title": "Backup-Codes importieren",
+      "drop": "Datei hierher ziehen, Datei wählen oder Text einfügen (Strg+V)",
+      "dropHint": ".txt, .csv, .md, .pdf · Text bis 64 KB, PDF bis 5 MB · die Datei wird nur auf diesem Gerät gelesen",
+      "pick": "Datei wählen …",
+      "pastePh": "Text mit den Codes hier einfügen",
+      "pasteRead": "Text lesen",
+      "fileOf": "Datei {{ n }} von {{ total }}: {{ name }}",
+      "legend": {
+        "code": "Code",
+        "unsure": "unsicher",
+        "ignored": "ignoriert"
+      },
+      "found": {
+        "one": "{{ count }} Code gefunden",
+        "other": "{{ count }} Codes gefunden"
+      },
+      "foundSingle": "1 Wiederherstellungscode gefunden – gilt meist für das ganze Konto",
+      "expected": "üblich sind {{ count }}",
+      "shape": "Form {{ layout }} · {{ cls }}",
+      "cls": {
+        "digit": "Ziffern",
+        "hex": "Hex",
+        "lower-alnum": "Kleinbuchstaben und Ziffern",
+        "upper-alnum": "Großbuchstaben und Ziffern",
+        "mixed": "gemischt"
+      },
+      "none": "In diesem Text wurden keine Backup-Codes gefunden. Du kannst sie unter „Codes bearbeiten“ selbst eintragen.",
+      "service": "Dienst",
+      "serviceFrom": {
+        "head": "aus der Kopfzeile",
+        "file": "aus dem Dateinamen"
+      },
+      "account": "Konto",
+      "odd": {
+        "one": "{{ count }} Code sieht anders aus als die übrigen. Bitte prüfen.",
+        "other": "{{ count }} Codes sehen anders aus als die übrigen. Bitte prüfen."
+      },
+      "target": "Speichern in",
+      "targetSuggest": "Vorschläge",
+      "targetAll": "Alle Einträge",
+      "newEntry": "Neuer Eintrag",
+      "newTitle": "Titel des neuen Eintrags",
+      "newVault": "Tresor",
+      "newHint": "Ein Login ohne Passwort, nur mit den Codes.",
+      "hasCodes": "hat {{ total }} Codes",
+      "replace": "Der Eintrag hat schon {{ total }} Backup-Codes ({{ used }} verbraucht). Ein neuer Satz macht die alten beim Dienst meist ungültig, deshalb ersetzt der Import sie. Die alten bleiben im Verlauf des Eintrags.",
+      "edit": "Codes bearbeiten",
+      "editDone": "Als Liste",
+      "editHint": "Ein Code pro Zeile, „✓“ am Ende = schon verbraucht.",
+      "save": {
+        "one": "{{ count }} Code speichern",
+        "other": "{{ count }} Codes speichern"
+      },
+      "saved": {
+        "one": "{{ count }} Backup-Code gespeichert.",
+        "other": "{{ count }} Backup-Codes gespeichert."
+      },
+      "skip": "Diese Datei überspringen",
+      "doneTitle": "Backup-Codes gespeichert",
+      "trashAsk": "Originaldatei „{{ name }}“ in den Papierkorb von Windows legen",
+      "trashHint": "Die Datei enthält die Codes im Klartext. Im Papierkorb lässt sie sich noch zurückholen.",
+      "trashed": "„{{ name }}“ liegt im Papierkorb.",
+      "clipAsk": "Zwischenablage leeren",
+      "clipHint": "Der eingefügte Text steht noch in der Zwischenablage.",
+      "clipCleared": "Zwischenablage geleert.",
+      "finish": "Fertig",
+      "dropHere": "Loslassen zum Importieren",
+      "dropFiles": {
+        "one": "{{ count }} Datei: {{ names }}",
+        "other": "{{ count }} Dateien: {{ names }}"
+      },
+      "dropMany": "Mehrere Dateien werden nacheinander gezeigt, jede mit eigener Vorschau und eigener Zuordnung.",
+      "offerNote": {
+        "one": "In der Notiz steht {{ count }} Backup-Code. Übernehmen?",
+        "other": "In der Notiz stehen {{ count }} Backup-Codes. Übernehmen?"
+      },
+      "offerCustom": {
+        "one": "Im Feld „{{ name }}“ steht {{ count }} Backup-Code. Übernehmen?",
+        "other": "Im Feld „{{ name }}“ stehen {{ count }} Backup-Codes. Übernehmen?"
+      },
+      "offerHint": "Sie kommen in den Bereich „Backup-Codes“ – mit Zähler und Häkchen.",
+      "takeOver": "Übernehmen",
+      "takeTitle": "Backup-Codes übernehmen",
+      "removeNote": "Die Zeilen danach aus der Notiz entfernen",
+      "removeCustom": "Das Feld danach entfernen",
+      "takenOver": {
+        "one": "{{ count }} Backup-Code übernommen.",
+        "other": "{{ count }} Backup-Codes übernommen."
+      },
+      "importRedirect": "Diese Datei enthält Backup-Codes, keinen Export – sie werden über „Backup-Codes importieren“ übernommen.",
+      "importTake": "Backup-Codes übernehmen",
+      "importTakeN": {
+        "one": "{{ count }} Login hat Backup-Codes in Notiz oder Zusatzfeld",
+        "other": "{{ count }} Logins haben Backup-Codes in Notiz oder Zusatzfeld"
+      },
+      "fileErr": {
+        "format": "Dieses Dateiformat wird nicht gelesen (.txt, .csv, .md, .pdf).",
+        "missing": "Die Datei gibt es nicht (mehr).",
+        "empty": "Die Datei ist leer.",
+        "too_large": "Die Datei ist zu groß (Text bis 64 KB, PDF bis 5 MB).",
+        "encrypted": "Diese PDF ist geschützt. Öffne sie, kopiere den Text und füge ihn hier ein.",
+        "no_text": "Diese PDF enthält nur Bilder (z. B. ein Scan) und keinen Text. Texterkennung gibt es hier nicht – tippe die Codes unter „Codes bearbeiten“ ab.",
+        "unreadable": "Die Datei ließ sich nicht lesen.",
+        "too_many": "Zu viele Dateien auf einmal (höchstens 10).",
+        "changed": "Die Datei hat sich inzwischen geändert und wurde nicht gelöscht.",
+        "cancelled": "Abgebrochen.",
+        "unsupported": "Auf diesem Gerät nicht möglich.",
+        "not_found": "Die Datei ist nicht mehr bekannt."
+      },
+      "emptyHint": "Noch keine Backup-Codes. Importiere die Datei, die der Dienst beim Einrichten von 2FA ausgibt – oder ziehe sie auf diesen Eintrag."
     }
   },
   "drive": {

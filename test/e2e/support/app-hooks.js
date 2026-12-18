@@ -237,6 +237,8 @@ function install({ app, env }) {
   shell.openExternal = async (url) => { record('shell.openExternal', { url }); };
   // "Im Ordner anzeigen": recorded (main.js keeps it in e2e runs instead of explorer.exe)
   shell.showItemInFolder = (target) => { record('shell.showItemInFolder', { path: target }); };
+  // "In den Papierkorb" (Vault backup codes, Drive sync): recorded, the file removed as the recycle bin would
+  shell.trashItem = async (target) => { record('shell.trashItem', { path: target }); fs.rmSync(target, { recursive: true, force: true }); };
 
   const setContextMenu = Tray.prototype.setContextMenu;
   Tray.prototype.setContextMenu = function e2eSetContextMenu(menu) {

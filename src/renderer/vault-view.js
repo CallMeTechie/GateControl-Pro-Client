@@ -214,11 +214,14 @@
 			helloTried: false,    // Windows Hello asked once while shown (not again after a lock on the page)
 			helloBusy: false,     // a Windows Hello prompt of this page is open
 			unlockErr: null,      // error line of the unlock screen (kept when the screen is built again)
+			bkShown: null,        // 1.8.0 backup codes revealed: { key, until } (masked again after 60 s)
+			bkAsk: null,          // „Als verbraucht“ after a code was copied: { id, code, seconds }
+			bkOffer: null,        // codes in the note / a custom field of the shown entry: { key, offer }
 		};
 
 		// ── Calls ────────────────────────────────────────────
 		// Calls the core does not count as activity (list refreshes, 2FA countdown, …): they do not restart the auto-lock.
-		const PASSIVE = new Set(['check', 'sync', 'entries', 'vaults', 'totp', 'settings', 'emergency', 'people', 'status', 'helloCheck', 'wifiShares', 'wifiQr', 'tags'].map((k) => api[k]).filter(Boolean));
+		const PASSIVE = new Set(['check', 'sync', 'entries', 'vaults', 'totp', 'settings', 'emergency', 'people', 'status', 'helloCheck', 'wifiShares', 'wifiQr', 'tags', 'backupOffer'].map((k) => api[k]).filter(Boolean));
 		async function call(fn, ...args) {
 			if (!PASSIVE.has(fn)) S.lastActivity = now();
 			let r;
@@ -355,6 +358,446 @@
 					onClose: () => { if (!answered) { answered = true; resolve(false); } },
 				});
 			});
+		}
+
+		// ── Backup codes (plugin 1.8.0) ──────────────────────
+		// The section at a login / 2FA entry (counter, ticks, codes masked until „Anzeigen“, copy with the question „Als
+		// verbraucht“), the import dialog (a file — text or PDF, read in main —, dropped files, pasted text; preview,
+		// target, „Codes bearbeiten“, a new set replaces the old one) and the offer of codes in the note. Core
+		// VaultService does the reading, ticking and saving; the clipboard is cleared by main after 30 s.
+
+		const hasFiles = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+		const maskCode = (c) => String(c || '').replace(/[A-Za-z0-9]/g, '•');
+		const bkKey = (d, emergencyId) => `${emergencyId || ''}:${d.id}`;
+		let bkHideTimer = null;
+		let bkAskTimer = null;
+
+		function bkShown(d, emergencyId) {
+			const s = S.bkShown;
+			return !!s && s.key === bkKey(d, emergencyId) && now() < s.until;
+		}
+		function bkToggle(d, emergencyId) {
+			clearTimeout(bkHideTimer);
+			if (bkShown(d, emergencyId)) S.bkShown = null;
+			else {
+				// open codes stay visible for 60 s, then they are masked again
+				S.bkShown = { key: bkKey(d, emergencyId), until: now() + 60000 };
+				bkHideTimer = setTimeout(() => { S.bkShown = null; rerenderDetail(); }, 60000);
+			}
+			rerenderDetail();
+		}
+
+		/** Copies one code; an open one of a writable entry asks „Als verbraucht“ (never ticked by itself). */
+		async function bkCopy(d, x, { emergencyId = null, writable = false } = {}) {
+			const r = await call(api.copy, emergencyId ? { id: d.id, field: `backup:${x.index}`, emergencyId } : { id: d.id, field: `backup:${x.index}` });
+			if (!r.ok) { fail(r); return; }
+			const seconds = Math.round((r.clearsInMs || 30000) / 1000);
+			clearTimeout(bkAskTimer);
+			if (writable && !x.used && !emergencyId) {
+				S.bkAsk = { id: d.id, code: x.c, seconds };
+				bkAskTimer = setTimeout(() => { S.bkAsk = null; rerenderDetail(); }, 30000);
+				rerenderDetail();
+			} else toast(t('vault.backup.copiedAsk', { code: x.c, seconds }), 'success');
+		}
+
+		async function bkMark(d, code, used) {
+			const r = await call(api.backupMark, d.id, code, used);
+			if (!r.ok) { fail(r); rerenderDetail(); return; }
+			if (S.bkAsk && S.bkAsk.id === d.id) { S.bkAsk = null; clearTimeout(bkAskTimer); }
+			if (S.selId === d.id) await loadDetail(d.id, true);
+			loadData();
+		}
+
+		/** The offer „In der Notiz stehen 10 Backup-Codes. Übernehmen?“ (asked once per revision of the entry). */
+		function bkOfferNotice(d, notice) {
+			const key = `${d.id}:${d.rev}`;
+			if (!S.bkOffer || S.bkOffer.key !== key) {
+				S.bkOffer = { key, offer: null };
+				if (typeof api.backupOffer === 'function') {
+					call(api.backupOffer, d.id).then((r) => {
+						if (!S.bkOffer || S.bkOffer.key !== key || !r.ok || !r.offer) return;
+						S.bkOffer.offer = r.offer;
+						if (S.selId === d.id) renderDetail(true);
+					});
+				}
+				return null;
+			}
+			const o = S.bkOffer.offer;
+			if (!o) return null;
+			const n = o.codes.length;
+			const text = o.from === 'custom' ? VS.plural(t, 'vault.backup.offerCustom', n, { name: o.name || '' }) : VS.plural(t, 'vault.backup.offerNote', n);
+			return notice('info', text, t('vault.backup.offerHint'), [
+				btn('btn-sec btn-sm', t('vault.backup.takeOver'), () => bkTakeOverDialog(d, o), { id: 'vault-backup-offer' }),
+			], 'vault-backup-offer-note');
+		}
+
+		function bkTakeOverDialog(d, o) {
+			const remove = el('input', { type: 'checkbox', id: 'vault-backup-take-remove', checked: true });
+			const list = el('div', { class: 'vt-bk-codes is-preview' }, o.codes.map((x) => el('span', { class: `vt-bk-cell${x.used ? ' is-used' : ''}` }, [el('span', { class: 'vt-bk-code', text: x.c })])));
+			dialog({
+				title: t('vault.backup.takeTitle'),
+				sub: o.from === 'custom' ? VS.plural(t, 'vault.backup.offerCustom', o.codes.length, { name: o.name || '' }) : VS.plural(t, 'vault.backup.offerNote', o.codes.length),
+				body: [list, el('label', { class: 'vt-check' }, [remove, el('span', { text: t(o.from === 'custom' ? 'vault.backup.removeCustom' : 'vault.backup.removeNote') })])],
+				actions: [
+					{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => closeDialog() },
+					{
+						label: t('vault.backup.takeOver'), cls: 'btn-pri', id: 'ok',
+						run: async () => {
+							const r = await call(api.backupTakeOver, d.id, { remove: remove.checked });
+							if (!r.ok) { fail(r); return; }
+							closeDialog();
+							toast(VS.plural(t, 'vault.backup.takenOver', r.total), 'success');
+							S.bkOffer = null;
+							await loadDetail(d.id, true);
+							loadData();
+						},
+					},
+				],
+			});
+		}
+
+		/**
+		 * The section „Backup-Codes“ of a login / 2FA entry (also without codes while it may be changed: the way to
+		 * „Importieren …“). writable: may tick and import; emergencyId: the emergency view (read-only, copy allowed).
+		 */
+		function backupBlock(d, { writable, emergencyId = null, acting = false }) {
+			const data = d.data || {};
+			const view = VS.backupView(data);
+			if (!view && !acting) return null;
+			const canTick = writable && !emergencyId && !d.trashed && VS.backupEditable(data);
+			const shown = bkShown(d, emergencyId);
+			const box = el('div', { class: 'vt-block vt-bk', id: emergencyId ? null : 'vault-backup' });
+			const stateCls = view && !view.later ? { empty: ' c-err', low: ' c-warn' }[view.state] || '' : '';
+			const head = el('div', { class: 'vt-page-head vt-bk-head' }, [
+				el('span', { class: 'lbl', text: t('vault.backup.section') }),
+				view && !view.later ? el('span', { class: `chip vt-chip-sm vt-bk-count${stateCls}`, id: emergencyId ? null : 'vault-backup-count', text: VS.backupCountText(t, view) }) : null,
+				el('span', { style: 'flex-grow:1' }),
+				view && !view.later && view.left > 0 ? btn('btn-ghost btn-xs', [icon(shown ? 'eyeOff' : 'eye', 14), el('span', { text: t(shown ? 'vault.backup.hide' : 'vault.backup.show') })], () => bkToggle(d, emergencyId), { id: emergencyId ? null : 'vault-backup-show', 'aria-pressed': shown ? 'true' : 'false' }) : null,
+				view && !view.later && view.next >= 0 ? btn('btn-sec btn-xs', [icon('copy', 14), el('span', { text: t('vault.backup.copyNext') })], () => bkCopy(d, view.codes[view.next], { emergencyId, writable: canTick }), { id: emergencyId ? null : 'vault-backup-next' }) : null,
+				acting ? btn('btn-sec btn-xs', [icon('upload', 14), el('span', { text: t('vault.backup.import') })], () => backupImport({ preset: d.id }), { id: 'vault-backup-import' }) : null,
+			]);
+			box.appendChild(head);
+			if (!view) {
+				box.appendChild(el('span', { class: 'vt-note-line', id: 'vault-backup-empty', text: t('vault.backup.emptyHint') }));
+				return box;
+			}
+			if (view.later) {
+				box.appendChild(el('div', { class: 'vt-note vt-note-neutral', id: 'vault-backup-later', text: t('vault.backup.later') }));
+				return box;
+			}
+			const n = VS.backupNotice(t, view);
+			if (n && !d.trashed) box.appendChild(el('div', { class: `vt-note vt-note-${n.kind}`, role: 'status', id: emergencyId ? null : 'vault-backup-notice' }, [el('b', { text: n.text }), el('span', { text: n.hint })]));
+			const grid = el('div', { class: 'vt-bk-codes', id: emergencyId ? null : 'vault-backup-codes' });
+			for (const x of view.codes) {
+				const label = t(x.used ? 'vault.backup.untick' : 'vault.backup.tick', { code: x.c });
+				const visible = !!x.used || shown;
+				grid.appendChild(el('span', { class: `vt-bk-cell${x.used ? ' is-used' : ''}`, 'data-code': x.c }, [
+					el('input', {
+						type: 'checkbox', class: 'vt-bk-cb', checked: !!x.used, disabled: canTick ? null : true, title: canTick ? label : t('vault.backup.readOnlyHint'), 'aria-label': label,
+						on: { change: (e) => bkMark(d, x.c, e.target.checked) },
+					}),
+					el('button', {
+						type: 'button', class: 'vt-bk-code', title: t('vault.backup.copyCode'), 'aria-label': `${t('vault.backup.copyCode')}: ${visible ? x.c : t('vault.backup.codeLabel')}`,
+						text: visible ? x.c : maskCode(x.c), on: { click: () => bkCopy(d, x, { emergencyId, writable: canTick }) },
+					}),
+				]));
+			}
+			box.appendChild(grid);
+			const ask = S.bkAsk;
+			if (ask && ask.id === d.id && canTick) {
+				box.appendChild(el('div', { class: 'vt-banner vt-banner-info vt-bk-ask', role: 'status', id: 'vault-backup-ask' }, [
+					icon('copy', 15), el('span', { text: t('vault.backup.copiedAsk', { code: ask.code, seconds: ask.seconds }) }),
+					btn('btn-sec btn-sm', t('vault.backup.markUsed'), () => bkMark(d, ask.code, true), { id: 'vault-backup-mark' }),
+				]));
+			}
+			if (!canTick && !d.trashed) box.appendChild(el('span', { class: 'vt-note-line', id: emergencyId ? null : 'vault-backup-readonly', text: t('vault.backup.readOnlyHint') }));
+			const meta = VS.backupMeta(t, view, locale());
+			if (meta) box.appendChild(el('span', { class: 'vt-note-line', id: emergencyId ? null : 'vault-backup-meta', text: meta }));
+			return box;
+		}
+
+		// ── the import dialog ──
+		// state: { preset, items: [{ name, token, kind, found, target, error, text? }], i, choices, editing, editText,
+		//          target ('new' | entry id), title, vaultId, rejected: [{ name, code }], source }
+		let BK = null;
+
+		/** Opens the import: o.preset (an entry id: „Importieren …“ at it, a drop on it), o.text / o.name (the import page). */
+		function backupImport(o = {}) {
+			BK = { preset: o.preset || null, items: [], i: 0, rejected: [], busy: false };
+			if (typeof o.text === 'string' && o.text) { bkParseText(o.text, o.name || '', 'file'); return; }
+			bkRender();
+		}
+
+		/** A dialog of the import: the one before it is replaced without ending the import (its onClose is dropped). */
+		function bkDialog(o) {
+			if (dlg) dlg.onClose = null;
+			return dialog(o);
+		}
+
+		function bkItem() { return BK && BK.items[BK.i] ? BK.items[BK.i] : null; }
+
+		/** A parse result becomes the dialog's current choice (codes, target, title). */
+		function bkStart() {
+			const it = bkItem();
+			if (!it) { bkRender(); return; }
+			BK.choices = VS.backupChoices(it.found);
+			BK.editing = !!it.error || !BK.choices.length;
+			BK.editText = VS.backupCodesText(BK.choices.filter((x) => x.on));
+			BK.options = VS.backupTargets(S.entries, it.target, S.vaults, BK.preset);
+			BK.target = VS.backupDefaultTarget(it.target, BK.preset, BK.options);
+			BK.title = (it.found && it.found.service) || '';
+			BK.vaultId = defaultVault();
+			bkRender();
+		}
+
+		async function bkParseText(text, name, kind) {
+			if (!BK) return;
+			BK.busy = true;
+			bkRender();
+			const r = await call(api.backupParse, text, name || undefined);
+			if (!BK) return;
+			BK.busy = false;
+			if (!r.ok) { BK.items = [{ name, error: r.code, found: null, target: null, kind: 'text', source: kind }]; BK.i = 0; bkStart(); return; }
+			BK.items = [{ name, token: null, kind: r.kind, found: r.found, target: r.target, source: kind }];
+			BK.i = 0;
+			bkStart();
+		}
+
+		async function bkFiles(res) {
+			if (!BK) return;
+			BK.busy = false;
+			if (!res.ok) {
+				if (res.code !== 'cancelled') { BK.rejected = [{ name: '', code: res.code }]; }
+				bkRender();
+				return;
+			}
+			BK.rejected = Array.isArray(res.rejected) ? res.rejected : [];
+			BK.items = (res.files || []).map((f) => ({ name: f.name, token: f.token || null, kind: f.kind, found: f.found, target: f.target, source: f.kind === 'pdf' ? 'pdf' : 'file' }));
+			BK.i = 0;
+			if (BK.items.length) bkStart(); else bkRender();
+		}
+
+		async function bkPick() {
+			if (!BK) BK = { preset: null, items: [], i: 0, rejected: [], busy: false };
+			BK.busy = true;
+			bkRender();
+			bkFiles(await call(api.backupPick));
+		}
+
+		/** Files dropped on the list, on an entry (preset) or on the dialog. */
+		async function backupDropped(files, preset) {
+			const list = Array.from(files || []);
+			if (!list.length || typeof api.backupDropped !== 'function') return;
+			if (!BK) BK = { preset: preset || null, items: [], i: 0, rejected: [], busy: false };
+			else if (preset) BK.preset = preset;
+			BK.busy = true;
+			bkRender();
+			bkFiles(await call(api.backupDropped, list));
+		}
+
+		/** Drop target for backup code files (the list, the detail of a login / 2FA entry). */
+		function bkDropZone(node, presetOf) {
+			let depth = 0;
+			const can = () => S.status && S.status.unlocked && VS.writableVaults(S.vaults).length > 0 && !dlg;
+			node.setAttribute('data-drop', t('vault.backup.dropHere'));
+			node.addEventListener('dragenter', (e) => { if (!hasFiles(e) || !can()) return; depth++; node.classList.add('is-bk-drop'); });
+			node.addEventListener('dragover', (e) => { if (!hasFiles(e) || !can()) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; node.classList.add('is-bk-drop'); });
+			node.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) node.classList.remove('is-bk-drop'); });
+			node.addEventListener('drop', (e) => {
+				depth = 0;
+				node.classList.remove('is-bk-drop');
+				if (!hasFiles(e) || !can()) return;
+				e.preventDefault();
+				e.stopPropagation();
+				backupDropped(e.dataTransfer.files, presetOf ? presetOf() : null);
+			});
+		}
+
+		/** The entry a drop on the detail goes to: the shown login / 2FA entry of a writable vault. */
+		function bkDropPreset() {
+			const d = S.detail;
+			return d && S.mode === 'view' && VS.backupPlace(d.data) && VS.backupEditable(d.data) && canWrite(d.vaultId) && !d.trashed ? d.id : null;
+		}
+
+		function bkRender() {
+			if (!BK) return;
+			const it = bkItem();
+			if (BK.busy) {
+				bkDialog({ title: t('vault.backup.title'), body: [el('div', { class: 'vt-empty', text: t('vault.import.reading') })], actions: [{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => bkClose() }], onClose: () => { BK = null; } });
+				return;
+			}
+			const rejected = BK.rejected.length ? el('div', { class: 'vt-note vt-note-err', role: 'alert', id: 'vault-backup-rejected' },
+				BK.rejected.map((x) => el('span', { style: 'display:block', text: `${x.name ? `${x.name}: ` : ''}${VS.backupFileError(t, x.code)}` }))) : null;
+			if (!it) {
+				// the first step: a file (dialog or drop) or pasted text
+				const paste = el('textarea', { class: 'inp vt-bk-paste', id: 'vault-backup-paste', rows: '5', placeholder: t('vault.backup.pastePh'), spellcheck: 'false', autocomplete: 'off', maxlength: String(VS.MAX_BACKUP_PASTE) });
+				const zone = el('div', { class: 'vt-bk-drop', id: 'vault-backup-drop' }, [
+					icon('upload', 22), el('b', { text: t('vault.backup.drop') }), el('span', { class: 'vt-hint', text: t('vault.backup.dropHint') }),
+					btn('btn-sec btn-sm', t('vault.backup.pick'), () => bkPick(), { id: 'vault-backup-pick' }),
+				]);
+				zone.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); zone.classList.add('is-on'); } });
+				zone.addEventListener('dragleave', () => zone.classList.remove('is-on'));
+				zone.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); backupDropped(e.dataTransfer.files, null); });
+				const d0 = bkDialog({
+					title: t('vault.backup.title'),
+					body: [rejected, zone, paste],
+					actions: [
+						{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => bkClose() },
+						{ label: t('vault.backup.pasteRead'), cls: 'btn-pri', id: 'read', run: () => { const v = paste.value; if (v.trim()) bkParseText(v, '', 'paste'); } },
+					],
+					onClose: () => { BK = null; },
+				});
+				d0.el.classList.add('vt-dialog-wide');
+				setTimeout(() => paste.focus(), 0);
+				return;
+			}
+			const f = it.found || { codes: [], lines: [] };
+			const body = [rejected];
+			if (it.error) body.push(el('div', { class: 'vt-note vt-note-err', role: 'alert', id: 'vault-backup-error', text: VS.backupFileError(t, it.error) }));
+			// the text as read, the lines marked (code / unsure / ignored)
+			if (Array.isArray(f.lines) && f.lines.length) {
+				const src = el('div', { class: 'vt-bk-src', id: 'vault-backup-src' }, f.lines.slice(0, 400).map((l) => el('span', { class: `vt-bk-line is-${['code', 'unsure', 'ignored', 'empty'].includes(l.k) ? l.k : 'ignored'}`, text: l.t || ' ' })));
+				body.push(src, el('div', { class: 'vt-bk-legend' }, ['code', 'unsure', 'ignored'].map((k) => el('span', null, [el('i', { class: `is-${k}` }), t(`vault.backup.legend.${k}`)]))));
+			}
+			const sure = (f.codes || []).filter((c) => c.sure).length;
+			const odd = (f.codes || []).length - sure;
+			const kv = el('dl', { class: 'vt-bk-kv', id: 'vault-backup-found' });
+			const kvRow = (k, v) => kv.append(el('dt', { text: k }), el('dd', null, Array.isArray(v) ? v : [v]));
+			if (!it.error) kvRow(t('vault.backup.section'), [el('b', { text: sure || f.single ? VS.backupFoundText(t, f) : t('vault.backup.none') }), f.shape && !f.single ? ` · ${VS.backupShapeText(t, f.shape)}` : '']);
+			if (f.service) kvRow(t('vault.backup.service'), [locale() === 'en' ? `“${f.service}”` : `„${f.service}“`, f.serviceFrom ? ` (${t(`vault.backup.serviceFrom.${f.serviceFrom}`)})` : '']);
+			if (f.account) kvRow(t('vault.backup.account'), f.account);
+			if (kv.childNodes.length) body.push(kv);
+			if (odd > 0 && !BK.editing) body.push(el('div', { class: 'vt-note vt-note-warn', id: 'vault-backup-odd', text: VS.plural(t, 'vault.backup.odd', odd) }));
+			// the codes: a list with check boxes, or the text field of „Codes bearbeiten“
+			if (BK.editing) {
+				const ta = el('textarea', { class: 'inp vt-bk-paste', id: 'vault-backup-edit', rows: '8', spellcheck: 'false', autocomplete: 'off', value: BK.editText, on: { input: (e) => { BK.editText = e.target.value; bkSaveLabel(); } } });
+				ta.value = BK.editText;
+				body.push(ta, el('span', { class: 'vt-hint', text: t('vault.backup.editHint') }));
+			} else if (BK.choices.length) {
+				body.push(el('div', { class: 'vt-bk-codes is-preview', id: 'vault-backup-choices' }, BK.choices.map((x) => el('label', { class: `vt-bk-cell${x.sure ? '' : ' is-odd'}${x.used ? ' is-used' : ''}` }, [
+					el('input', { type: 'checkbox', class: 'vt-bk-cb', checked: x.on, on: { change: (e) => { x.on = e.target.checked; bkSaveLabel(); } } }),
+					el('span', { class: 'vt-bk-code', text: x.c }),
+				]))));
+			}
+			// „Speichern in“
+			const sel = el('select', { class: 'inp vt-select', id: 'vault-backup-target', on: { change: (e) => { BK.target = e.target.value; bkRender(); } } });
+			const ranked = BK.options.filter((o) => o.ranked);
+			const rest = BK.options.filter((o) => !o.ranked);
+			const opt = (o) => el('option', { value: o.id, selected: BK.target === o.id ? true : null, text: [o.title || '…', o.sub, o.hasCodes ? t('vault.backup.hasCodes', { total: o.backupTotal }) : ''].filter(Boolean).join(' · ') });
+			if (ranked.length) sel.appendChild(el('optgroup', { label: t('vault.backup.targetSuggest') }, ranked.map(opt)));
+			sel.appendChild(el('option', { value: 'new', selected: BK.target === 'new' ? true : null, text: `+ ${t('vault.backup.newEntry')}${BK.title ? ` „${BK.title}“` : ''}` }));
+			if (rest.length) sel.appendChild(el('optgroup', { label: t('vault.backup.targetAll') }, rest.map(opt)));
+			body.push(el('div', { class: 'field' }, [el('label', { for: 'vault-backup-target', text: t('vault.backup.target') }), sel]));
+			if (BK.target === 'new') {
+				const targets = VS.writableVaults(S.vaults);
+				body.push(el('div', { class: 'vt-bk-new' }, [
+					el('div', { class: 'field' }, [el('label', { for: 'vault-backup-title', text: t('vault.backup.newTitle') }), el('input', { class: 'inp', id: 'vault-backup-title', value: BK.title, maxlength: '200', on: { input: (e) => { BK.title = e.target.value; bkSaveLabel(); } } })]),
+					targets.length > 1 ? el('div', { class: 'field' }, [el('label', { for: 'vault-backup-vault', text: t('vault.backup.newVault') }), el('select', { class: 'inp vt-select', id: 'vault-backup-vault', on: { change: (e) => { BK.vaultId = e.target.value; } } },
+						targets.map((v) => el('option', { value: v.id, text: names().get(v.id), selected: v.id === BK.vaultId ? true : null })))]) : null,
+					el('span', { class: 'vt-hint', text: t('vault.backup.newHint') }),
+				]));
+			} else {
+				const o = BK.options.find((x) => x.id === BK.target);
+				if (o && o.hasCodes) body.push(el('div', { class: 'vt-note vt-note-info', id: 'vault-backup-replace', text: t('vault.backup.replace', { total: o.backupTotal, used: o.backupTotal - o.backupLeft }) }));
+			}
+			const more = BK.items.length > 1;
+			const d = bkDialog({
+				title: t('vault.backup.title'),
+				sub: more ? t('vault.backup.fileOf', { n: BK.i + 1, total: BK.items.length, name: it.name }) : it.name || null,
+				body,
+				actions: [
+					{ label: t(BK.editing ? 'vault.backup.editDone' : 'vault.backup.edit'), cls: 'btn-ghost', id: 'edit', run: () => bkEditToggle() },
+					more ? { label: t('vault.backup.skip'), cls: 'btn-ghost', id: 'skip', run: () => bkNext() } : null,
+					{ label: t('vault.cancel'), cls: 'btn-ghost', run: () => bkClose() },
+					{ label: VS.plural(t, 'vault.backup.save', 0), cls: 'btn-pri', id: 'save', run: () => bkSave() },
+				].filter(Boolean),
+				onClose: () => { BK = null; },
+			});
+			d.el.classList.add('vt-dialog-wide');
+			if (d.buttons.edit) d.buttons.edit.id = 'vault-backup-edit-toggle';
+			if (d.buttons.save) d.buttons.save.id = 'vault-backup-save';
+			BK.saveBtn = d.buttons.save;
+			bkSaveLabel();
+		}
+
+		/** The codes the dialog would save now. */
+		const bkCodes = () => (BK.editing ? VS.backupChosen(VS.backupCodesFromText(BK.editText)) : VS.backupChosen(BK.choices));
+
+		function bkSaveLabel() {
+			const b = BK && BK.saveBtn;
+			if (!b) return;
+			const n = bkCodes().length;
+			b.textContent = VS.plural(t, 'vault.backup.save', n);
+			b.disabled = !n || (BK.target === 'new' && !String(BK.title || '').trim());
+		}
+
+		function bkEditToggle() {
+			if (BK.editing) {
+				BK.choices = VS.backupCodesFromText(BK.editText);
+				BK.editing = false;
+			} else {
+				BK.editText = VS.backupCodesText(BK.choices.filter((x) => x.on));
+				BK.editing = true;
+			}
+			bkRender();
+		}
+
+		function bkClose() {
+			BK = null;
+			closeDialog();
+		}
+
+		function bkNext() {
+			BK.i++;
+			if (BK.i < BK.items.length) bkStart(); else bkClose();
+		}
+
+		async function bkSave() {
+			const it = bkItem();
+			const codes = bkCodes();
+			if (!it || !codes.length) return;
+			const source = it.source === 'pdf' ? 'pdf' : it.source === 'paste' ? 'paste' : 'file';
+			const arg = BK.target === 'new' ? { vaultId: BK.vaultId, title: String(BK.title || '').trim(), codes, source } : { id: BK.target, codes, source };
+			if (BK.target === 'new' && !arg.title) return;
+			const r = await call(api.backupSave, arg);
+			if (!r.ok) { fail(r); return; }
+			toast(VS.plural(t, 'vault.backup.saved', r.total), 'success');
+			await loadData();
+			if (S.sub === 'list') selectEntry(r.id);
+			const ask = !!it.token || source === 'paste';
+			if (!ask) { bkNext(); return; }
+			// „Originaldatei löschen?“ (not chosen beforehand) / the pasted text still on the clipboard
+			const trash = it.token ? el('input', { type: 'checkbox', id: 'vault-backup-trash' }) : null;
+			const clip = source === 'paste' ? el('input', { type: 'checkbox', id: 'vault-backup-clip' }) : null;
+			const cur = BK;
+			const dd = bkDialog({
+				title: t('vault.backup.doneTitle'),
+				sub: VS.plural(t, 'vault.backup.saved', r.total),
+				body: [
+					trash ? el('label', { class: 'vt-check' }, [trash, el('span', { text: t('vault.backup.trashAsk', { name: it.name }) })]) : null,
+					trash ? el('span', { class: 'vt-hint', text: t('vault.backup.trashHint') }) : null,
+					clip ? el('label', { class: 'vt-check' }, [clip, el('span', { text: t('vault.backup.clipAsk') })]) : null,
+					clip ? el('span', { class: 'vt-hint', text: t('vault.backup.clipHint') }) : null,
+				],
+				actions: [{
+					label: t('vault.backup.finish'), cls: 'btn-pri', id: 'done',
+					run: async () => {
+						if (trash && trash.checked) {
+							const x = await call(api.backupTrash, it.token);
+							if (x.ok) toast(t('vault.backup.trashed', { name: it.name }), 'success'); else toast(VS.backupFileError(t, x.code), 'error');
+						}
+						if (clip && clip.checked) {
+							try { await navigator.clipboard.writeText(''); toast(t('vault.backup.clipCleared'), 'success'); } catch { /* not focused */ }
+						}
+						if (dlg) dlg.onClose = null;
+						closeDialog();
+						BK = cur;
+						bkNext();
+					},
+				}],
+				onClose: () => { BK = null; },
+			});
+			if (dd.buttons.done) dd.buttons.done.id = 'vault-backup-done';
 		}
 
 		// ── Status and data ──────────────────────────────────
@@ -1044,7 +1487,11 @@
 				},
 			});
 			const newBtn = btn('btn-pri', [icon('plus', 16, '2.4'), el('span', { text: t('vault.new') })], () => {
-				menu(newBtn, VS.TYPES.map((tp) => ({ icon: tp, id: `vault-new-${tp}`, label: t(`vault.type.${tp}`), run: () => (tp === 'apikey' ? templateDialog() : startNew(tp)) })));
+				menu(newBtn, [
+					...VS.TYPES.map((tp) => ({ icon: tp, id: `vault-new-${tp}`, label: t(`vault.type.${tp}`), run: () => (tp === 'apikey' ? templateDialog() : startNew(tp)) })),
+					// 1.8.0: the import of backup codes (a file, a PDF, pasted text)
+					...(typeof api.backupParse === 'function' ? [{ icon: 'upload', id: 'vault-new-backup', label: t('vault.backup.newItem'), run: () => backupImport({}) }] : []),
+				]);
 			}, { id: 'vault-new', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: VS.writableVaults(S.vaults).length || !S.loaded ? null : true });
 			refs.newBtn = newBtn;
 			const moreBtn = iconBtn('btn-sec', 'more', t('vault.more'), () => {
@@ -1082,6 +1529,11 @@
 				refs.list = el('section', { class: 'card vt-list', id: 'vault-list', 'aria-label': t('vault.list') });
 				refs.detail = el('section', { class: 'card vt-detail', id: 'vault-detail', 'aria-label': t('vault.entry') });
 				rootEl.append(refs.chips, refs.tagbar, refs.filterline, el('div', { class: 'vt-cols' }, [refs.list, refs.detail]));
+				// 1.8.0: files with backup codes dropped on the list or on a login / 2FA entry (then that is the target)
+				if (typeof api.backupDropped === 'function') {
+					bkDropZone(refs.list, null);
+					bkDropZone(refs.detail, bkDropPreset);
+				}
 				refs.detailKey = null;
 				renderHead();
 				renderChips();
@@ -1160,6 +1612,14 @@
 					S.special === 'expiring' ? null : btn('btn-ghost btn-sm', t('vault.apikey.banner.show'), () => setSpecial('expiring'), { id: 'vault-expiry-show' }),
 				]));
 			}
+			// 1.8.0: entries with 2 or fewer backup codes left
+			const low = VS.backupBanner(t, S.entries);
+			if (low) {
+				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-warn', role: 'status', id: 'vault-backup-banner' }, [
+					icon('key', 16), el('span', { text: low }),
+					S.special === 'backupLow' ? null : btn('btn-ghost btn-sm', t('vault.backup.bannerShow'), () => setSpecial('backupLow'), { id: 'vault-backup-banner-show' }),
+				]));
+			}
 			const notes = VS.secretNotes(S.entries).length;
 			if (notes && !S.notesHidden && S.special !== 'secretNotes') {
 				refs.banners.appendChild(el('div', { class: 'vt-banner vt-banner-info', role: 'status', id: 'vault-notes-banner' }, [
@@ -1179,7 +1639,9 @@
 			const notes = VS.secretNotes(S.entries).length;
 			if (S.special === 'expiring' && !expiring) S.special = null;
 			if (S.special === 'secretNotes' && !notes) S.special = null;
-			refs.chips.hidden = S.vaults.length < 2 && !expiring && !S.special;
+			const fewCodes = VS.backupLowEntries(S.entries).length;
+			if (S.special === 'backupLow' && !fewCodes) S.special = null;
+			refs.chips.hidden = S.vaults.length < 2 && !expiring && !fewCodes && !S.special;
 			for (const c of VS.filterChips(S.vaults, t)) {
 				const on = c.id === S.filter && !S.special;
 				refs.chips.appendChild(el('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false', text: c.label, on: { click: () => { S.filter = c.id; S.special = null; renderHead(); renderChips(); renderList(); } } }));
@@ -1191,6 +1653,8 @@
 			};
 			if (expiring) special('expiring', t('vault.apikey.filter', { count: expiring }), 'clock', 'vault-filter-expiring');
 			if (S.special === 'secretNotes') special('secretNotes', t('vault.apikey.notes.filter', { count: notes }), 'apikey', 'vault-filter-notes');
+			// 1.8.0 „Wenige Backup-Codes“: 2 or fewer left, none first
+			if (fewCodes) special('backupLow', t('vault.backup.filter', { count: fewCodes }), 'key', 'vault-filter-backup');
 		}
 
 		function setSpecial(key) {
@@ -1257,9 +1721,11 @@
 			dialog({ title: t('vault.tags.allTitle'), body: [q, list], actions: [{ label: t('vault.close'), cls: 'btn-sec', run: () => closeDialog() }] });
 		}
 
+		const specialSection = (k) => ({ expiring: 'vault.apikey.section', secretNotes: 'vault.apikey.notes.section', backupLow: 'vault.backup.filterSection' }[k] || 'vault.apikey.section');
+
 		/** The name of the list's scope for the filter line / the empty text: „Läuft bald ab“, a vault, or null (all). */
 		function scopeName() {
-			if (S.special) return { name: t(S.special === 'expiring' ? 'vault.apikey.section' : 'vault.apikey.notes.section'), vault: false };
+			if (S.special) return { name: t(specialSection(S.special)), vault: false };
 			if (S.filter) return { name: names().get(S.filter) || '…', vault: true };
 			return null;
 		}
@@ -1300,6 +1766,7 @@
 					el('span', { class: 'vt-row-sub', text: sub || VS.entrySub(e, t) || t(`vault.type.${known ? e.type : 'note'}`) }),
 				]),
 				tag ? el('span', { class: `chip vt-chip-sm vt-row-tag ${tag.cls}`, 'data-tag': known ? 'expiry' : 'unknown', text: tag.text }) : null,
+				bkBadge(e),
 				rowTagsEl(e.tags, tagFilter),
 				showVault ? el('span', { class: 'vt-row-vault', text: nm.get(e.vaultId) || '' }) : null,
 				acts || null,
@@ -1308,6 +1775,12 @@
 			return el('button', { type: 'button', class: `vt-row${selected ? ' is-sel' : ''}`, 'data-id': e.id, 'aria-current': selected ? 'true' : null, on: { click: onClick, keydown: rowKeys } }, kids);
 		}
 
+		/** 1.8.0: „7/10“ backup codes left (yellow at 2 or fewer, red at none). */
+		function bkBadge(e) {
+			const b = VS.isKnown(e.type) && !e.trashed ? VS.backupBadge(e) : null;
+			if (!b) return null;
+			return el('span', { class: `chip vt-chip-sm vt-row-tag vt-bk-badge${b.cls ? ` ${b.cls}` : ''}`, 'data-tag': 'backup', title: t('vault.backup.badgeTitle', { left: e.backupLeft, total: e.backupTotal }), text: b.text });
+		}
 		function rowKeys(e) {
 			if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
 			const rows = [...e.currentTarget.parentElement.querySelectorAll('.vt-row')];
@@ -1342,7 +1815,7 @@
 			const nm = names();
 			const multi = S.vaults.length > 1 && !S.filter;
 			if (S.special) {
-				refs.list.appendChild(el('div', { class: 'lbl vt-list-sec', text: t(S.special === 'expiring' ? 'vault.apikey.section' : 'vault.apikey.notes.section') }));
+				refs.list.appendChild(el('div', { class: 'lbl vt-list-sec', text: t(specialSection(S.special)) }));
 				for (const e of list) {
 					refs.list.appendChild(entryRow(e, nm, { onClick: () => selectEntry(e.id), selected: e.id === S.selId, showVault: multi, sub: S.special === 'expiring' ? VS.expiringSub(t, e, locale(), now()) : null, tagFilter: f }));
 				}
@@ -1571,6 +2044,11 @@
 					btn('btn-sec btn-sm', [icon('apikey', 15), el('span', { text: t('vault.apikey.notes.convert') })], () => convertDialog(d), { id: 'vault-convert' }),
 				], 'vault-notes-note'));
 			}
+			// 1.8.0: backup codes in the note or a custom field — offer to take them over into the section
+			if (acting && VS.backupPlace(data) && VS.backupEditable(data) && typeof api.backupOffer === 'function') {
+				const off = bkOfferNotice(d, notice);
+				if (off) out.push(off);
+			}
 			const grid = el('div', { class: 'vt-grid' });
 			const add = (label, value, acts) => grid.append(el('span', { class: 'vt-grid-l', text: label }), value, el('div', { class: 'vt-grid-a' }, acts));
 			for (const row of VS.detailRows(d)) {
@@ -1636,6 +2114,11 @@
 				]);
 			});
 			if (grid.childNodes.length) out.push(grid);
+			// 1.8.0: the section „Backup-Codes“ of a login / 2FA entry
+			if (known && VS.backupPlace(data)) {
+				const bk = backupBlock(d, { writable: editable, emergencyId, acting: acting && VS.backupEditable(data) && typeof api.backupParse === 'function' });
+				if (bk) out.push(bk);
+			}
 			// API key: the copy actions in one row (secret, key id, as environment variables)
 			if (data.type === 'apikey' && (fields.secret || fields.keyId)) {
 				const preset = VS.presetOf(data);
@@ -3332,7 +3815,7 @@
 			const keep = ae && ae.id === 'vault-import-extra' && box.contains(ae) ? { start: ae.selectionStart, end: ae.selectionEnd } : null;
 			clear(box);
 			const imp = S.imp;
-			const file = el('input', { type: 'file', accept: '.json,.csv,text/csv,application/json', id: 'vault-import-file', hidden: true, on: { change: (e) => readFile(e.target.files && e.target.files[0]) } });
+			const file = el('input', { type: 'file', accept: '.json,.csv,.txt,text/csv,text/plain,application/json', id: 'vault-import-file', hidden: true, on: { change: (e) => readFile(e.target.files && e.target.files[0]) } });
 			const pick = btn(imp && imp.res ? 'btn-sec btn-sm' : 'btn-pri', [icon('upload', 15), el('span', { text: t(imp && imp.res ? 'vault.import.other' : 'vault.import.pick') })], () => file.click(), { id: 'vault-import-pick' });
 			box.appendChild(el('div', { class: 'card vt-card' }, [
 				el('h3', { text: t('vault.import.from') }),
@@ -3386,7 +3869,7 @@
 		}
 
 		/** The preview's choices (1.7.0) → the options of importParse / importPreview / importSave. */
-		const importOpts = (imp) => ({ keepTags: imp.keepTags !== false, extraTag: imp.extraTag || '', takeRecycled: imp.takeRecycled === true });
+		const importOpts = (imp) => ({ keepTags: imp.keepTags !== false, extraTag: imp.extraTag || '', takeRecycled: imp.takeRecycled === true, takeBackup: imp.takeBackup !== false });
 
 		/**
 		 * „Ordner / Gruppen als Tags übernehmen“ (on) with the tags the file brings, „Einträge aus dem KeePass-Papierkorb
@@ -3407,6 +3890,13 @@
 					kids.push(el('div', { class: 'vt-tagrow vt-indent', id: 'vault-import-taglist' }, chips));
 					if (Number(tg.untagged) > 0) kids.push(el('span', { class: 'vt-hint vt-indent', text: `${t('vault.import.untagged')}: ${VS.plural(t, 'vault.import.untaggedN', Number(tg.untagged))}` }));
 				}
+			}
+			// 1.8.0 „Backup-Codes übernehmen“: codes in a login's note or custom field go into its section (default on)
+			if (Number(res.backup) > 0) {
+				kids.push(el('label', { class: 'vt-check' }, [
+					el('input', { type: 'checkbox', id: 'vault-import-backup', checked: imp.takeBackup !== false, on: { change: (e) => { imp.takeBackup = e.target.checked; refreshPreview(); } } }),
+					el('span', null, [el('b', { class: 'vt-strong', text: t('vault.backup.importTake') }), ` · ${VS.plural(t, 'vault.backup.importTakeN', Number(res.backup))}`]),
+				]));
 			}
 			if (Number(res.recycled) > 0) {
 				kids.push(el('label', { class: 'vt-check' }, [
@@ -3467,6 +3957,14 @@
 			const r = await call(api.importParse, imp.text, { vaultId: imp.vaultId, ...importOpts(imp) });
 			if (S.imp !== imp) return;
 			imp.busy = null;
+			// 1.8.0: a file of backup codes (no export) goes to the backup code import
+			if (!r.ok && r.code === 'import_backup_codes' && typeof api.backupParse === 'function') {
+				const text = imp.text;
+				S.imp = null;
+				renderImport();
+				backupImport({ text, name: imp.name });
+				return;
+			}
 			if (r.ok) imp.res = r;
 			else { imp.res = null; imp.text = null; imp.error = VS.errorText(r, t); }
 			renderImport();

@@ -8,7 +8,8 @@
  * filters and sections, the quick
  * search ranking and its keys, letter avatars, header / footer texts, the
  * edit draft (entry JSON v1 ↔ form), strength, error texts, emergency access
- * texts, roles, the import summary and where a push message leads. Loaded as
+ * texts, roles, the import summary, backup codes (plugin 1.8.0: the section at an
+ * entry, the badge, „Wenige Backup-Codes“, the import dialog's choices) and where a push message leads. Loaded as
  * a plain script before vault-view.js / vault-quick.js (window.GCVaultState)
  * and required by the node tests (test/vault-state.test.js).
  *
@@ -1058,10 +1059,188 @@
 	/** Notes that seem to hold API keys (summary `secretNotes`), not in the trash. */
 	const secretNotes = (entries) => (entries || []).filter((e) => !e.trashed && e.type === 'note' && Number(e.secretNotes) > 0);
 
-	/** The list a special filter shows: 'expiring' (by date) or 'secretNotes'; else null (the normal list). */
+	// ── Backup codes (plugin 1.8.0) ──────────────────────────
+	// `backup` = { codes: [{ c, used? }], added?, source? } on a login / 2FA entry (core utils/vault.js normalizeBackup;
+	// vault:entry gives it normalised). The page shows it; reading files, ticking and saving happen in core.
+
+	const BACKUP_TYPES = ['login', 'totp'];
+	const BACKUP_LOW = 2;
+	const BACKUP_SOURCES = ['file', 'pdf', 'paste', 'manual', 'note', 'import'];
+	const MAX_BACKUP_CODES = 50;
+	const MAX_BACKUP_PASTE = 65536;
+	const MAX_BACKUP_FILE = 5 * 1024 * 1024;
+
+	/** The key two codes are the same by (core backupKey): without blanks and "-", upper case. */
+	const backupKey = (s) => str(s).normalize('NFC').replace(/\s+/g, ' ').trim().replace(/[ -]/g, '').toUpperCase();
+	const isBackupShape = (b) => isObj(b) && Array.isArray(b.codes) && b.codes.every((x) => isObj(x) && typeof x.c === 'string');
+	/** Does the type show the section „Backup-Codes“ (login, 2FA)? */
+	const backupPlace = (data) => !!data && BACKUP_TYPES.includes(data.type);
+	/** Can this version change the codes (none, or the known shape)? A later shape is shown read-only, never ticked. */
+	const backupEditable = (data) => !data || data.backup === undefined || isBackupShape(data.backup);
+	const codeUsed = (x) => !!x && x.used !== undefined && x.used !== null && x.used !== false && x.used !== '';
+
+	/** 'empty' | 'low' | 'ok' (≤ 2 left yellow, none red; a single recovery code never warns). */
+	function backupState(total, left) {
+		if (!(total >= 2)) return 'ok';
+		if (left <= 0) return 'empty';
+		return left <= BACKUP_LOW ? 'low' : 'ok';
+	}
+
+	/**
+	 * An entry's codes for the section → null (none, another type, a later shape: `later` true then) or { codes: [{ c,
+	 * used, index }], total, left, used, single, state, added, source, lastUsed, next (index of the first open code or
+	 * -1), later: false }.
+	 */
+	function backupView(data) {
+		if (!data || data.backup === undefined) return null;
+		if (!isBackupShape(data.backup)) return { later: true, codes: [], total: 0, left: 0, used: 0, single: false, state: 'ok', added: null, source: null, lastUsed: null, next: -1 };
+		const codes = data.backup.codes.map((x, index) => ({ c: x.c, used: codeUsed(x) ? (typeof x.used === 'string' ? x.used : true) : null, index }));
+		if (!codes.length) return null;
+		const total = codes.length;
+		const used = codes.filter((x) => x.used);
+		const left = total - used.length;
+		const lastUsed = used.map((x) => x.used).filter((u) => typeof u === 'string' && isoDay(u)).sort().pop() || null;
+		const next = codes.findIndex((x) => !x.used);
+		const b = data.backup;
+		return {
+			later: false, codes, total, left, used: used.length, single: total === 1, state: backupState(total, left),
+			added: typeof b.added === 'string' && isoDay(b.added) ? b.added : null, source: BACKUP_SOURCES.includes(b.source) ? b.source : null, lastUsed, next,
+		};
+	}
+
+	/** The badge of a list row from a summary (backupLeft / backupTotal) → null or { text: '7/10', cls, state }. */
+	function backupBadge(e) {
+		if (!e || e.backupTotal === undefined || e.backupTotal === null || !(Number(e.backupTotal) > 0)) return null;
+		const total = Number(e.backupTotal);
+		const left = Math.max(0, Number(e.backupLeft) || 0);
+		const state = backupState(total, left);
+		return { text: `${left}/${total}`, cls: state === 'empty' ? 'c-err' : state === 'low' ? 'c-warn' : '', state };
+	}
+
+	/** „Wenige Backup-Codes“: summaries with 2 or fewer left (none first), not in the trash. */
+	function backupLowEntries(entries) {
+		return (entries || []).filter((e) => !e.trashed && (() => { const b = backupBadge(e); return !!b && b.state !== 'ok'; })())
+			.sort((a, b) => (Number(a.backupLeft) || 0) - (Number(b.backupLeft) || 0) || str(a.title).localeCompare(str(b.title), 'de', { sensitivity: 'base' }));
+	}
+
+	/** The banner over the list: „Bei 2 Diensten fast keine Backup-Codes mehr“ ('' when none). */
+	function backupBanner(t, entries) {
+		const n = backupLowEntries(entries).length;
+		return n ? plural(t, 'vault.backup.banner', n) : '';
+	}
+
+	/** „7 von 10 übrig“ / „1 Wiederherstellungscode“ / „keiner mehr übrig“. */
+	function backupCountText(t, view) {
+		if (!view || view.later) return '';
+		if (view.single) return t(view.left ? 'vault.backup.single' : 'vault.backup.singleUsed');
+		return t('vault.backup.left', { left: view.left, total: view.total });
+	}
+
+	/** The warning at the entry → null or { kind: 'warn' | 'err', text, hint }. */
+	function backupNotice(t, view) {
+		if (!view || view.later || view.state === 'ok') return null;
+		return {
+			kind: view.state === 'empty' ? 'err' : 'warn',
+			text: view.state === 'empty' ? t('vault.backup.noneLeft') : plural(t, 'vault.backup.fewLeft', view.left),
+			hint: t('vault.backup.renewHint'),
+		};
+	}
+
+	/** „Importiert am 18.12.2026 aus einer Textdatei · zuletzt verbraucht am 02.12.2026“ ('' without either). */
+	function backupMeta(t, view, locale) {
+		if (!view || view.later) return '';
+		const parts = [];
+		if (view.added) parts.push(t(view.source ? `vault.backup.added.${view.source}` : 'vault.backup.added.plain', { date: dayText(view.added, locale) }));
+		if (view.lastUsed) parts.push(t('vault.backup.lastUsed', { date: dayText(view.lastUsed, locale) }));
+		return parts.join(' · ');
+	}
+
+	/** The shape of a parse result in words: „4+4 · Ziffern“ (null: '' ). */
+	function backupShapeText(t, shape) {
+		if (!shape || typeof shape.layout !== 'string') return '';
+		const cls = ['digit', 'hex', 'lower-alnum', 'upper-alnum', 'mixed'].includes(shape.cls) ? shape.cls : 'mixed';
+		return t('vault.backup.shape', { layout: shape.layout, cls: t(`vault.backup.cls.${cls}`) });
+	}
+
+	/** „Gefunden: 10 Codes · erwartet 10“ of a parse result (vault:backup:parse found). */
+	function backupFoundText(t, found) {
+		const sure = (found && Array.isArray(found.codes) ? found.codes : []).filter((c) => c.sure).length;
+		if (found && found.single) return t('vault.backup.foundSingle');
+		const base = plural(t, 'vault.backup.found', sure);
+		return found && found.expected && found.expected !== sure ? `${base} · ${t('vault.backup.expected', { count: found.expected })}` : base;
+	}
+
+	/** The codes of the dialog's list as text (one a line, a used one with " ✓") — „Codes bearbeiten“. */
+	function backupCodesText(codes) {
+		return (codes || []).map((x) => `${str(x.c)}${x.used ? ' ✓' : ''}`).join('\n');
+	}
+
+	/** The text of „Codes bearbeiten“ → [{ c, used, sure: true, on: true }] (one a line; " ✓" at the end: used). */
+	function backupCodesFromText(text) {
+		const seen = new Set();
+		const out = [];
+		for (const line of str(text).split(/\r?\n/)) {
+			let s = line.replace(/\s+/g, ' ').trim();
+			let used = false;
+			if (/[✓✔]$/.test(s)) { used = true; s = s.slice(0, -1).trim(); }
+			const k = backupKey(s);
+			if (!k || s.length > 64 || seen.has(k)) continue;
+			seen.add(k);
+			out.push({ c: s, used, sure: true, on: true });
+		}
+		return out.slice(0, MAX_BACKUP_CODES);
+	}
+
+	/** The codes a parse result offers in the dialog: [{ c, used, sure, on }] — sure ones chosen, the others not. */
+	function backupChoices(found) {
+		return (found && Array.isArray(found.codes) ? found.codes : []).map((x) => ({ c: str(x.c), used: !!x.used, sure: !!x.sure, on: !!x.sure }));
+	}
+
+	/** What „Speichern“ sends: the chosen codes [{ c, used }]. */
+	const backupChosen = (choices) => (choices || []).filter((x) => x.on && str(x.c).trim()).map((x) => ({ c: str(x.c).trim(), used: !!x.used }));
+
+	/**
+	 * „Speichern in“ of the dialog: the ranked targets (vault:backup:parse target) first, then every other login / 2FA
+	 * entry of a writable vault → [{ id, title, sub, ranked, hasCodes, backupTotal, backupLeft, vaultId }]. A preset
+	 * target (dropped on an entry, „Importieren …“ at the entry) is put first.
+	 */
+	function backupTargets(entries, target, vaults, preset) {
+		const writable = new Set(writableVaults(vaults).map((v) => v.id));
+		const live = (entries || []).filter((e) => !e.trashed && BACKUP_TYPES.includes(e.type) && writable.has(e.vaultId));
+		const byId = new Map(live.map((e) => [e.id, e]));
+		const out = [];
+		const seen = new Set();
+		const push = (id, ranked) => {
+			const e = byId.get(id);
+			if (!e || seen.has(id)) return;
+			seen.add(id);
+			out.push({ id, title: str(e.title), sub: rowSub(e), ranked, vaultId: e.vaultId, hasCodes: Number(e.backupTotal) > 0, backupTotal: Number(e.backupTotal) || 0, backupLeft: Number(e.backupLeft) || 0 });
+		};
+		if (preset) push(preset, true);
+		for (const r of (target && Array.isArray(target.ranked) ? target.ranked : [])) push(r.id, true);
+		live.slice().sort((a, b) => str(a.title).localeCompare(str(b.title), 'de', { sensitivity: 'base' })).forEach((e) => push(e.id, false));
+		return out;
+	}
+
+	/** The target chosen first: a preset, else the parse's best, else „Neuer Eintrag“ ('new'). */
+	function backupDefaultTarget(target, preset, options) {
+		const ids = new Set((options || []).map((o) => o.id));
+		if (preset && ids.has(preset)) return preset;
+		if (target && target.best && ids.has(target.best)) return target.best;
+		return 'new';
+	}
+
+	/** A rejected file of the import (vault:backup:files rejected / a failed parse) → one line. */
+	function backupFileError(t, code) {
+		const known = ['format', 'missing', 'empty', 'too_large', 'encrypted', 'no_text', 'unreadable', 'too_many', 'changed', 'cancelled', 'unsupported', 'not_found'];
+		return t(`vault.backup.fileErr.${known.includes(code) ? code : 'unreadable'}`);
+	}
+
+	/** The list a special filter shows: 'expiring' (by date), 'secretNotes' or 1.8.0 'backupLow'; else null (the normal list). */
 	function specialList(special, entries, now = Date.now()) {
 		if (special === 'expiring') return expiringEntries(entries, now);
 		if (special === 'secretNotes') return secretNotes(entries);
+		if (special === 'backupLow') return backupLowEntries(entries);
 		return null;
 	}
 
@@ -1118,6 +1297,8 @@
 		hello_cancelled: 'vault.err.helloCancelled', hello_locked: 'vault.err.helloLocked', hello_failed: 'vault.err.helloFailed',
 		hello_invalid: 'vault.err.helloInvalid', hello_blocked: 'vault.hello.blocked', hello_unavailable: 'vault.err.helloUnavailable',
 		hello_off: 'vault.err.helloOff', hello_on: 'vault.err.helloOn',
+		import_backup_codes: 'vault.backup.importRedirect', no_text: 'vault.backup.fileErr.no_text', encrypted: 'vault.backup.fileErr.encrypted',
+		unreadable: 'vault.backup.fileErr.unreadable', changed: 'vault.backup.fileErr.changed',
 	};
 
 	/** A failed answer ({ ok: false, code }) → one line for the page. */
@@ -1491,5 +1672,8 @@
 		waitText, remainingText, emStatusKey, importChips, importCount, autoLockChoices,
 		pushTarget, entryContext, gate,
 		SHARE_TARGETS, SHARE_DURATIONS, shareErrorText, shareLeftText, shareView, shareStarts, wifiShareable,
+		BACKUP_TYPES, BACKUP_LOW, MAX_BACKUP_CODES, MAX_BACKUP_PASTE, MAX_BACKUP_FILE, backupKey, backupPlace, backupEditable, backupState,
+		backupView, backupBadge, backupLowEntries, backupBanner, backupCountText, backupNotice, backupMeta, backupShapeText, backupFoundText,
+		backupCodesText, backupCodesFromText, backupChoices, backupChosen, backupTargets, backupDefaultTarget, backupFileError,
 	};
 });

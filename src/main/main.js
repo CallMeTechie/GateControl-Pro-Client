@@ -1447,6 +1447,10 @@ function initializeServices() {
     powerMonitor,
     hello: windowsHello ? windowsHello.createWindowsHello({ log }) : null,
     helloName: 'GateControl Pro Vault',
+    // backup codes (plugin 1.8.0): „Datei wählen …“ of the import, „Originaldatei löschen?“ → recycle bin
+    dialog,
+    getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+    trashItem: (p) => shell.trashItem(p),
     log,
   }) : null;
   vaultQuick = vault && setupVaultQuick ? setupVaultQuick({
