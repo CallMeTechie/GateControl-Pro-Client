@@ -106,20 +106,31 @@
 /* „↑ n neue Mails“: new mails above the view (the list's top + 8px, set by mail-view.js) */
 .ml-newabove { position: absolute; left: 50%; transform: translateX(-50%); z-index: 5; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px 0 11px; border-radius: 999px; border: 0; background: var(--acc); color: var(--acc-on); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: var(--shadow); }
 .ml-newabove:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
-.ml-row { position: relative; display: flex; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ml-row { position: relative; display: flex; gap: 12px; padding: 11px 16px 11px 10px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .ml-row:hover { background: var(--panel); }
+/* Unread (mockup „Ungelesen deutlicher“): a tinted row, a dot in the accent in front (the place kept on read rows),
+   sender bold, subject semibold, the time in the accent; read rows quiet in muted / faint. No bar on the left —
+   that is „ausgewählt“ (.on, .is-picked), which keeps the upper hand. */
+.ml-row-u { flex: none; align-self: flex-start; width: 8px; height: 8px; margin: 15px -4px 0 0; border-radius: 50%; }
+.ml-row.is-unread .ml-row-u { background: var(--acc); }
+.ml-row.is-unread:not(.on):not(.is-picked) { background: var(--acc-bg); }
+.ml-row.is-unread:not(.on):not(.is-picked):hover { background: linear-gradient(var(--acc-bg), var(--acc-bg)), var(--panel); }
 .ml-row.on { background: var(--panel2); box-shadow: inset 3px 0 0 var(--acc); }
 .ml-av { width: 38px; height: 38px; border-radius: 99px; display: grid; place-items: center; flex: none; font-weight: 700; font-size: 13.5px; color: #0D1015; }
+/* the sender's initials on a quiet face, the account's colour as the small dot on it */
+.ml-av.ml-row-av { background: var(--line); color: var(--muted); font-weight: 600; }
+.ml-row-av .ml-av-dot { width: 12px; height: 12px; min-width: 0; min-height: 0; right: -2px; bottom: -2px; }
 .ml-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ml-row-l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ml-row-from { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-row-from { flex: 1; min-width: 0; font-size: 14px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml-row-n { font-size: 11px; font-weight: 600; color: var(--faint); }
-.ml-row-time { font-size: 12px; color: var(--muted); flex-shrink: 0; }
-.ml-row-subj { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-row-time { font-size: 12px; color: var(--faint); flex-shrink: 0; }
+.ml-row-subj { font-size: 13.5px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml-row-snip { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ml-row-ai { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--acc-t); overflow: hidden; white-space: nowrap; }
 .ml-row-ai span { overflow: hidden; text-overflow: ellipsis; }
-.ml-row.is-unread .ml-row-from, .ml-row.is-unread .ml-row-subj { font-weight: 700; }
+.ml-row.is-unread .ml-row-from { font-weight: 700; color: var(--text); }
+.ml-row.is-unread .ml-row-subj { font-weight: 600; color: var(--text); }
 .ml-row.is-unread .ml-row-time { color: var(--acc-t); font-weight: 600; }
 .ml-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 22px; color: var(--faint); }
 .ml-row-flag { color: var(--warn); display: inline-flex; }
@@ -831,6 +842,7 @@
 .ml.is-compact .ml-row .ml-row-pick, .ml.is-compact .ml-row .ml-av { width: 28px; height: 28px; font-size: 11px; }
 .ml.is-compact .ml-row-snip, .ml.is-compact .ml-row-ai { display: none; }
 .ml.is-compact .ml-row-side { padding-top: 16px; }
+.ml.is-compact .ml-row-u { margin-top: 10px; }
 .ml.no-ai .ml-row-ai { display: none; }
 
 /* Lesebereich unten: Liste oben (einzeilig wie eine Tabelle), darunter der Lesebereich */
@@ -841,18 +853,22 @@
 .ml.is-area .ml-stack { display: none; }
 .ml.is-read-bottom .ml-head { padding-top: 12px; }
 .ml-head .ml-search-row { flex: 0 1 340px; margin: 0; }
-.ml-cols { display: flex; align-items: center; gap: 12px; padding: 6px 16px; border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.ml-cols { display: flex; align-items: center; gap: 12px; padding: 6px 16px 6px 10px; border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .ml-cols-av { width: 26px; flex: none; }
-.ml-row.is-line { align-items: center; padding: 7px 16px; gap: 12px; }
+.ml-cols-u { width: 8px; flex: none; margin-right: -4px; }
+.ml-row.is-line { align-items: center; padding: 7px 16px 7px 10px; gap: 12px; }
+.ml-row.is-line .ml-row-u { align-self: center; margin-top: 0; }
 .ml-row.is-line .ml-row-pick, .ml-row.is-line .ml-av { width: 26px; height: 26px; font-size: 10.5px; }
+.ml-row.is-line .ml-row-av .ml-av-dot { width: 10px; height: 10px; }
 .ml-line-from { width: 200px; flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13.5px; }
 .ml-line-from .ml-row-from { font-size: 13.5px; }
 .ml-line-tx { flex: 1; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ml-line-tx b { font-weight: 500; color: var(--text); }
+.ml-line-tx b { font-weight: 400; color: var(--muted); }
 .ml-line-snip { color: var(--muted); }
 .ml-line-ic { width: 44px; flex: none; display: flex; gap: 4px; justify-content: flex-end; color: var(--faint); }
 .ml-line-time { width: 64px; flex: none; text-align: right; }
-.ml-row.is-line.is-unread .ml-row-from, .ml-row.is-line.is-unread .ml-line-tx b { font-weight: 700; }
+.ml-row.is-line.is-unread .ml-row-from { font-weight: 700; color: var(--text); }
+.ml-row.is-line.is-unread .ml-line-tx b { font-weight: 600; color: var(--text); }
 .ml-row.is-line.is-unread .ml-line-time { color: var(--acc-t); font-weight: 600; }
 .ml.is-read-bottom .ml-pane .ml-read { padding: 14px 24px 20px; }
 
