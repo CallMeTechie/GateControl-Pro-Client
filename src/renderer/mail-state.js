@@ -646,6 +646,17 @@
 		return { kind: 'box', box: accountId, folderId: null };
 	}
 
+	/**
+	 * A mail opened from its push (the toast, the inbox's „In „Mail“ öffnen“) with its account: the list to show it in →
+	 * the view of that account's inbox, or null (the list stays) when the account is unknown or the list already holds
+	 * the account's inbox („Alle Posteingänge“, the account's inbox). `view` is the list shown (or to be shown again).
+	 */
+	function pushBox(me, view, accountId) {
+		if (!accountId || !accountOf(me, accountId)) return null;
+		if (view && view.kind === 'box' && !view.folderId && (view.box === 'all' || view.box === accountId)) return null;
+		return { kind: 'box', box: accountId, folderId: null };
+	}
+
 	/** A conversation (GET threads/<id>) around the open mail: { older, newer }, each oldest first (the newest at the bottom). */
 	function conversation(items, currentId) {
 		const seen = new Set();
@@ -1765,6 +1776,7 @@
 		initials,
 		fileTag,
 		accountOf,
+		pushBox,
 		folderOf,
 		folderName,
 		folderTree,

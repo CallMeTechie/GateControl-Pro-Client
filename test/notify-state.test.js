@@ -469,3 +469,40 @@ describe('quietView', () => {
     assert.equal(NS.quietView({ quietKnown: true, quiet: { from: '<b>', to: '07:00' } }).key, 'ui.notify.quietNone');
   });
 });
+
+describe('inbox detail: „In „Mail“ öffnen“ (the entry opened like a click on its toast)', () => {
+  it('entries of Mail, Drive, Notizen & Aufgaben and GateDrop get the button while their page is shown', () => {
+    const pages = ['inbox', 'mail', 'drive', 'notizen', 'gatedrop'];
+    assert.deepEqual(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-mail:mail', data: { mail: { messageId: 7, accountId: 2 } } }, pages),
+      { page: 'mail', route: 'plg-gatecontrol-mail', titleKey: 'mail.title' });
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-mail:mail_failed' }, pages).page, 'mail');
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-drive:deadline' }, pages).page, 'drive');
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-notizen:reminder' }, pages).titleKey, 'notes.title');
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-gatedrop:files' }, pages).page, 'gatedrop');
+  });
+
+  it('no button: page not shown, pages with their own button, core topics, malformed topics', () => {
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-mail:mail' }, ['inbox']), null);
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-schule:message' }, ['schule']), null);
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-vault:share' }, ['vault']), null);
+    assert.equal(NS.inboxOpenTarget({ topic: 'devices' }, ['mail']), null);
+    for (const topic of ['plugin:gatecontrol-mail', 'plugin:../mail:mail', 'plugin:gatecontrol-mail:<b>', null, 42]) {
+      assert.equal(NS.inboxOpenTarget({ topic }, ['mail']), null, String(topic));
+    }
+    assert.equal(NS.inboxOpenTarget(null, ['mail']), null);
+    // the entry's own buttons open it already (Notizen & Aufgaben: „Ansehen“, „Liste öffnen“ …)
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-notizen:reminder', actions: [{ id: 'open', label: 'Ansehen', type: 'open_portal' }] }, ['notizen']), null);
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-mail:mail', actions: [] }, ['mail']).page, 'mail');
+  });
+
+  it('the page wires the button through notify.open and falls back to the page', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'renderer.js'), 'utf8');
+    assert.match(src, /NS\.inboxOpenTarget\(entry, shownPages\(\)\)/);
+    assert.match(src, /notifyApi\.open\(\{ route: openTarget\.route, topic: entry\.topic, data: entry\.data \|\| null \}\)/);
+    assert.match(src, /if \(!res \|\| !res\.ok\) navigateTo\(openTarget\.page\)/);
+    for (const lang of ['de', 'en']) {
+      const ui = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'i18n', `${lang}.json`), 'utf8')).ui;
+      assert.match(ui.inbox.openIn, /\{\{ page \}\}/);
+    }
+  });
+});

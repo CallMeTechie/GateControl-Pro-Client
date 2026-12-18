@@ -312,6 +312,7 @@
       "select": "Select a notification on the left.",
       "syncHint": "Read status is synced with your other devices. What you read here also disappears on your phone.",
       "actionFailed": "Action failed: {{ error }}",
+      "openIn": "Open in “{{ page }}”",
       "readFailed": "The read status will be sent once the server is reachable.",
       "empty": {
         "title": "No notifications",

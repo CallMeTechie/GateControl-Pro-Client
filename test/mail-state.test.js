@@ -416,4 +416,20 @@ describe('mail page wiring', () => {
       assert.ok(k in en, `en: ${k}`);
     }
   });
+  it('a mail opened from its push shows its account\'s inbox unless the list holds it already', () => {
+    const me = { accounts: [{ id: 2, name: 'Arbeit' }, { id: 5, name: 'Privat' }] };
+    // another account's folder (the last list) would not hold the mail
+    assert.deepEqual(MS.pushBox(me, { kind: 'box', box: 5, folderId: 91 }, 2), { kind: 'box', box: 2, folderId: null });
+    assert.deepEqual(MS.pushBox(me, { kind: 'box', box: 5, folderId: null }, 2), { kind: 'box', box: 2, folderId: null });
+    assert.deepEqual(MS.pushBox(me, { kind: 'box', box: 2, folderId: 17 }, 2), { kind: 'box', box: 2, folderId: null });
+    // „Alle Posteingänge“ and the account's own inbox hold it: the list stays
+    assert.equal(MS.pushBox(me, { kind: 'box', box: 'all', folderId: null }, 2), null);
+    assert.equal(MS.pushBox(me, { kind: 'box', box: 2, folderId: null }, 2), null);
+    // no account, an unknown one, the page not loaded yet: the list stays
+    assert.equal(MS.pushBox(me, { kind: 'box', box: 5, folderId: 91 }, null), null);
+    assert.equal(MS.pushBox(me, { kind: 'box', box: 5, folderId: 91 }, 9), null);
+    assert.equal(MS.pushBox(null, { kind: 'box', box: 5, folderId: 91 }, 2), null);
+    const view = read('src', 'renderer', 'mail-view.js');
+    assert.match(view, /MS\.pushBox\(S\.me, S\.view\.kind === 'box' \? S\.view : S\.lastBox, context\.accountId\)/);
+  });
 });

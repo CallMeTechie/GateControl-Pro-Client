@@ -154,7 +154,9 @@ function buildUpdateOffer({ product, version, installer, privateKey, mode = 'val
     manifest = manifest.replace(sha256, evil);
   }
   let served = installer;
-  if (mode === 'bad-download') served = Buffer.concat([installer.subarray(0, installer.length - 1), Buffer.from([0x00])]);
+  // the last byte flipped: always another file (setting it to 0x00 left a random installer ending in 0x00 intact,
+  // 1 in 256 runs — the download then passed and the test saw one download instead of two)
+  if (mode === 'bad-download') served = Buffer.concat([installer.subarray(0, installer.length - 1), Buffer.from([installer[installer.length - 1] ^ 0xff])]);
   return { version, fileName, sha256, manifest, signature, served };
 }
 
