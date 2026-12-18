@@ -3465,6 +3465,22 @@ function renderInboxDetail() {
 		row.appendChild(btn);
 		detail.appendChild(row);
 	}
+	// Mail, Drive, Notizen & Aufgaben, GateDrop: main opens the entry like a click on its toast (the mail, the file, …);
+	// nothing claims it (the page is not ready, an older entry) → the page itself.
+	const openTarget = NS.inboxOpenTarget(entry, shownPages());
+	if (openTarget) {
+		const row = h('div', 'inbox-actions');
+		const btn = h('button', 'btn btn-pri', t('ui.inbox.openIn', { page: t(openTarget.titleKey) }));
+		btn.type = 'button';
+		btn.addEventListener('click', async () => {
+			btn.disabled = true;
+			const res = await notifyApi.open({ route: openTarget.route, topic: entry.topic, data: entry.data || null }).catch(() => null);
+			btn.disabled = false;
+			if (!res || !res.ok) navigateTo(openTarget.page);
+		});
+		row.appendChild(btn);
+		detail.appendChild(row);
+	}
 	const acts = NS.actionButtons(entry);
 	if (acts.buttons.length) {
 		const row = h('div', 'inbox-actions');

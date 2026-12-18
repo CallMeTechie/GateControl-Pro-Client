@@ -3596,7 +3596,10 @@
 				if (context.kind === 'filing') { if (has('drive')) go({ kind: 'filing' }); return; }
 				if (context.kind === 'message' && context.messageId) {
 					setArea('mail');
-					if (S.view.kind !== 'box') go(S.lastBox);
+					// the mail's account: its inbox, unless the list holds it already (another account's folder would not)
+					const box = MS.pushBox(S.me, S.view.kind === 'box' ? S.view : S.lastBox, context.accountId);
+					if (box) go(MS.accountInbox(S.folds, box.box));
+					else if (S.view.kind !== 'box') go(S.lastBox);
 					openMessage(context.messageId, { fromPush: true });
 				}
 			},

@@ -529,6 +529,30 @@
 		return { page, context: kind ? { kind, studentId: null, date: null, messageId } : null };
 	}
 
+	// Pages whose core service opens the plugin's own pushes (clickContext: Mail on its message, Drive on its file,
+	// Notizen & Aufgaben on its task, GateDrop on its send) and that have no button of their own in the inbox detail.
+	const INBOX_OPEN_PAGES = {
+		'plg-gatecontrol-mail': { page: 'mail', titleKey: 'mail.title' },
+		'plg-gatecontrol-drive': { page: 'drive', titleKey: 'drive.title' },
+		'plg-gatecontrol-notizen': { page: 'notizen', titleKey: 'notes.title' },
+		'plg-gatecontrol-gatedrop': { page: 'gatedrop', titleKey: 'gatedrop.title' },
+	};
+	const PLUGIN_TOPIC_RE = /^plugin:([a-z0-9]+(?:-[a-z0-9]+)*):[a-z][a-z0-9_-]{0,31}$/;
+
+	/**
+	 * "In „Mail“ öffnen" in the inbox detail: an entry of a plugin whose page opens its pushes →
+	 * { page, route, titleKey } — the click asks main (notify.open { route, topic, data }) to open it like a click on
+	 * its toast (the page's own target, e.g. the mail); null when the app has no such page (or it is not shown).
+	 */
+	function inboxOpenTarget(entry, pages) {
+		const m = PLUGIN_TOPIC_RE.exec(str(entry && entry.topic));
+		if (!m) return null;
+		const route = `plg-${m[1]}`;
+		const hit = INBOX_OPEN_PAGES[route];
+		if (!hit || (pages && !pages.includes(hit.page))) return null;
+		return { page: hit.page, route, titleKey: hit.titleKey };
+	}
+
 	/**
 	 * Quiet hours card (read-only; set in the portal). Input: notify status()
 	 * (quiet, quietKnown) or notify.quiet() ({ known, quiet }).
@@ -583,5 +607,6 @@
 		badgeText,
 		navigateTarget,
 		routeTarget,
+		inboxOpenTarget,
 	};
 });

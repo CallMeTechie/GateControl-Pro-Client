@@ -312,6 +312,7 @@
       "select": "Wähle links eine Mitteilung aus.",
       "syncHint": "Der Gelesen-Status wird mit deinen anderen Geräten abgeglichen. Was du hier liest, verschwindet auch auf dem Handy.",
       "actionFailed": "Aktion fehlgeschlagen: {{ error }}",
+      "openIn": "In „{{ page }}“ öffnen",
       "readFailed": "Gelesen-Status wird nachgereicht, sobald der Server erreichbar ist.",
       "empty": {
         "title": "Keine Mitteilungen",
