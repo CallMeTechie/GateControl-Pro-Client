@@ -196,6 +196,8 @@ test.describe('familie', () => {
     // 30 minutes with the keyboard: Enter on the button, Tab stays inside the dialog
     await page.keyboard.press('Enter');
     await expect(dlg).toBeVisible();
+    // the dialog moves the focus into itself right after it opens (setTimeout 0): only then Shift+Tab
+    await expect.poll(() => page.evaluate(() => !!(document.activeElement && document.activeElement.closest('#page-familie .fv-dlg')))).toBe(true);
     await page.keyboard.press('Shift+Tab');
     await expect(dlg.locator('[data-k="submit"]')).toBeFocused();
     await page.keyboard.press('Tab');
