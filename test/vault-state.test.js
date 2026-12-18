@@ -597,7 +597,10 @@ describe('page wiring', () => {
       'vault.tags.lineCount', 'vault.tags.nEntries', 'vault.tags.manageCount', 'vault.tags.inEntries', 'vault.tags.untaggedN', 'vault.tags.removeGo',
       'vault.tags.changeIn', 'vault.tags.changeN', 'vault.tags.dropIn', 'vault.tags.dropN', 'vault.tags.sharedWith', 'vault.tags.keptRo',
       'vault.tags.keptLocked', 'vault.tags.renamed', 'vault.tags.removed', 'vault.tags.queued', 'vault.tags.failed',
-      'vault.import.tagCount', 'vault.import.tagEntries', 'vault.import.untaggedN', 'vault.import.recycledN'];
+      'vault.import.tagCount', 'vault.import.tagEntries', 'vault.import.untaggedN', 'vault.import.recycledN',
+      // backup codes (1.8.0)
+      'vault.backup.fewLeft', 'vault.backup.banner', 'vault.backup.found', 'vault.backup.odd', 'vault.backup.save', 'vault.backup.saved',
+      'vault.backup.dropFiles', 'vault.backup.offerNote', 'vault.backup.offerCustom', 'vault.backup.takenOver', 'vault.backup.importTakeN'];
     const flat = (o, pre = '', out = {}) => { for (const [k, v] of Object.entries(o)) { const key = pre ? `${pre}.${k}` : k; if (v && typeof v === 'object') flat(v, key, out); else out[key] = v; } return out; };
     const de = flat(JSON.parse(read('src', 'i18n', 'de.json')));
     const en = flat(JSON.parse(read('src', 'i18n', 'en.json')));
@@ -624,6 +627,12 @@ describe('page wiring', () => {
     for (const k of ['github-classic', 'github-fine', 'github-oauth', 'aws-key-id', 'aws-temp-key-id', 'stripe-live', 'stripe-test', 'gitlab-pat', 'slack-bot', 'slack-user', 'ssh-private', 'ssh-public', 'pem-private', 'pem']) keys.add(`vault.apikey.kind.${k}`);
     for (const p of VS.PRESETS) for (const c of VS.presetCustom(p, (k) => k)) keys.add(c.name);
     for (const k of [['folders'], ['collections'], ['groups'], ['tags'], ['folders', 'collections']]) keys.add(VS.importTagKey(k));
+    // backup codes (1.8.0): sources, classes, where the service came from, the legend, file errors — built at runtime
+    for (const k of ['file', 'pdf', 'paste', 'manual', 'note', 'import', 'plain']) keys.add(`vault.backup.added.${k}`);
+    for (const k of ['digit', 'hex', 'lower-alnum', 'upper-alnum', 'mixed']) keys.add(`vault.backup.cls.${k}`);
+    for (const k of ['head', 'file']) keys.add(`vault.backup.serviceFrom.${k}`);
+    for (const k of ['code', 'unsure', 'ignored']) keys.add(`vault.backup.legend.${k}`);
+    for (const k of ['format', 'missing', 'empty', 'too_large', 'encrypted', 'no_text', 'unreadable', 'too_many', 'changed', 'cancelled', 'unsupported', 'not_found']) keys.add(`vault.backup.fileErr.${k}`);
     // errorText table
     const state = read('src', 'renderer', 'vault-state.js');
     for (const m of state.matchAll(/'(vault\.(?:err|import|hello(?:\.reason)?)\.[A-Za-z]+)'/g)) keys.add(m[1]);
@@ -943,5 +952,80 @@ describe('tags (plugin 1.7.0)', () => {
     assert.equal(VS.importTagKey(['folders', 'collections']), 'vault.import.take.mixed');
     assert.equal(VS.importTagKey([]), null);
     assert.equal(VS.sharedWith(vaults[0]), 0);
+  });
+});
+
+describe('backup codes (plugin 1.8.0)', () => {
+  const codes = (n, used = 0) => Array.from({ length: n }, (_, i) => ({ c: `1047 ${2000 + i}`, ...(i < used ? { used: `2026-12-0${1 + (i % 8)}` } : {}) }));
+  const login = (backup, extra = {}) => ({ type: 'login', title: 'Beispiel-Cloud', fields: { username: 'testperson' }, ...(backup ? { backup } : {}), ...extra });
+
+  it('the section: counts, state (≤ 2 yellow, 0 red, a single code never), last used, the next open code; a later shape', () => {
+    const v = VS.backupView(login({ codes: codes(10, 3), added: '2026-12-18', source: 'pdf' }));
+    assert.deepEqual([v.total, v.left, v.used, v.state, v.single, v.next, v.added, v.source, v.lastUsed], [10, 7, 3, 'ok', false, 3, '2026-12-18', 'pdf', '2026-12-03']);
+    assert.equal(v.codes[0].used, '2026-12-01');
+    assert.equal(v.codes[5].used, null);
+    assert.equal(VS.backupView(login({ codes: codes(10, 8) })).state, 'low');
+    assert.equal(VS.backupView(login({ codes: codes(10, 10) })).state, 'empty');
+    assert.equal(VS.backupView(login({ codes: codes(10, 10) })).next, -1);
+    assert.equal(VS.backupView(login({ codes: codes(1, 1) })).state, 'ok', 'one recovery code never warns');
+    assert.equal(VS.backupView(login(null)), null);
+    assert.equal(VS.backupView(login({ codes: 'v2' })).later, true);
+    assert.equal(VS.backupEditable(login({ codes: 'v2' })), false);
+    assert.equal(VS.backupPlace({ type: 'note' }), false);
+    assert.equal(VS.backupPlace({ type: 'totp' }), true);
+    assert.equal(VS.backupCountText(t, v), 'vault.backup.left(left=7,total=10)');
+    assert.equal(VS.backupCountText(t, VS.backupView(login({ codes: codes(1) }))), 'vault.backup.single');
+    assert.equal(VS.backupNotice(t, v), null);
+    assert.deepEqual(VS.backupNotice(t, VS.backupView(login({ codes: codes(10, 8) }))), { kind: 'warn', text: 'vault.backup.fewLeft.other(count=2)', hint: 'vault.backup.renewHint' });
+    assert.equal(VS.backupNotice(t, VS.backupView(login({ codes: codes(10, 10) }))).kind, 'err');
+    assert.equal(VS.backupMeta(t, v, 'de'), 'vault.backup.added.pdf(date=18.12.2026) · vault.backup.lastUsed(date=03.12.2026)');
+  });
+
+  it('the badge, „Wenige Backup-Codes“ (none first) and its banner; the special filter', () => {
+    const list = [
+      sum({ id: 'a'.repeat(20), title: 'Beispiel-Cloud', backupLeft: 7, backupTotal: 10 }),
+      sum({ id: 'b'.repeat(20), title: 'Codeplattform', backupLeft: 0, backupTotal: 16 }),
+      sum({ id: 'c'.repeat(20), title: 'Chat-App', backupLeft: 2, backupTotal: 10 }),
+      sum({ id: 'd'.repeat(20), title: 'NAS', backupLeft: 0, backupTotal: 1 }),
+      sum({ id: 'e'.repeat(20), title: 'Alt', backupLeft: 1, backupTotal: 10, trashed: true }),
+      sum({ id: 'f'.repeat(20), title: 'Ohne' }),
+    ];
+    assert.deepEqual(list.map((e) => VS.backupBadge(e) && [VS.backupBadge(e).text, VS.backupBadge(e).cls]), [['7/10', ''], ['0/16', 'c-err'], ['2/10', 'c-warn'], ['0/1', ''], ['1/10', 'c-warn'], null]);
+    assert.deepEqual(VS.backupLowEntries(list).map((e) => e.title), ['Codeplattform', 'Chat-App']);
+    assert.deepEqual(VS.specialList('backupLow', list).map((e) => e.title), ['Codeplattform', 'Chat-App']);
+    assert.equal(VS.backupBanner(t, list), 'vault.backup.banner.other(count=2)');
+    assert.equal(VS.backupBanner(t, list.slice(0, 1)), '');
+  });
+
+  it('the import dialog: choices (sure ones chosen), „Codes bearbeiten“ as text and back, the targets, the default target', () => {
+    const found = { codes: [{ c: '1047 2291', used: false, sure: true }, { c: '3385 6102', used: true, sure: true }, { c: 'u8rt-4c?a', used: false, sure: false }], shape: { layout: '4+4', cls: 'digit' }, expected: 10, single: false };
+    const ch = VS.backupChoices(found);
+    assert.deepEqual(ch.map((x) => x.on), [true, true, false]);
+    assert.deepEqual(VS.backupChosen(ch), [{ c: '1047 2291', used: false }, { c: '3385 6102', used: true }]);
+    const text = VS.backupCodesText(ch.filter((x) => x.on));
+    assert.equal(text, '1047 2291\n3385 6102 ✓');
+    assert.deepEqual(VS.backupChosen(VS.backupCodesFromText(`${text}\n\n1047-2291\n  7741   9023 \n`)), [{ c: '1047 2291', used: false }, { c: '3385 6102', used: true }, { c: '7741 9023', used: false }], 'blank lines and the same code again go');
+    assert.equal(VS.backupFoundText(t, found), 'vault.backup.found.other(count=2) · vault.backup.expected(count=10)');
+    assert.equal(VS.backupShapeText(t, found.shape), 'vault.backup.shape(layout=4+4,cls=vault.backup.cls.digit)');
+    const vaults = [{ id: 'v'.repeat(20), canWrite: true, personal: true }, { id: 'r'.repeat(20), canWrite: false }];
+    const entries = [
+      sum({ id: 'a'.repeat(20), title: 'Beispiel-Cloud', backupLeft: 7, backupTotal: 10 }),
+      sum({ id: 'b'.repeat(20), title: 'Anderes Konto' }),
+      sum({ id: 'c'.repeat(20), title: 'Nur lesen', vaultId: 'r'.repeat(20) }),
+      sum({ id: 'd'.repeat(20), title: 'Notiz', type: 'note' }),
+    ];
+    const opts = VS.backupTargets(entries, { best: 'a'.repeat(20), ranked: [{ id: 'a'.repeat(20) }] }, vaults, null);
+    assert.deepEqual(opts.map((o) => [o.title, o.ranked, o.hasCodes]), [['Beispiel-Cloud', true, true], ['Anderes Konto', false, false]], 'writable logins / 2FA only');
+    assert.equal(VS.backupDefaultTarget({ best: 'a'.repeat(20) }, null, opts), 'a'.repeat(20));
+    assert.equal(VS.backupDefaultTarget({ best: null }, null, opts), 'new');
+    assert.equal(VS.backupDefaultTarget({ best: 'a'.repeat(20) }, 'b'.repeat(20), VS.backupTargets(entries, null, vaults, 'b'.repeat(20))), 'b'.repeat(20), 'dropped on an entry: that one');
+    assert.equal(VS.backupFileError(t, 'no_text'), 'vault.backup.fileErr.no_text');
+    assert.equal(VS.backupFileError(t, 'weird'), 'vault.backup.fileErr.unreadable');
+    assert.equal(VS.errorText({ code: 'import_backup_codes' }, t), 'vault.backup.importRedirect');
+  });
+
+  it('the key two codes are the same by (as core): blanks and "-" ignored, any case', () => {
+    assert.equal(VS.backupKey('k7m2-qp9x'), VS.backupKey('K7M2 QP9X'));
+    assert.notEqual(VS.backupKey('1047 2291'), VS.backupKey('1047 2292'));
   });
 });

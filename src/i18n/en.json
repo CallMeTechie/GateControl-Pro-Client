@@ -1368,6 +1368,160 @@
         "other": "{{ count }} entries could not be changed."
       },
       "vaultCount": "“{{ vault }}” {{ count }}"
+    },
+    "backup": {
+      "section": "Backup codes",
+      "left": "{{ left }} of {{ total }} left",
+      "single": "1 recovery code",
+      "singleUsed": "Recovery code used",
+      "show": "Show",
+      "hide": "Hide",
+      "import": "Import …",
+      "copyNext": "Copy next",
+      "copyCode": "Copy",
+      "codeLabel": "Backup code",
+      "copiedAsk": "“{{ code }}” copied · cleared in {{ seconds }} s",
+      "markUsed": "Mark as used",
+      "marked": "“{{ code }}” marked as used.",
+      "tick": "Mark “{{ code }}” as used",
+      "untick": "Mark “{{ code }}” as open again",
+      "readOnlyHint": "Ticking needs write access",
+      "later": "These backup codes come from a newer version and cannot be shown or changed here.",
+      "noneLeft": "No backup codes left.",
+      "fewLeft": {
+        "one": "Only {{ count }} backup code left.",
+        "other": "Only {{ count }} backup codes left."
+      },
+      "renewHint": "Generate new ones at the service and import them here.",
+      "added": {
+        "file": "Imported on {{ date }} from a text file",
+        "pdf": "Imported on {{ date }} from a PDF file",
+        "paste": "Pasted on {{ date }}",
+        "manual": "Entered on {{ date }}",
+        "note": "Taken over from the note on {{ date }}",
+        "import": "Imported on {{ date }}",
+        "plain": "Added on {{ date }}"
+      },
+      "lastUsed": "last used on {{ date }}",
+      "banner": {
+        "one": "{{ count }} service is almost out of backup codes.",
+        "other": "{{ count }} services are almost out of backup codes."
+      },
+      "bannerShow": "Show",
+      "filter": "Few backup codes ({{ count }})",
+      "filterSection": "Few backup codes",
+      "badgeTitle": "{{ left }} of {{ total }} backup codes left",
+      "newItem": "Import backup codes",
+      "title": "Import backup codes",
+      "drop": "Drop a file here, choose a file or paste text (Ctrl+V)",
+      "dropHint": ".txt, .csv, .md, .pdf · text up to 64 KB, PDF up to 5 MB · the file is read on this device only",
+      "pick": "Choose file …",
+      "pastePh": "Paste the text with the codes here",
+      "pasteRead": "Read text",
+      "fileOf": "File {{ n }} of {{ total }}: {{ name }}",
+      "legend": {
+        "code": "Code",
+        "unsure": "unsure",
+        "ignored": "ignored"
+      },
+      "found": {
+        "one": "{{ count }} code found",
+        "other": "{{ count }} codes found"
+      },
+      "foundSingle": "1 recovery code found – usually valid for the whole account",
+      "expected": "usually {{ count }}",
+      "shape": "Shape {{ layout }} · {{ cls }}",
+      "cls": {
+        "digit": "digits",
+        "hex": "hex",
+        "lower-alnum": "lower case and digits",
+        "upper-alnum": "upper case and digits",
+        "mixed": "mixed"
+      },
+      "none": "No backup codes found in this text. You can enter them yourself under “Edit codes”.",
+      "service": "Service",
+      "serviceFrom": {
+        "head": "from the heading",
+        "file": "from the file name"
+      },
+      "account": "Account",
+      "odd": {
+        "one": "{{ count }} code looks different from the others. Please check.",
+        "other": "{{ count }} codes look different from the others. Please check."
+      },
+      "target": "Save in",
+      "targetSuggest": "Suggestions",
+      "targetAll": "All entries",
+      "newEntry": "New entry",
+      "newTitle": "Title of the new entry",
+      "newVault": "Vault",
+      "newHint": "A login without a password, only with the codes.",
+      "hasCodes": "has {{ total }} codes",
+      "replace": "The entry already has {{ total }} backup codes ({{ used }} used). A new set usually invalidates the old ones at the service, so the import replaces them. The old ones stay in the entry's history.",
+      "edit": "Edit codes",
+      "editDone": "As a list",
+      "editHint": "One code per line, “✓” at the end = already used.",
+      "save": {
+        "one": "Save {{ count }} code",
+        "other": "Save {{ count }} codes"
+      },
+      "saved": {
+        "one": "{{ count }} backup code saved.",
+        "other": "{{ count }} backup codes saved."
+      },
+      "skip": "Skip this file",
+      "doneTitle": "Backup codes saved",
+      "trashAsk": "Move the original file “{{ name }}” to the Windows recycle bin",
+      "trashHint": "The file holds the codes in plain text. From the recycle bin it can still be restored.",
+      "trashed": "“{{ name }}” is in the recycle bin.",
+      "clipAsk": "Clear the clipboard",
+      "clipHint": "The pasted text is still on the clipboard.",
+      "clipCleared": "Clipboard cleared.",
+      "finish": "Done",
+      "dropHere": "Release to import",
+      "dropFiles": {
+        "one": "{{ count }} file: {{ names }}",
+        "other": "{{ count }} files: {{ names }}"
+      },
+      "dropMany": "Several files are shown one after the other, each with its own preview and target.",
+      "offerNote": {
+        "one": "The note holds {{ count }} backup code. Take it over?",
+        "other": "The note holds {{ count }} backup codes. Take them over?"
+      },
+      "offerCustom": {
+        "one": "The field “{{ name }}” holds {{ count }} backup code. Take it over?",
+        "other": "The field “{{ name }}” holds {{ count }} backup codes. Take them over?"
+      },
+      "offerHint": "They go into the section “Backup codes” – with a counter and ticks.",
+      "takeOver": "Take over",
+      "takeTitle": "Take over backup codes",
+      "removeNote": "Remove the lines from the note afterwards",
+      "removeCustom": "Remove the field afterwards",
+      "takenOver": {
+        "one": "{{ count }} backup code taken over.",
+        "other": "{{ count }} backup codes taken over."
+      },
+      "importRedirect": "This file holds backup codes, not an export – they are taken over with “Import backup codes”.",
+      "importTake": "Take over backup codes",
+      "importTakeN": {
+        "one": "{{ count }} login has backup codes in its note or a custom field",
+        "other": "{{ count }} logins have backup codes in their note or a custom field"
+      },
+      "fileErr": {
+        "format": "This file type is not read (.txt, .csv, .md, .pdf).",
+        "missing": "The file does not exist (any more).",
+        "empty": "The file is empty.",
+        "too_large": "The file is too large (text up to 64 KB, PDF up to 5 MB).",
+        "encrypted": "This PDF is protected. Open it, copy the text and paste it here.",
+        "no_text": "This PDF holds only pictures (e.g. a scan) and no text. There is no text recognition here – type the codes under “Edit codes”.",
+        "unreadable": "The file could not be read.",
+        "too_many": "Too many files at once (at most 10).",
+        "changed": "The file has changed meanwhile and was not deleted.",
+        "cancelled": "Cancelled.",
+        "unsupported": "Not possible on this device.",
+        "not_found": "The file is no longer known."
+      },
+      "emptyHint": "No backup codes yet. Import the file the service hands out when 2FA is set up – or drop it on this entry."
     }
   },
   "drive": {

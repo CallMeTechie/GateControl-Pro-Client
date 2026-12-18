@@ -409,3 +409,40 @@ body.vq { background: var(--panel); }
 .vt-indent { margin-left: 24px; }
 .vt-extra .inp { font-family: var(--font-ui); }
 .vt-td-tags .vt-row-tags { max-width: none; }
+
+/* 1.8.0 backup codes: the section at a login / 2FA entry, the badge, the import dialog, dropping files */
+.vt-bk-head { gap: 8px; flex-wrap: wrap; }
+.vt-bk-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.vt-bk-cell { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); margin: -1px 0 0 -1px; min-width: 0; }
+.vt-bk-cb { width: 16px; height: 16px; margin: 0; flex-shrink: 0; accent-color: var(--acc); }
+.vt-bk-cb:disabled { cursor: not-allowed; }
+.vt-bk-code { font-family: var(--font-mono); font-size: 13px; letter-spacing: .04em; border: 0; background: none; color: inherit; padding: 2px 4px; border-radius: 6px; text-align: left; cursor: copy; min-width: 0; overflow-wrap: anywhere; }
+button.vt-bk-code:hover, button.vt-bk-code:focus-visible { background: var(--panel2); outline: none; }
+.vt-bk-cell.is-used .vt-bk-code { color: var(--muted); text-decoration: line-through; }
+.vt-bk-cell.is-odd { background: var(--warn-bg); color: var(--warn); }
+.vt-bk-codes.is-preview { max-height: 220px; overflow: auto; }
+.vt-bk-codes.is-preview .vt-bk-code { cursor: default; }
+.vt-bk-badge { font-family: var(--font-mono); }
+.vt-bk-ask { padding: 8px 12px; }
+.vt-bk-src { display: flex; flex-direction: column; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; white-space: pre; overflow: auto; max-height: 200px; padding: 8px 10px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); }
+.vt-bk-line { border-radius: 3px; padding: 0 2px; }
+.vt-bk-line.is-code { background: color-mix(in srgb, var(--acc) 20%, transparent); }
+.vt-bk-line.is-unsure { background: var(--warn-bg); }
+.vt-bk-line.is-ignored { opacity: .55; }
+.vt-bk-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.vt-bk-legend span { display: inline-flex; gap: 6px; align-items: center; }
+.vt-bk-legend i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
+.vt-bk-legend i.is-code { background: color-mix(in srgb, var(--acc) 35%, transparent); }
+.vt-bk-legend i.is-unsure { background: var(--warn-bg); border: 1px solid var(--warn); }
+.vt-bk-legend i.is-ignored { background: var(--panel2); border: 1px solid var(--line2); }
+.vt-bk-kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
+.vt-bk-kv dt { color: var(--muted); font-weight: 600; }
+.vt-bk-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.vt-bk-new { display: flex; flex-direction: column; gap: 8px; }
+.vt-bk-paste { font-family: var(--font-mono); font-size: 13px; resize: vertical; min-height: 90px; }
+.vt-bk-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px; text-align: center; border: 2px dashed var(--line2); border-radius: 12px; color: var(--muted); font-size: 13px; }
+.vt-bk-drop b { color: var(--text, inherit); }
+.vt-bk-drop.is-on { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 8%, transparent); }
+.is-bk-drop { position: relative; outline: 2px dashed var(--acc); outline-offset: -4px; }
+.is-bk-drop::after { content: attr(data-drop); position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--acc); background: color-mix(in srgb, var(--panel) 82%, transparent); border-radius: inherit; pointer-events: none; z-index: 5; }
+#vault-backup-target, #vault-backup-vault { width: 100%; }
