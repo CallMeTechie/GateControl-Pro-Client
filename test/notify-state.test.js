@@ -490,6 +490,9 @@ describe('inbox detail: „In „Mail“ öffnen“ (the entry opened like a cli
       assert.equal(NS.inboxOpenTarget({ topic }, ['mail']), null, String(topic));
     }
     assert.equal(NS.inboxOpenTarget(null, ['mail']), null);
+    // the entry's own buttons open it already (Notizen & Aufgaben: „Ansehen“, „Liste öffnen“ …)
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-notizen:reminder', actions: [{ id: 'open', label: 'Ansehen', type: 'open_portal' }] }, ['notizen']), null);
+    assert.equal(NS.inboxOpenTarget({ topic: 'plugin:gatecontrol-mail:mail', actions: [] }, ['mail']).page, 'mail');
   });
 
   it('the page wires the button through notify.open and falls back to the page', () => {

@@ -542,11 +542,13 @@
 	/**
 	 * "In „Mail“ öffnen" in the inbox detail: an entry of a plugin whose page opens its pushes →
 	 * { page, route, titleKey } — the click asks main (notify.open { route, topic, data }) to open it like a click on
-	 * its toast (the page's own target, e.g. the mail); null when the app has no such page (or it is not shown).
+	 * its toast (the page's own target, e.g. the mail); null when the app has no such page (or it is not shown), and
+	 * when the entry has buttons of its own (actionButtons: „Ansehen“, „Liste öffnen“ … open it already).
 	 */
 	function inboxOpenTarget(entry, pages) {
 		const m = PLUGIN_TOPIC_RE.exec(str(entry && entry.topic));
 		if (!m) return null;
+		if (actionButtons(entry).buttons.length) return null;
 		const route = `plg-${m[1]}`;
 		const hit = INBOX_OPEN_PAGES[route];
 		if (!hit || (pages && !pages.includes(hit.page))) return null;
