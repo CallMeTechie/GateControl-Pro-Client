@@ -1050,7 +1050,8 @@
         "github-actions": "GitHub-Actions-Secret",
         "aws": "AWS-Zugangsschlüssel",
         "oauth": "OAuth-Client",
-        "ssh": "SSH-Schlüssel"
+        "ssh": "SSH-Schlüssel",
+        "keystore": "Keystore"
       },
       "presetHint": {
         "generic": "API-Token, Bearer-Token, Webhook-Secret",
@@ -1058,7 +1059,8 @@
         "github-actions": "Name + Wert, Repository oder Organisation",
         "aws": "Access Key ID + Secret Access Key, Region",
         "oauth": "Client-ID + Client-Secret, Redirect-Adresse",
-        "ssh": "Privater Schlüssel, öffentlicher Schlüssel, Passphrase"
+        "ssh": "Privater Schlüssel, öffentlicher Schlüssel, Passphrase",
+        "keystore": "Signing-Key aus .jks, .p12 oder .pem – über „Importieren“"
       },
       "presetLabel": "Vorlage",
       "presetNote": "Die Vorlage füllt nur Feldnamen und Vorschläge – ändern lässt sich alles.",
@@ -1071,7 +1073,10 @@
         "clientSecret": "Client-Secret",
         "clientId": "Client-ID",
         "privateKey": "Privater Schlüssel",
-        "publicKey": "Öffentlicher Schlüssel"
+        "publicKey": "Öffentlicher Schlüssel",
+        "keystoreFile": "Keystore-Datei (Base64)",
+        "alias": "Alias",
+        "variable": "Variable"
       },
       "custom": {
         "repo": "Repository / Organisation",
@@ -1523,6 +1528,126 @@
         "not_found": "Die Datei ist nicht mehr bekannt."
       },
       "emptyHint": "Noch keine Backup-Codes. Importiere die Datei, die der Dienst beim Einrichten von 2FA ausgibt – oder ziehe sie auf diesen Eintrag."
+    },
+    "keys": {
+      "title": "Signing-Keys",
+      "drop": ".jks, .p12, .key, .pub, .pem, .ppk hierher ziehen",
+      "dropHint": "Mehrere Dateien auf einmal. Passender privater und öffentlicher Schlüssel werden zu einem Eintrag.",
+      "dropList": "Ablegen: Signing-Keys oder Backup-Codes",
+      "pick": "Dateien wählen …",
+      "more": "Weitere Dateien …",
+      "checkTitle": "Signing-Keys prüfen",
+      "reading": "Dateien werden gelesen …",
+      "files": {
+        "one": "{{ count }} Datei",
+        "other": "{{ count }} Dateien"
+      },
+      "entries": {
+        "one": "{{ count }} Eintrag möglich",
+        "other": "{{ count }} Einträge möglich"
+      },
+      "skippedN": {
+        "one": "{{ count }} übersprungen",
+        "other": "{{ count }} übersprungen"
+      },
+      "chip": {
+        "ready": "Bereit",
+        "public": "Nur öffentlich",
+        "locked": "Passwort nötig",
+        "keyPassword": "Key-Passwort nötig",
+        "passphrase": "Passphrase nötig",
+        "duplicate": "Duplikat",
+        "tooLarge": "Zu groß",
+        "skipped": "Übersprungen",
+        "excluded": "Nicht importieren"
+      },
+      "format": {
+        "jks": "Java-Keystore",
+        "pkcs12": "PKCS#12",
+        "pem": "PEM",
+        "openssh": "OpenSSH",
+        "ppk": "PuTTY-Schlüssel",
+        "pub": "Öffentlicher Schlüssel",
+        "jceks": "JCEKS"
+      },
+      "aliasIs": "Alias {{ alias }}",
+      "validTo": "gültig bis {{ date }}",
+      "needPassword": "Passwort nötig",
+      "noPrivate": "keine passende .key gewählt – Eintrag nur mit öffentlichem Schlüssel",
+      "pairKey": "Paar erkannt (gleicher öffentlicher Schlüssel)",
+      "pairName": "Paar erkannt (gleicher Dateiname)",
+      "passphraseOk": "Passphrase geprüft",
+      "duplicate": "schon im Tresor (gleicher Fingerprint) – wird übersprungen",
+      "skip": {
+        "empty": "Die Datei ist leer.",
+        "too_large": "{{ size }} – größer als 20 KB pro Eintrag",
+        "damaged": "Datei beschädigt oder unvollständig",
+        "damagedStore": "Datei beschädigt: kein gültiger Keystore (JKS oder PKCS#12)",
+        "no_key": "Kein Schlüssel erkannt",
+        "unsupported": "Dieses Format wird nicht unterstützt (z. B. JCEKS)",
+        "missing": "Datei nicht gefunden"
+      },
+      "wrong": {
+        "password": "Keystore-Passwort stimmt nicht.",
+        "keyPassword": "Key-Passwort stimmt nicht.",
+        "passphrase": "Passphrase falsch – der Schlüssel ließ sich nicht entschlüsseln."
+      },
+      "field": {
+        "password": "Keystore-Passwort",
+        "alias": "Alias",
+        "keyPassword": "Key-Passwort",
+        "passphrase": "Passphrase"
+      },
+      "sameAsStore": "wie Keystore-Passwort",
+      "into": "Importieren in",
+      "info": "Passwörter werden hier geprüft und mit im Eintrag gespeichert. Der private Schlüssel bleibt so verschlüsselt wie in der Datei.",
+      "exclude": "Nicht importieren",
+      "include": "Doch importieren",
+      "rowMenu": "Aktionen für diese Datei",
+      "publicOnly": "nur öffentlich",
+      "saveFile": "{{ ext }} speichern …",
+      "savePrivate": "Privaten Schlüssel speichern …",
+      "savePublic": ".pub speichern …",
+      "copyBase64": "Als Base64 kopieren",
+      "base64Label": "Keystore (Base64)",
+      "saved": "Gespeichert: {{ name }}",
+      "changed": "Die Keystore-Datei passt nicht mehr zur Prüfsumme",
+      "changedHint": "Das Secret wurde vermutlich von Hand geändert – die Datei ist so nicht mehr nutzbar. Die importierte Fassung findest du im Verlauf.",
+      "changedKey": "Der private Schlüssel passt nicht mehr zur Prüfsumme",
+      "changedKeyHint": "Er wurde nach dem Import geändert. Die importierte Fassung findest du im Verlauf.",
+      "row": {
+        "file": "Keystore-Datei",
+        "valid": "Gültig",
+        "holder": "Inhaber"
+      },
+      "left": {
+        "years": {
+          "one": "noch {{ count }} Jahr",
+          "other": "noch {{ count }} Jahre"
+        },
+        "months": {
+          "one": "noch {{ count }} Monat",
+          "other": "noch {{ count }} Monate"
+        },
+        "days": {
+          "one": "noch {{ count }} Tag",
+          "other": "noch {{ count }} Tage"
+        },
+        "expired": "abgelaufen"
+      },
+      "expiry": {
+        "soon": {
+          "one": "Zertifikat läuft morgen ab ({{ date }}).",
+          "other": "Zertifikat läuft in {{ count }} Tagen ab ({{ date }})."
+        },
+        "today": "Zertifikat läuft heute ab ({{ date }}).",
+        "expired": {
+          "one": "Zertifikat abgelaufen seit {{ date }} (vor {{ count }} Tag).",
+          "other": "Zertifikat abgelaufen seit {{ date }} (vor {{ count }} Tagen)."
+        },
+        "soonHint": "Neue Signatur-Schlüssel rechtzeitig erstellen.",
+        "expiredHint": "Bereits signierte Apps bleiben gültig, neue Updates nicht."
+      }
     }
   },
   "drive": {

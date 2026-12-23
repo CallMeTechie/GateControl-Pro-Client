@@ -54,6 +54,7 @@
 		users: 'M9 11a4 4 0 1 0 0-8a4 4 0 1 0 0 8|M2 21a7 7 0 0 1 14 0|M17 3.5a4 4 0 0 1 0 7|M22 21a7 7 0 0 0-4-6.3',
 		lifebuoy: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20|M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8|M4.9 4.9l4.3 4.3M14.8 14.8l4.3 4.3M19.1 4.9l-4.3 4.3M9.2 14.8l-4.3 4.3',
 		upload: 'M12 15V3|M7 8l5-5 5 5|M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+		download: 'M12 3v12|M7 10l5 5 5-5|M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
 		settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
 		back: 'M15 18l-6-6 6-6',
 		close: 'M6 6l12 12M18 6L6 18',
@@ -204,6 +205,7 @@
 			em: null,
 			emView: null,         // { id, grantor, vaults, entries, selId, detail, tagFilter }
 			imp: null,            // { text, name, res, vaultId, busy, keepTags, extraTag, takeRecycled }
+			keys: null,           // signing keys being checked: { rows, excluded: Set, typed: { rowId: { field: value } }, vaultId, busy, error }
 			settings: null,
 			totp: null,           // { key, code, left, period }
 			shares: null,         // Wi-Fi shares of the shown entry: { id, rev, view, err, at } (plugin 1.4.0)
@@ -221,7 +223,7 @@
 
 		// ── Calls ────────────────────────────────────────────
 		// Calls the core does not count as activity (list refreshes, 2FA countdown, …): they do not restart the auto-lock.
-		const PASSIVE = new Set(['check', 'sync', 'entries', 'vaults', 'totp', 'settings', 'emergency', 'people', 'status', 'helloCheck', 'wifiShares', 'wifiQr', 'tags', 'backupOffer'].map((k) => api[k]).filter(Boolean));
+		const PASSIVE = new Set(['check', 'sync', 'entries', 'vaults', 'totp', 'settings', 'emergency', 'people', 'status', 'helloCheck', 'wifiShares', 'wifiQr', 'tags', 'backupOffer', 'keysRows'].map((k) => api[k]).filter(Boolean));
 		async function call(fn, ...args) {
 			if (!PASSIVE.has(fn)) S.lastActivity = now();
 			let r;
@@ -599,7 +601,9 @@
 		function bkDropZone(node, presetOf) {
 			let depth = 0;
 			const can = () => S.status && S.status.unlocked && VS.writableVaults(S.vaults).length > 0 && !dlg;
-			node.setAttribute('data-drop', t('vault.backup.dropHere'));
+			// the list also takes signing keys (.jks, .key, .pub …): text and PDF go to the backup codes, the rest to the keys
+			const keysToo = !presetOf && typeof api.keysDropped === 'function';
+			node.setAttribute('data-drop', t(keysToo ? 'vault.keys.dropList' : 'vault.backup.dropHere'));
 			node.addEventListener('dragenter', (e) => { if (!hasFiles(e) || !can()) return; depth++; node.classList.add('is-bk-drop'); });
 			node.addEventListener('dragover', (e) => { if (!hasFiles(e) || !can()) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; node.classList.add('is-bk-drop'); });
 			node.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) node.classList.remove('is-bk-drop'); });
@@ -609,6 +613,13 @@
 				if (!hasFiles(e) || !can()) return;
 				e.preventDefault();
 				e.stopPropagation();
+				if (keysToo) {
+					const files = Array.from(e.dataTransfer.files || []);
+					const split = VS.keysDropSplit(files.map((f) => f.name));
+					if (split.backup.length) backupDropped(split.backup.map((i) => files[i]), null);
+					if (split.keys.length) keysDropped(split.keys.map((i) => files[i]));
+					return;
+				}
 				backupDropped(e.dataTransfer.files, presetOf ? presetOf() : null);
 			});
 		}
@@ -1551,6 +1562,7 @@
 				case 'emergency': return buildEmergency();
 				case 'emView': return buildEmergencyView();
 				case 'import': return buildImport();
+				case 'keys': return buildKeys();
 				case 'settings': return buildSettings();
 				case 'tags': return buildTags();
 				default: return null;
@@ -1563,6 +1575,8 @@
 				return;
 			}
 			if (sub !== 'import') S.imp = null;
+			// leaving the check list: main forgets the files and the passwords typed
+			if (sub !== 'keys' && S.keys) { S.keys = null; if (typeof api.keysClear === 'function') Promise.resolve(api.keysClear()).catch(() => {}); }
 			if (sub !== 'emView') S.emView = null;
 			// settings chosen again: built again (asks Windows Hello's availability again)
 			if (sub === 'settings' && S.sub === 'settings') S.built = null;
@@ -1572,7 +1586,7 @@
 
 		function pageHead(title, extra) {
 			return el('div', { class: 'vt-page-head' }, [
-				btn('btn-ghost btn-sm', [icon('back', 16), el('span', { text: t('vault.back') })], () => setSub(S.sub === 'vault' ? 'vaults' : S.sub === 'emView' ? 'emergency' : 'list'), { id: 'vault-back' }),
+				btn('btn-ghost btn-sm', [icon('back', 16), el('span', { text: t('vault.back') })], () => setSub(S.sub === 'vault' ? 'vaults' : S.sub === 'emView' ? 'emergency' : S.sub === 'keys' ? 'import' : 'list'), { id: 'vault-back' }),
 				el('h2', { class: 'disp', text: title }),
 				...(extra || []),
 			]);
@@ -2030,11 +2044,12 @@
 				el('b', { text }), hint ? el('span', { text: hint }) : null, acts && acts.length ? el('div', { class: 'vt-form-acts vt-acts-left' }, acts) : null,
 			]);
 			if (!known) out.push(notice('warn', t('vault.unknown.title'), t('vault.unknown.hint'), null, 'vault-unknown-note'));
-			// API key: expired / due (worked out on this device after the unlock)
-			const exp = data.type === 'apikey' && !d.trashed ? VS.expiryNotice(t, VS.expiryOf(data, now()), locale()) : null;
+			// API key: expired / due (worked out on this device after the unlock); a keystore: its certificate
+			const preset = data.type === 'apikey' ? VS.presetOf(data) : '';
+			const exp = data.type === 'apikey' && !d.trashed ? VS.expiryNotice(t, VS.expiryOf(data, now()), locale(), preset) : null;
 			if (exp) {
 				out.push(notice(exp.kind, exp.text, exp.hint, acting ? [
-					btn('btn-sec btn-sm', [icon('refresh', 15), el('span', { text: t(exp.kind === 'err' ? 'vault.apikey.expiry.newValue' : 'vault.apikey.expiry.rotate') })], () => rotateDialog(d), { id: 'vault-rotate' }),
+					preset === 'keystore' ? null : btn('btn-sec btn-sm', [icon('refresh', 15), el('span', { text: t(exp.kind === 'err' ? 'vault.apikey.expiry.newValue' : 'vault.apikey.expiry.rotate') })], () => rotateDialog(d), { id: 'vault-rotate' }),
 					exp.kind === 'err' ? btn('btn-ghost btn-sm', t('vault.apikey.expiry.remindOff'), () => remindOff(d), { id: 'vault-remind-off' }) : null,
 				] : null, 'vault-expiry-note'));
 			}
@@ -2051,7 +2066,44 @@
 			}
 			const grid = el('div', { class: 'vt-grid' });
 			const add = (label, value, acts) => grid.append(el('span', { class: 'vt-grid-l', text: label }), value, el('div', { class: 'vt-grid-a' }, acts));
+			// a signing key from a file (core keyFileInfo): the keystore's own rows, a changed file is pointed out
+			const kf = data.type === 'apikey' && d.keyFile && typeof d.keyFile === 'object' ? d.keyFile : null;
+			const keystore = !!(kf && kf.kind === 'keystore' && preset === 'keystore');
+			const sshFile = !!(kf && kf.kind === 'ssh' && preset === 'ssh');
+			const doneFields = new Set();
+			const doneCustom = new Set();
+			if (kf && kf.intact === false) out.push(notice('warn', t(keystore ? 'vault.keys.changed' : 'vault.keys.changedKey'), t(keystore ? 'vault.keys.changedHint' : 'vault.keys.changedKeyHint'), null, 'vault-keyfile-changed'));
+			const customRow = (c, i) => {
+				const label = c.name || t('vault.custom.unnamed');
+				const rk = `${emergencyId || ''}:custom:${i}`;
+				const shown = !c.secret || S.revealed.has(rk);
+				// a signing key's fingerprint in the mono font (SHA256:… / AA:BB:…)
+				const mono = c.name === VS.KEY_FIELDS.fingerprint && (keystore || sshFile) ? ' vt-mono' : '';
+				add(label, el('span', { class: `vt-grid-v${mono}${c.secret ? ' vt-secret' : ''}${c.secret && shown ? ' is-shown' : ''}`, 'data-custom': c.name || null, text: shown ? c.value : VS.mask(c.value) }), [
+					c.secret ? el('button', { type: 'button', class: 'btn btn-ghost btn-xs btn-icon vt-ib', title: t(shown ? 'vault.conceal' : 'vault.reveal'), 'aria-label': t(shown ? 'vault.conceal' : 'vault.reveal'), on: { click: () => { if (shown) S.revealed.delete(rk); else S.revealed.add(rk); rerenderDetail(); } } }, [icon(shown ? 'eyeOff' : 'eye', 16)]) : null,
+					btn('btn-sec btn-xs', t('vault.copy'), () => copy(copyArg(`custom:${i}`), label)),
+				]);
+			};
+			if (keystore) {
+				for (const k of ['secret', 'keyId', 'created', 'expires', 'envName']) doneFields.add(k);
+				const saveLabel = VS.keySaveLabel(t, kf);
+				add(t('vault.keys.row.file'), el('span', { class: 'vt-grid-v', id: 'vault-keyfile', 'data-field': 'keyFile', text: VS.keyFileText(t, kf, locale()) }), [
+					el('button', { type: 'button', class: 'btn btn-ghost btn-xs btn-icon vt-ib', title: saveLabel, 'aria-label': saveLabel, on: { click: () => keyExport(d, 'file', emergencyId) } }, [icon('download', 16)]),
+				]);
+				const al = t(VS.apikeyLabel('keyId', preset));
+				if (fields.keyId) add(al, el('span', { class: 'vt-grid-v vt-mono', 'data-field': 'keyId', text: String(fields.keyId) }), [btn('btn-sec btn-xs', t('vault.copy'), () => copy(copyArg('keyId'), al), { 'data-copy': 'keyId' })]);
+				for (const i of VS.keystoreCustom(data)) { doneCustom.add(i); customRow(data.custom[i], i); }
+				if (fields.expires || fields.created) {
+					const info = VS.expiryOf(data, now());
+					const cls = info && !d.trashed ? { expired: ' is-crit', soon: ' is-warn' }[info.state] || '' : '';
+					add(t('vault.keys.row.valid'), el('span', { class: `vt-grid-v${cls}`, 'data-field': 'validity', text: VS.validityText(t, fields.created, fields.expires, locale(), now()) }), []);
+				}
+				if (kf.subject) add(t('vault.keys.row.holder'), el('span', { class: 'vt-grid-v', 'data-field': 'holder', text: String(kf.subject) }), []);
+				const vl = t(VS.apikeyLabel('envName', preset));
+				if (fields.envName) add(vl, el('span', { class: 'vt-grid-v vt-mono', 'data-field': 'envName', text: String(fields.envName) }), [btn('btn-sec btn-xs', t('vault.copy'), () => copy(copyArg('envName'), vl), { 'data-copy': 'envName' })]);
+			}
 			for (const row of VS.detailRows(d)) {
+				if (doneFields.has(row.key)) continue;
 				const label = row.rawLabel ? row.label : t(row.label);
 				const value0 = String(fields[row.key] || '');
 				if (row.env) { add(label, el('span', { class: 'vt-grid-v', 'data-field': row.key }, [el('span', { class: 'chip vt-chip-sm', text: VS.envLabel(t, value0) || value0 })]), []); continue; }
@@ -2104,24 +2156,23 @@
 					? el('button', { type: 'button', class: 'vt-tag', title: t('vault.tags.filterBy', { tag: x }), 'aria-label': t('vault.tags.filterBy', { tag: x }), on: { click: () => onTag(x) } }, [icon('tag', 13), el('span', { text: x })])
 					: el('span', { class: 'vt-tag is-static' }, [icon('tag', 13), el('span', { text: x })])))), []);
 			}
-			(data.custom || []).forEach((c, i) => {
-				const label = c.name || t('vault.custom.unnamed');
-				const rk = `${emergencyId || ''}:custom:${i}`;
-				const shown = !c.secret || S.revealed.has(rk);
-				add(label, el('span', { class: `vt-grid-v${c.secret ? ' vt-secret' : ''}${c.secret && shown ? ' is-shown' : ''}`, text: shown ? c.value : VS.mask(c.value) }), [
-					c.secret ? el('button', { type: 'button', class: 'btn btn-ghost btn-xs btn-icon vt-ib', title: t(shown ? 'vault.conceal' : 'vault.reveal'), 'aria-label': t(shown ? 'vault.conceal' : 'vault.reveal'), on: { click: () => { if (shown) S.revealed.delete(rk); else S.revealed.add(rk); rerenderDetail(); } } }, [icon(shown ? 'eyeOff' : 'eye', 16)]) : null,
-					btn('btn-sec btn-xs', t('vault.copy'), () => copy(copyArg(`custom:${i}`), label)),
-				]);
-			});
+			(data.custom || []).forEach((c, i) => { if (!doneCustom.has(i)) customRow(c, i); });
 			if (grid.childNodes.length) out.push(grid);
 			// 1.8.0: the section „Backup-Codes“ of a login / 2FA entry
 			if (known && VS.backupPlace(data)) {
 				const bk = backupBlock(d, { writable: editable, emergencyId, acting: acting && VS.backupEditable(data) && typeof api.backupParse === 'function' });
 				if (bk) out.push(bk);
 			}
-			// API key: the copy actions in one row (secret, key id, as environment variables)
-			if (data.type === 'apikey' && (fields.secret || fields.keyId)) {
-				const preset = VS.presetOf(data);
+			// API key: the copy actions in one row (secret, key id, as environment variables); a keystore: save the file,
+			// Base64 for CI; an SSH key from a file: save the private key / the .pub (the Save dialog of main)
+			if (data.type === 'apikey' && keystore) {
+				out.push(el('div', { class: 'vt-form-acts vt-acts-left', id: 'vault-apikey-acts' }, [
+					btn('btn-sec btn-sm', [icon('download', 15), el('span', { text: VS.keySaveLabel(t, kf) })], () => keyExport(d, 'file', emergencyId), { id: 'vault-key-save' }),
+					btn('btn-sec btn-sm', [icon('copy', 15), el('span', { text: t('vault.keys.copyBase64') })], () => copy(copyArg('fileBase64'), t('vault.keys.base64Label')), { id: 'vault-copy-base64' }),
+					VS.envAvailable(data) ? btn('btn-ghost btn-sm', [icon('terminal', 15), el('span', { text: t('vault.apikey.copyEnv') })], () => copy(copyArg('env'), t('vault.apikey.envLabel')), { id: 'vault-copy-env' }) : null,
+				]));
+				out.push(el('span', { class: 'vt-note-line', text: t('vault.apikey.clipNote') }));
+			} else if (data.type === 'apikey' && (fields.secret || fields.keyId)) {
 				const sl = t(VS.apikeyLabel('secret', preset));
 				const kl = t(VS.apikeyLabel('keyId', preset));
 				out.push(el('div', { class: 'vt-form-acts vt-acts-left', id: 'vault-apikey-acts' }, [
@@ -2129,6 +2180,12 @@
 					fields.keyId ? btn('btn-sec btn-sm', [icon('copy', 15), el('span', { text: t('vault.apikey.copyLabel', { label: kl }) })], () => copy(copyArg('keyId'), kl), { id: 'vault-copy-keyid' }) : null,
 					VS.envAvailable(data) ? btn('btn-sec btn-sm', [icon('terminal', 15), el('span', { text: t('vault.apikey.copyEnv') })], () => copy(copyArg('env'), t('vault.apikey.envLabel')), { id: 'vault-copy-env' }) : null,
 				]));
+				if (sshFile && (kf.hasPrivate || kf.hasPublic)) {
+					out.push(el('div', { class: 'vt-form-acts vt-acts-left', id: 'vault-key-files' }, [
+						kf.hasPrivate ? btn('btn-sec btn-sm', [icon('download', 15), el('span', { text: t('vault.keys.savePrivate') })], () => keyExport(d, 'private', emergencyId), { id: 'vault-key-save-private' }) : null,
+						kf.hasPublic ? btn('btn-sec btn-sm', [icon('download', 15), el('span', { text: t('vault.keys.savePublic') })], () => keyExport(d, 'public', emergencyId), { id: 'vault-key-save-public' }) : null,
+					]));
+				}
 				out.push(el('span', { class: 'vt-note-line', text: t('vault.apikey.clipNote') }));
 			}
 			// the Wi-Fi QR code (core vault.wifiQr builds the picture in main — the page never gets its text)
@@ -2644,7 +2701,7 @@
 		// ── API keys ─────────────────────────────────────────
 		/** „Neu“ › „API-Key / Secret“: which kind of key (the template) — then the form. */
 		function templateDialog() {
-			const rows = el('div', { class: 'card vt-rows vt-tpls', id: 'vault-templates' }, VS.PRESETS.map((p) => el('button', {
+			const rows = el('div', { class: 'card vt-rows vt-tpls', id: 'vault-templates' }, VS.presetChoices('').map((p) => el('button', {
 				type: 'button', class: 'vt-row', 'data-preset': p, on: { click: () => { closeDialog(); startNew('apikey', p); } },
 			}, [
 				avatar(t(`vault.apikey.preset.${p}`), false, p === 'generic' ? 'apikey' : null),
@@ -2709,7 +2766,7 @@
 			const f = dr.fields;
 			const preset = VS.presetOf(dr);
 			if (!dr.urls.length) dr.urls = [''];
-			const seg = el('div', { class: 'seg vt-preset', role: 'group', id: 'vault-edit-preset', 'aria-label': t('vault.apikey.presetLabel') }, VS.PRESETS.map((p) => el('button', {
+			const seg = el('div', { class: 'seg vt-preset', role: 'group', id: 'vault-edit-preset', 'aria-label': t('vault.apikey.presetLabel') }, VS.presetChoices(preset).map((p) => el('button', {
 				type: 'button', 'data-preset': p, class: p === preset ? 'on' : '', 'aria-pressed': p === preset ? 'true' : 'false', text: t(`vault.apikey.preset.${p}`),
 				on: { click: () => { VS.applyPreset(dr, p, t); buildEdit(); } },
 			})));
@@ -3823,6 +3880,8 @@
 				el('div', { class: 'vt-form-acts', style: 'justify-content:flex-start' }, [pick, imp && imp.name ? el('span', { class: 'mono vt-hint', text: imp.name }) : null]),
 				file,
 			]));
+			// signing keys from files (.jks, .p12, .key, .pub, .pem, .ppk): read and checked in main
+			if (typeof api.keysPick === 'function' && !(imp && imp.res)) box.appendChild(keysCard());
 			if (imp && imp.busy) box.appendChild(el('div', { class: 'vt-empty', text: t(imp.busy) }));
 			if (imp && imp.error) box.appendChild(el('div', { class: 'vt-note vt-note-err', role: 'alert', text: imp.error }));
 			if (imp && imp.res && !imp.busy) {
@@ -3984,6 +4043,213 @@
 			S.imp = null;
 			S.filter = imp.vaultId;
 			setSub('list');
+		}
+
+		// ── Signing keys from files ──────────────────────────
+		// Files are read and checked in main (core VaultService.keysAdd / keysCheck): the page gets rows without any secret
+		// and sends what is typed; main keeps it until „Importieren“, „Abbrechen“ or the lock.
+
+		/** A drop zone for key files: on a plain element (the import card, the check list). */
+		function keysDropZone(node) {
+			node.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; node.classList.add('is-on'); });
+			node.addEventListener('dragleave', () => node.classList.remove('is-on'));
+			node.addEventListener('drop', (e) => {
+				node.classList.remove('is-on');
+				if (!hasFiles(e)) return;
+				e.preventDefault();
+				e.stopPropagation();
+				keysDropped(e.dataTransfer.files);
+			});
+			return node;
+		}
+
+		/** The card „Signing-Keys“ of the import page: a drop zone and „Dateien wählen …“. */
+		function keysCard() {
+			const zone = keysDropZone(el('div', { class: 'vt-bk-drop vt-keys-drop', id: 'vault-keys-drop' }, [
+				icon('key', 22),
+				el('div', { class: 'vt-keys-drop-tx' }, [el('b', { text: t('vault.keys.drop') }), el('span', { class: 'vt-hint', text: t('vault.keys.dropHint') })]),
+				btn('btn-pri btn-sm', [icon('upload', 15), el('span', { text: t('vault.keys.pick') })], () => keysPick(), { id: 'vault-keys-pick' }),
+			]));
+			return el('div', { class: 'card vt-card vt-keys-card', id: 'vault-keys-card' }, [el('h3', { text: t('vault.keys.title') }), zone]);
+		}
+
+		function keysState() {
+			if (!S.keys) S.keys = { rows: [], excluded: new Set(), typed: {}, vaultId: defaultVault(), busy: false, error: null };
+			return S.keys;
+		}
+
+		/** Files added (dialog or drop) → the check list; a cancelled dialog without rows goes back to the import page. */
+		async function keysAdd(run) {
+			const K = keysState();
+			K.busy = true;
+			K.error = null;
+			if (S.sub !== 'keys') setSub('keys'); else renderKeys();
+			const r = await run();
+			if (S.keys !== K) return;
+			K.busy = false;
+			if (r.ok) K.rows = Array.isArray(r.rows) ? r.rows : [];
+			else if (r.code !== 'cancelled') K.error = VS.errorText(r, t);
+			if (!K.rows.length && !K.error) { setSub('import'); return; }
+			renderKeys();
+		}
+		const keysPick = () => keysAdd(() => call(api.keysPick));
+		function keysDropped(files) {
+			const list = Array.from(files || []);
+			if (!list.length || typeof api.keysDropped !== 'function') return;
+			keysAdd(() => call(api.keysDropped, list));
+		}
+
+		/** What was typed at a row → checked in main; the rows come back with their states and errors. */
+		async function keysCheck(row, patch) {
+			const K = S.keys;
+			if (!K) return;
+			const r = await call(api.keysCheck, { row: row.id, ...patch });
+			if (S.keys !== K) return;
+			if (r.ok) K.rows = Array.isArray(r.rows) ? r.rows : K.rows;
+			else toast(VS.errorText(r, t), 'error');
+			renderKeys();
+		}
+
+		async function keysSave() {
+			const K = S.keys;
+			if (!K || !K.vaultId || !VS.keysImportable(K.rows, K.excluded).ok) return;
+			K.busy = true;
+			renderKeys();
+			const r = await call(api.keysSave, K.vaultId, [...K.excluded]);
+			if (S.keys !== K) return;
+			K.busy = false;
+			if (!r.ok) { K.error = VS.errorText(r, t); renderKeys(); return; }
+			toast(VS.plural(t, 'vault.import.done', r.saved), 'success');
+			const vaultId = K.vaultId;
+			S.keys = null;
+			S.filter = vaultId;
+			setSub('list');
+		}
+
+		function buildKeys() {
+			refs.page.appendChild(pageHead(t('vault.keys.checkTitle')));
+			refs.keysBox = el('div', { class: 'vt-stack', id: 'vault-keys' });
+			refs.page.appendChild(refs.keysBox);
+			keysDropZone(refs.page);
+			renderKeys();
+		}
+
+		/** One password field of a row: kept while the list is drawn again, checked on Enter and when left. */
+		function keyInput(row, field, label) {
+			const K = S.keys;
+			const typed = K.typed[row.id] || (K.typed[row.id] = {});
+			const id = `vault-keys-${field}-${row.id}`;
+			const err = VS.keyFieldError(t, row, field);
+			const send = () => {
+				const v = input.value;
+				if (typed[`${field}:sent`] === v || !v) return;
+				typed[`${field}:sent`] = v;
+				keysCheck(row, { [field]: v });
+			};
+			const input = el('input', {
+				type: 'password', class: `inp${err ? ' is-err' : ''}`, id, value: typed[field] || '', autocomplete: 'off', spellcheck: 'false', maxlength: '1024',
+				'aria-invalid': err ? 'true' : null, 'aria-describedby': err ? `${id}-err` : null,
+				on: {
+					input: (e) => { typed[field] = e.target.value; },
+					keydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); typed[`${field}:sent`] = null; send(); } },
+					change: () => send(),
+				},
+			});
+			const ok = field === 'password' ? row.state !== 'locked' && !!typed[field] : false;
+			return el('div', { class: 'field vt-key-field' }, [
+				el('label', { for: id, text: label }),
+				el('div', { class: 'vt-pw' }, [input, ok ? el('span', { class: 'vt-key-ok', title: t('vault.keys.chip.ready') }, [icon('check', 16)]) : null]),
+				err ? el('span', { class: 'vt-err', id: `${id}-err`, role: 'alert', text: err }) : null,
+			]);
+		}
+
+		/** The fields of a row: keystore password, alias (several), key password (when it differs), passphrase. */
+		function keyRowForm(row) {
+			const kids = [];
+			if (row.kind === 'keystore') {
+				if (row.needs && row.needs.password) kids.push(keyInput(row, 'password', t('vault.keys.field.password')));
+				if (Array.isArray(row.aliases) && row.aliases.length > 1) {
+					const id = `vault-keys-alias-${row.id}`;
+					kids.push(el('div', { class: 'field vt-key-field' }, [
+						el('label', { for: id, text: t('vault.keys.field.alias') }),
+						el('select', { class: 'inp vt-select', id, on: { change: (e) => keysCheck(row, { alias: e.target.value }) } },
+							row.aliases.map((a) => el('option', { value: a, text: a || '—', selected: a === row.alias ? true : null }))),
+					]));
+				}
+				if (row.needs && row.needs.keyPassword) kids.push(keyInput(row, 'keyPassword', t('vault.keys.field.keyPassword')));
+			} else if (row.needs && row.needs.passphrase && row.state === 'passphrase') {
+				kids.push(keyInput(row, 'passphrase', t('vault.keys.field.passphrase')));
+			}
+			return kids.length ? el('div', { class: 'vt-key-form' }, kids) : null;
+		}
+
+		function keyRowEl(row) {
+			const K = S.keys;
+			const off = K.excluded.has(row.id);
+			const ic = VS.keyRowIcon(row, off);
+			const chip = VS.keyRowChip(t, row, off);
+			const canToggle = row.state !== 'skipped' && row.state !== 'duplicate';
+			const toggle = () => {
+				if (off) K.excluded.delete(row.id); else K.excluded.add(row.id);
+				renderKeys();
+			};
+			const more = canToggle ? iconBtn('btn-ghost btn-xs', 'more', t('vault.keys.rowMenu'), (e) => menu(e.currentTarget, [
+				{ id: 'vault-keys-toggle', icon: off ? 'plus' : 'close', label: t(off ? 'vault.keys.include' : 'vault.keys.exclude'), run: toggle },
+			]), { 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-row-menu': row.id }) : null;
+			return el('div', {
+				class: `vt-row vt-key-row${off ? ' is-off' : ''}`, 'data-row': row.id, 'data-state': off ? 'excluded' : row.state,
+				on: { contextmenu: (e) => { if (!more) return; e.preventDefault(); menu(more, [{ id: 'vault-keys-toggle', icon: off ? 'plus' : 'close', label: t(off ? 'vault.keys.include' : 'vault.keys.exclude'), run: toggle }]); } },
+			}, [
+				el('span', { class: `vt-av vt-t${ic.tone}`, 'aria-hidden': 'true' }, [icon(ic.icon, 18)]),
+				el('div', { class: 'vt-row-tx' }, [
+					el('span', { class: 'vt-row-title vt-key-title' }, [el('span', { class: 'vt-key-name', text: VS.keyRowTitle(row) }), el('span', { class: `chip chip-sm ${chip.cls}`, text: chip.text })]),
+					el('span', { class: 'vt-key-sub', text: VS.keyRowSub(t, row, locale()) }),
+					off ? null : keyRowForm(row),
+				]),
+				more,
+			]);
+		}
+
+		function renderKeys() {
+			const box = refs.keysBox;
+			if (!box || !box.isConnected) return;
+			const K = S.keys;
+			// the field being typed in keeps its focus while the rows are drawn again
+			const ae = document.activeElement;
+			const focusId = ae && ae.id && box.contains(ae) ? ae.id : null;
+			clear(box);
+			if (!K) return;
+			if (K.error) box.appendChild(el('div', { class: 'vt-note vt-note-err', role: 'alert', id: 'vault-keys-error', text: K.error }));
+			if (K.busy && !K.rows.length) { box.appendChild(el('div', { class: 'vt-empty', text: t('vault.keys.reading') })); return; }
+			box.appendChild(el('span', { class: 'vt-desc', id: 'vault-keys-count', text: VS.keysCountText(t, K.rows, K.excluded) }));
+			box.appendChild(el('div', { class: 'card vt-rows vt-keys', id: 'vault-keys-list' }, K.rows.map(keyRowEl)));
+			const targets = VS.writableVaults(S.vaults);
+			if (!targets.some((v) => v.id === K.vaultId)) K.vaultId = targets.length ? targets[0].id : null;
+			const sel = el('select', { class: 'inp vt-select', id: 'vault-keys-vault', on: { change: (e) => { K.vaultId = e.target.value; } } },
+				targets.map((v) => el('option', { value: v.id, text: names().get(v.id), selected: v.id === K.vaultId ? true : null })));
+			const can = VS.keysImportable(K.rows, K.excluded);
+			box.append(
+				el('div', { class: 'vt-form-row vt-keys-into' }, [
+					el('div', { class: 'field' }, [el('label', { for: 'vault-keys-vault', text: t('vault.keys.into') }), sel]),
+					el('div', { class: 'field vt-keys-more' }, [btn('btn-sec btn-sm', [icon('upload', 15), el('span', { text: t('vault.keys.more') })], () => keysPick(), { id: 'vault-keys-more' })]),
+				]),
+				el('div', { class: 'vt-note vt-note-info', text: t('vault.keys.info') }),
+				el('div', { class: 'vt-form-acts' }, [
+					btn('btn-ghost', t('vault.cancel'), () => setSub('import'), { id: 'vault-keys-cancel' }),
+					btn('btn-pri', VS.plural(t, 'vault.import.button', can.n), () => keysSave(), { id: 'vault-keys-save', disabled: can.ok && K.vaultId && !K.busy ? null : true }),
+				]),
+			);
+			if (focusId) {
+				const n = document.getElementById(focusId);
+				if (n) { n.focus(); if (n.tagName === 'INPUT') { try { n.setSelectionRange(n.value.length, n.value.length); } catch { /* not a text field */ } } }
+			}
+		}
+
+		/** „… speichern“ of a signing key entry: the Save dialog in main (original name). */
+		async function keyExport(d, what, emergencyId) {
+			const r = await call(api.keyExport, d.id, what, emergencyId ? { emergencyId } : null);
+			if (r.ok) toast(t('vault.keys.saved', { name: String(r.path || '').replace(/^.*[\\/]/, '') }), 'success');
+			else if (r.code !== 'cancelled') fail(r);
 		}
 
 		// ── Settings ─────────────────────────────────────────

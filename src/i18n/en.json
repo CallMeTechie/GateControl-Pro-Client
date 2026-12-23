@@ -1050,7 +1050,8 @@
         "github-actions": "GitHub Actions secret",
         "aws": "AWS access key",
         "oauth": "OAuth client",
-        "ssh": "SSH key"
+        "ssh": "SSH key",
+        "keystore": "Keystore"
       },
       "presetHint": {
         "generic": "API token, bearer token, webhook secret",
@@ -1058,7 +1059,8 @@
         "github-actions": "Name + value, repository or organisation",
         "aws": "Access key ID + secret access key, region",
         "oauth": "Client ID + client secret, redirect address",
-        "ssh": "Private key, public key, passphrase"
+        "ssh": "Private key, public key, passphrase",
+        "keystore": "Signing key from .jks, .p12 or .pem – via “Import”"
       },
       "presetLabel": "Template",
       "presetNote": "The template only fills in field names and suggestions – everything can be changed.",
@@ -1071,7 +1073,10 @@
         "clientSecret": "Client secret",
         "clientId": "Client ID",
         "privateKey": "Private key",
-        "publicKey": "Public key"
+        "publicKey": "Public key",
+        "keystoreFile": "Keystore file (Base64)",
+        "alias": "Alias",
+        "variable": "Variable"
       },
       "custom": {
         "repo": "Repository / organisation",
@@ -1523,6 +1528,126 @@
         "not_found": "The file is no longer known."
       },
       "emptyHint": "No backup codes yet. Import the file the service hands out when 2FA is set up – or drop it on this entry."
+    },
+    "keys": {
+      "title": "Signing keys",
+      "drop": "Drop .jks, .p12, .key, .pub, .pem, .ppk here",
+      "dropHint": "Several files at once. A matching private and public key become one entry.",
+      "dropList": "Drop: signing keys or backup codes",
+      "pick": "Choose files …",
+      "more": "More files …",
+      "checkTitle": "Check signing keys",
+      "reading": "Reading files …",
+      "files": {
+        "one": "{{ count }} file",
+        "other": "{{ count }} files"
+      },
+      "entries": {
+        "one": "{{ count }} entry possible",
+        "other": "{{ count }} entries possible"
+      },
+      "skippedN": {
+        "one": "{{ count }} skipped",
+        "other": "{{ count }} skipped"
+      },
+      "chip": {
+        "ready": "Ready",
+        "public": "Public only",
+        "locked": "Password needed",
+        "keyPassword": "Key password needed",
+        "passphrase": "Passphrase needed",
+        "duplicate": "Duplicate",
+        "tooLarge": "Too large",
+        "skipped": "Skipped",
+        "excluded": "Not imported"
+      },
+      "format": {
+        "jks": "Java keystore",
+        "pkcs12": "PKCS#12",
+        "pem": "PEM",
+        "openssh": "OpenSSH",
+        "ppk": "PuTTY key",
+        "pub": "Public key",
+        "jceks": "JCEKS"
+      },
+      "aliasIs": "alias {{ alias }}",
+      "validTo": "valid until {{ date }}",
+      "needPassword": "password needed",
+      "noPrivate": "no matching .key chosen – entry with the public key only",
+      "pairKey": "pair found (same public key)",
+      "pairName": "pair found (same file name)",
+      "passphraseOk": "passphrase checked",
+      "duplicate": "already in the vault (same fingerprint) – skipped",
+      "skip": {
+        "empty": "The file is empty.",
+        "too_large": "{{ size }} – larger than 20 KB per entry",
+        "damaged": "File damaged or incomplete",
+        "damagedStore": "File damaged: not a valid keystore (JKS or PKCS#12)",
+        "no_key": "No key found",
+        "unsupported": "This format is not supported (e.g. JCEKS)",
+        "missing": "File not found"
+      },
+      "wrong": {
+        "password": "Keystore password is wrong.",
+        "keyPassword": "Key password is wrong.",
+        "passphrase": "Wrong passphrase – the key could not be decrypted."
+      },
+      "field": {
+        "password": "Keystore password",
+        "alias": "Alias",
+        "keyPassword": "Key password",
+        "passphrase": "Passphrase"
+      },
+      "sameAsStore": "same as keystore password",
+      "into": "Import into",
+      "info": "Passwords are checked here and stored with the entry. The private key stays encrypted just as in the file.",
+      "exclude": "Don't import",
+      "include": "Import after all",
+      "rowMenu": "Actions for this file",
+      "publicOnly": "public only",
+      "saveFile": "Save {{ ext }} …",
+      "savePrivate": "Save private key …",
+      "savePublic": "Save .pub …",
+      "copyBase64": "Copy as Base64",
+      "base64Label": "Keystore (Base64)",
+      "saved": "Saved: {{ name }}",
+      "changed": "The keystore file no longer matches its checksum",
+      "changedHint": "The secret was probably changed by hand – the file cannot be used like this. The imported version is in the history.",
+      "changedKey": "The private key no longer matches its checksum",
+      "changedKeyHint": "It was changed after the import. The imported version is in the history.",
+      "row": {
+        "file": "Keystore file",
+        "valid": "Valid",
+        "holder": "Holder"
+      },
+      "left": {
+        "years": {
+          "one": "{{ count }} year left",
+          "other": "{{ count }} years left"
+        },
+        "months": {
+          "one": "{{ count }} month left",
+          "other": "{{ count }} months left"
+        },
+        "days": {
+          "one": "{{ count }} day left",
+          "other": "{{ count }} days left"
+        },
+        "expired": "expired"
+      },
+      "expiry": {
+        "soon": {
+          "one": "Certificate expires tomorrow ({{ date }}).",
+          "other": "Certificate expires in {{ count }} days ({{ date }})."
+        },
+        "today": "Certificate expires today ({{ date }}).",
+        "expired": {
+          "one": "Certificate expired on {{ date }} ({{ count }} day ago).",
+          "other": "Certificate expired on {{ date }} ({{ count }} days ago)."
+        },
+        "soonHint": "Create new signing keys in good time.",
+        "expiredHint": "Apps signed already stay valid, new updates do not."
+      }
     }
   },
   "drive": {
