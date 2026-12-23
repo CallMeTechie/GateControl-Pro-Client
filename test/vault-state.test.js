@@ -597,6 +597,9 @@ describe('page wiring', () => {
       'vault.tags.lineCount', 'vault.tags.nEntries', 'vault.tags.manageCount', 'vault.tags.inEntries', 'vault.tags.untaggedN', 'vault.tags.removeGo',
       'vault.tags.changeIn', 'vault.tags.changeN', 'vault.tags.dropIn', 'vault.tags.dropN', 'vault.tags.sharedWith', 'vault.tags.keptRo',
       'vault.tags.keptLocked', 'vault.tags.renamed', 'vault.tags.removed', 'vault.tags.queued', 'vault.tags.failed',
+      // signing keys from files
+      'vault.keys.files', 'vault.keys.entries', 'vault.keys.skippedN', 'vault.keys.left.years', 'vault.keys.left.months', 'vault.keys.left.days',
+      'vault.keys.expiry.soon', 'vault.keys.expiry.expired',
       'vault.import.tagCount', 'vault.import.tagEntries', 'vault.import.untaggedN', 'vault.import.recycledN',
       // backup codes (1.8.0)
       'vault.backup.fewLeft', 'vault.backup.banner', 'vault.backup.found', 'vault.backup.odd', 'vault.backup.save', 'vault.backup.saved',
@@ -633,6 +636,12 @@ describe('page wiring', () => {
     for (const k of ['head', 'file']) keys.add(`vault.backup.serviceFrom.${k}`);
     for (const k of ['code', 'unsure', 'ignored']) keys.add(`vault.backup.legend.${k}`);
     for (const k of ['format', 'missing', 'empty', 'too_large', 'encrypted', 'no_text', 'unreadable', 'too_many', 'changed', 'cancelled', 'unsupported', 'not_found']) keys.add(`vault.backup.fileErr.${k}`);
+    // signing keys: chips, formats, why a file is skipped, wrong passwords, the certificate's expiry — built at runtime
+    for (const k of ['ready', 'public', 'locked', 'keyPassword', 'passphrase', 'duplicate', 'tooLarge', 'skipped', 'excluded']) keys.add(`vault.keys.chip.${k}`);
+    for (const k of VS.KEY_FORMATS) keys.add(`vault.keys.format.${k}`);
+    for (const k of [...VS.KEY_SKIP_CODES, 'damagedStore']) keys.add(`vault.keys.skip.${k}`);
+    for (const k of ['password', 'keyPassword', 'passphrase']) keys.add(`vault.keys.wrong.${k}`);
+    for (const k of ['today', 'soonHint', 'expiredHint']) keys.add(`vault.keys.expiry.${k}`);
     // errorText table
     const state = read('src', 'renderer', 'vault-state.js');
     for (const m of state.matchAll(/'(vault\.(?:err|import|hello(?:\.reason)?)\.[A-Za-z]+)'/g)) keys.add(m[1]);

@@ -4,7 +4,8 @@
  * Pure helpers for the page "Vault" (plugin gatecontrol-vault, the end-to-end
  * encrypted password manager) and its quick search window (Strg+Alt+P):
  * the fields of the seven entry types (API keys: presets, expiry, formats
- * recognised in main), the read-only view of a later version's types, list
+ * recognised in main; signing keys from files: the check list, the key file of
+ * the detail), the read-only view of a later version's types, list
  * filters and sections, the quick
  * search ranking and its keys, letter avatars, header / footer texts, the
  * edit draft (entry JSON v1 ↔ form), strength, error texts, emergency access
@@ -26,7 +27,7 @@
 	'use strict';
 
 	const TYPES = ['login', 'totp', 'note', 'card', 'wifi', 'identity', 'apikey'];
-	const PRESETS = ['generic', 'github-token', 'github-actions', 'aws', 'oauth', 'ssh'];
+	const PRESETS = ['generic', 'github-token', 'github-actions', 'aws', 'oauth', 'ssh', 'keystore'];
 	const ENVIRONMENTS = ['production', 'staging', 'test', 'development'];
 	const REMIND = [0, 7, 14, 30];
 	const REMIND_DEFAULT = 14;
@@ -194,6 +195,11 @@
 	function entrySub(e, t) {
 		if (!e) return '';
 		if (e.known === false || (e.type && !isKnown(e.type))) return t('vault.unknown.row');
+		// a signing key: 'Keystore · upload', 'SSH-Schlüssel · ssh-ed25519', 'SSH-Schlüssel · nur öffentlich'
+		if (e.type === 'apikey' && (e.preset === 'keystore' || e.preset === 'ssh')) {
+			const what = e.preset === 'ssh' && e.hasSecret === false ? t('vault.keys.publicOnly') : str(e.keyIdHint);
+			return [str(e.service) || t(`vault.apikey.preset.${e.preset}`), envLabel(t, e.environment), what].filter(Boolean).join(' · ');
+		}
 		if (e.type === 'apikey') return [str(e.service), envLabel(t, e.environment), str(e.keyIdHint)].filter(Boolean).join(' · ') || str(e.envName);
 		return rowSub(e);
 	}
@@ -840,6 +846,7 @@
 		aws: { secret: 'awsSecret', keyId: 'awsKeyId' },
 		oauth: { secret: 'clientSecret', keyId: 'clientId' },
 		ssh: { secret: 'privateKey', keyId: 'publicKey' },
+		keystore: { secret: 'keystoreFile', keyId: 'alias', envName: 'variable' },
 	};
 	// extra fields a template suggests (custom, left out when empty)
 	const PRESET_CUSTOM = {
@@ -854,6 +861,12 @@
 		const p = data && isObj(data.fields) ? str(data.fields.preset) : '';
 		return PRESETS.includes(p) ? p : 'generic';
 	};
+
+	/**
+	 * The templates offered for a new API key / in the form: a keystore comes only from a file („Signing-Keys“ on the
+	 * import page), so it is offered only for an entry that already is one.
+	 */
+	const presetChoices = (current) => PRESETS.filter((p) => p !== 'keystore' || current === 'keystore');
 
 	/** Label key of an API key's field: the template's name ("Access Key ID", "Token") or the plain one. */
 	function apikeyLabel(key, preset) {
@@ -980,15 +993,17 @@
 	const expiryDue = (x) => !!x && (x.state === 'soon' || (x.state === 'expired' && x.remind > 0));
 
 	/** The notice above an API key's fields: { kind: 'warn' | 'err', text, hint } or null (no date, nothing due). */
-	function expiryNotice(t, info, locale) {
+	function expiryNotice(t, info, locale, preset) {
 		if (!expiryDue(info)) return null;
 		const date = dayText(info.expires, locale);
+		// a keystore: its certificate expires (already signed apps stay valid)
+		const base = `vault.${preset === 'keystore' ? 'keys' : 'apikey'}.expiry`;
 		if (info.state === 'expired') {
 			const ago = -info.days;
-			return { kind: 'err', text: t(daysKey('vault.apikey.expiry.expired', ago), { count: ago, date }), hint: t('vault.apikey.expiry.expiredHint') };
+			return { kind: 'err', text: t(daysKey(`${base}.expired`, ago), { count: ago, date }), hint: t(`${base}.expiredHint`) };
 		}
-		const text = info.days === 0 ? t('vault.apikey.expiry.today', { date }) : t(daysKey('vault.apikey.expiry.soon', info.days), { count: info.days, date });
-		return { kind: 'warn', text, hint: t('vault.apikey.expiry.soonHint') };
+		const text = info.days === 0 ? t(`${base}.today`, { date }) : t(daysKey(`${base}.soon`, info.days), { count: info.days, date });
+		return { kind: 'warn', text, hint: t(`${base}.soonHint`) };
 	}
 
 	/** API keys to look at (expired, or due with the reminder on), not in the trash, by date. */
@@ -1637,6 +1652,174 @@
 		return isObj(data) && data.type === 'wifi' && isObj(data.fields) && typeof data.fields.ssid === 'string' && data.fields.ssid !== '';
 	}
 
+
+	// ── Signing keys from files (core utils/vault-keys.js) ───
+	// The check list's rows come from main without any secret: { id, kind, title, files: [{ id, name, size }], format,
+	// algo, state, code, errors, needs, aliases, alias, info: { fingerprint, validFrom, validTo, subject }, pairedBy }.
+
+	/** The fixed names of the custom fields an import writes (German on every platform, also with an English interface). */
+	const KEY_FIELDS = { storePassword: 'Keystore-Passwort', keyPassword: 'Key-Passwort', fingerprint: 'Fingerprint', passphrase: 'Passphrase' };
+	const KEY_READY = ['ready', 'public'];
+	const KEY_WAIT = ['locked', 'key_password', 'passphrase'];
+	const KEY_SKIP_CODES = ['empty', 'too_large', 'damaged', 'no_key', 'unsupported', 'missing'];
+	const KEY_FORMATS = ['jks', 'pkcs12', 'pem', 'openssh', 'ppk', 'pub', 'jceks'];
+	// files dropped on the list that go to the backup code import (everything else: signing keys)
+	const BACKUP_DROP_EXT = ['txt', 'text', 'csv', 'md', 'pdf'];
+
+	/** Dropped file names → { backup: [index], keys: [index] }: text / PDF to the backup codes, everything else (also no ending) to the keys. */
+	function keysDropSplit(names) {
+		const out = { backup: [], keys: [] };
+		(names || []).forEach((n, i) => {
+			const m = /\.([A-Za-z0-9]{1,8})$/.exec(str(n));
+			(m && BACKUP_DROP_EXT.includes(m[1].toLowerCase()) ? out.backup : out.keys).push(i);
+		});
+		return out;
+	}
+
+	/** '2,7 KB' / '464 B' / '48 KB' (1 KB = 1024 bytes, like Windows). */
+	function sizeText(bytes, locale) {
+		const n = Math.max(0, Number(bytes) || 0);
+		if (n < 1024) return `${n} B`;
+		const kb = n / 1024;
+		return `${kb.toLocaleString(localeTag(locale), { maximumFractionDigits: kb < 10 ? 1 : 0 })} KB`;
+	}
+
+	/** A fingerprint shortened for a line: '4F:1C:…:9B:22', 'SHA256:7bK2…mQ0c'. */
+	function shortFingerprint(fp) {
+		const s = str(fp).trim();
+		if (/^SHA256:/.test(s)) return s.length > 19 ? `${s.slice(0, 11)}…${s.slice(-4)}` : s;
+		const parts = s.split(':');
+		return parts.length > 4 ? `${parts.slice(0, 2).join(':')}:…:${parts.slice(-2).join(':')}` : s;
+	}
+
+	/** The format's name: 'Java-Keystore', 'PKCS#12', 'PEM', 'OpenSSH', 'PuTTY' … */
+	const keyFormatText = (t, format) => (KEY_FORMATS.includes(format) ? t(`vault.keys.format.${format}`) : '');
+
+	/** A row's chip: { cls, text } — the state, or „Nicht importieren“ for a row taken out. */
+	function keyRowChip(t, row, excluded) {
+		if (excluded) return { cls: '', text: t('vault.keys.chip.excluded') };
+		const r = row || {};
+		switch (r.state) {
+			case 'ready': return { cls: 'c-ok', text: t('vault.keys.chip.ready') };
+			case 'public': return { cls: '', text: t('vault.keys.chip.public') };
+			case 'locked': return { cls: 'c-warn', text: t('vault.keys.chip.locked') };
+			case 'key_password': return { cls: 'c-warn', text: t('vault.keys.chip.keyPassword') };
+			case 'passphrase': return { cls: 'c-warn', text: t('vault.keys.chip.passphrase') };
+			case 'duplicate': return { cls: '', text: t('vault.keys.chip.duplicate') };
+			default: return { cls: 'c-err', text: t(r.code === 'too_large' ? 'vault.keys.chip.tooLarge' : 'vault.keys.chip.skipped') };
+		}
+	}
+
+	/** The avatar of a row: { icon, tone } (0 blue, 1 red, 2 green, 3 amber, 4 neutral). */
+	function keyRowIcon(row, excluded) {
+		const st = row && row.state;
+		if (excluded || st === 'duplicate') return { icon: 'close', tone: 'n' };
+		if (st === 'skipped') return { icon: 'close', tone: 1 };
+		if (KEY_WAIT.includes(st)) return { icon: 'lock', tone: 3 };
+		if (st === 'public') return { icon: 'note', tone: 'n' };
+		return { icon: 'key', tone: 2 };
+	}
+
+	/** The title of a row: 'upload-keystore.jks', 'id_ed25519 + id_ed25519.pub'. */
+	const keyRowTitle = (row) => ((row && Array.isArray(row.files)) ? row.files.map((f) => str(f.name)).join(' + ') : '');
+
+	/** Why a file is left out: 'Datei beschädigt: kein gültiger Keystore (JKS oder PKCS#12)', '48 KB – größer als 20 KB pro Eintrag'. */
+	function keySkipText(t, row, locale) {
+		const r = row || {};
+		const f = Array.isArray(r.files) && r.files[0] ? r.files[0] : {};
+		const code = KEY_SKIP_CODES.includes(r.code) ? r.code : 'damaged';
+		if (code === 'too_large') return t('vault.keys.skip.too_large', { size: sizeText(f.size, locale) });
+		if (code === 'damaged' && /\.(jks|keystore|p12|pfx)$/i.test(str(f.name))) return t('vault.keys.skip.damagedStore');
+		return t(`vault.keys.skip.${code}`);
+	}
+
+	/** The second line of a row: what was recognised, or why it is left out. */
+	function keyRowSub(t, row, locale) {
+		const r = row || {};
+		if (r.state === 'skipped') return keySkipText(t, r, locale);
+		const info = r.info || {};
+		const parts = [];
+		if (r.kind === 'keystore') {
+			parts.push(keyFormatText(t, r.format));
+			if (r.alias) parts.push(t('vault.keys.aliasIs', { alias: r.alias }));
+			if (info.fingerprint) parts.push(`SHA-256 ${shortFingerprint(info.fingerprint)}`);
+			if (info.validTo) parts.push(t('vault.keys.validTo', { date: dayText(info.validTo, locale) }));
+			if (!info.fingerprint && r.state === 'locked') parts.push(t('vault.keys.needPassword'));
+		} else {
+			parts.push(r.algo || keyFormatText(t, r.format));
+			if (r.state === 'public') parts.push(t('vault.keys.noPrivate'));
+			else if (r.pairedBy === 'key') parts.push(t('vault.keys.pairKey'));
+			else if (r.pairedBy === 'name') parts.push(t('vault.keys.pairName'));
+			if (r.needs && r.needs.passphrase && r.state !== 'passphrase') parts.push(t('vault.keys.passphraseOk'));
+		}
+		if (r.state === 'duplicate') parts.push(t('vault.keys.duplicate'));
+		return parts.filter(Boolean).join(' · ');
+	}
+
+	/** The field error of a row's input ('' when none): wrong keystore password, key password, passphrase. */
+	function keyFieldError(t, row, field) {
+		const e = row && row.errors ? row.errors[field] : null;
+		return e === 'wrong' ? t(`vault.keys.wrong.${field}`) : '';
+	}
+
+	/**
+	 * What „Importieren“ may do: rows taken out (`excluded`: Set of row ids) are left alone →
+	 * { n: entries to import, blocked: a row still waits for a password, ok: the button is active }.
+	 */
+	function keysImportable(rows, excluded) {
+		const ex = excluded instanceof Set ? excluded : new Set(excluded || []);
+		const live = (rows || []).filter((r) => !ex.has(r.id));
+		const n = live.filter((r) => KEY_READY.includes(r.state)).length;
+		const blocked = live.some((r) => KEY_WAIT.includes(r.state));
+		return { n, blocked, ok: n > 0 && !blocked };
+	}
+
+	/** '5 Dateien · 3 Einträge möglich · 1 übersprungen'. */
+	function keysCountText(t, rows, excluded) {
+		const ex = excluded instanceof Set ? excluded : new Set(excluded || []);
+		const list = rows || [];
+		const files = list.reduce((a, r) => a + (Array.isArray(r.files) ? r.files.length : 0), 0);
+		const entries = list.filter((r) => !ex.has(r.id) && (KEY_READY.includes(r.state) || KEY_WAIT.includes(r.state))).length;
+		const skipped = list.filter((r) => ex.has(r.id) || r.state === 'skipped' || r.state === 'duplicate').length;
+		return [plural(t, 'vault.keys.files', files), plural(t, 'vault.keys.entries', entries), skipped ? plural(t, 'vault.keys.skippedN', skipped) : ''].filter(Boolean).join(' · ');
+	}
+
+	/** The detail's „Keystore-Datei“: 'upload-keystore.jks · 2,7 KB · JKS'. */
+	function keyFileText(t, info, locale) {
+		const k = info || {};
+		const fmt = { jks: 'JKS', pkcs12: 'PKCS#12', pem: 'PEM', jceks: 'JCEKS' }[k.format] || '';
+		return [str(k.fileName), sizeText(k.size, locale), fmt].filter(Boolean).join(' · ');
+	}
+
+	/** „.jks speichern …“ — the file's own ending. */
+	const keySaveLabel = (t, info) => t('vault.keys.saveFile', { ext: str(info && info.ext) || '.bin' });
+
+	/** The validity of a keystore's certificate: '01.12.2026 – 30.11.2051 (noch 24 Jahre)' / '(noch 23 Tage)' / '(abgelaufen)'. */
+	function validityText(t, created, expires, locale, now = Date.now()) {
+		const from = dayText(created, locale);
+		const to = dayText(expires, locale);
+		if (!to) return from;
+		const days = dayNo(isoDay(expires)) - dayNo(today(now));
+		let left;
+		if (days < 0) left = t('vault.keys.left.expired');
+		else if (days >= 730) left = plural(t, 'vault.keys.left.years', Math.floor(days / 365.25));
+		else if (days >= 60) left = plural(t, 'vault.keys.left.months', Math.floor(days / 30.44));
+		else left = plural(t, 'vault.keys.left.days', days);
+		return `${from ? `${from} – ` : ''}${to} (${left})`;
+	}
+
+	/** The custom fields the keystore detail shows in its own order (their indexes), the rest stays below. */
+	function keystoreCustom(data) {
+		const list = data && Array.isArray(data.custom) ? data.custom : [];
+		const order = [KEY_FIELDS.storePassword, KEY_FIELDS.keyPassword, KEY_FIELDS.fingerprint];
+		const own = [];
+		for (const name of order) {
+			const i = list.findIndex((c, k) => c && c.name === name && !own.includes(k));
+			if (i >= 0) own.push(i);
+		}
+		return own;
+	}
+
 	/** Screen of the page from status(): what the person sees first. */
 	function gate(status) {
 		const st = status || {};
@@ -1675,5 +1858,8 @@
 		BACKUP_TYPES, BACKUP_LOW, MAX_BACKUP_CODES, MAX_BACKUP_PASTE, MAX_BACKUP_FILE, backupKey, backupPlace, backupEditable, backupState,
 		backupView, backupBadge, backupLowEntries, backupBanner, backupCountText, backupNotice, backupMeta, backupShapeText, backupFoundText,
 		backupCodesText, backupCodesFromText, backupChoices, backupChosen, backupTargets, backupDefaultTarget, backupFileError,
+		presetChoices, KEY_FIELDS, KEY_READY, KEY_WAIT, KEY_SKIP_CODES, KEY_FORMATS, keysDropSplit, sizeText, shortFingerprint, keyFormatText,
+		keyRowChip, keyRowIcon, keyRowTitle, keySkipText, keyRowSub, keyFieldError, keysImportable, keysCountText, keyFileText, keySaveLabel,
+		validityText, keystoreCustom,
 	};
 });
