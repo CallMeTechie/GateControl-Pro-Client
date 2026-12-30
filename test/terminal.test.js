@@ -198,7 +198,7 @@ const T = {
   connectingTo: 'Verbinde mit {{ name }} …', lostTitle: 'Verbindung unterbrochen', lostText: 'Neuer Versuch in {{ s }} s ({{ n }} von 5).',
   tmuxKeeps: 'tmux „{{ tmux }}“ läuft weiter.', tryNow: 'Jetzt versuchen', disconnect: 'Trennen', reconnect: 'Neu verbinden', closeTab: 'Tab schließen',
   offlineTitle: 'Keine Verbindung zu {{ name }}', offlineText: 'Fünf Versuche ohne Erfolg.', offlineTmux: 'x', exitTitle: 'Sitzung beendet',
-  exitAdmin: 'Ein Administrator hat die Sitzung beendet.', exitTmux: 'tmux beendet', exitShell: 'Shell beendet', exitLost: 'abgerissen',
+  exitAdmin: 'Ein Administrator hat die Sitzung beendet.', exitAccess: 'Zugang', exitBlocked: 'Gerät gesperrt', exitSignedOut: 'abgemeldet', exitTmux: 'tmux beendet', exitShell: 'Shell beendet', exitLost: 'abgerissen',
   errors: { shell_refused: 'Das Gerät hat die Shell abgelehnt.', auth: 'Anmeldung fehlgeschlagen.', other: 'Fehler ({{ code }})', limit: 'Zu viele' },
 };
 
@@ -211,6 +211,11 @@ test('terminal state: overlays, tones, texts', () => {
   const admin = TS.overlay({ ...base, state: 'exited', reason: 'ended_by_plugin' }, T);
   assert.equal(admin.text, T.exitAdmin);
   assert.deepEqual(admin.actions.map((a) => a.act), ['close'], 'no reconnect after an administrator ended it');
+  for (const [reason, text] of [['access_revoked', T.exitAccess], ['device_blocked', T.exitBlocked], ['signed_out', T.exitSignedOut]]) {
+    const o = TS.overlay({ ...base, state: 'exited', reason }, T);
+    assert.equal(o.text, text);
+    assert.deepEqual(o.actions.map((a) => a.act), ['close'], reason);
+  }
   assert.deepEqual(TS.overlay({ ...base, state: 'exited', reason: 'closed' }, T).actions.map((a) => a.act), ['close', 'reconnect']);
   assert.equal(TS.overlay({ ...base, state: 'failed', code: 'shell_refused', verdict: 'final' }, T).text, T.errors.shell_refused);
   assert.equal(TS.overlay({ ...base, state: 'failed', code: 'auth_failed', verdict: 'final' }, T).text, T.errors.auth);

@@ -93,8 +93,10 @@
 					text: [texts.offlineText, keeps ? fill(texts.offlineTmux, { tmux: s.tmux }) : ''].filter(Boolean).join(' '),
 					actions: [{ act: 'reconnect', label: texts.reconnect, primary: true }] };
 			case 'exited': {
-				const admin = s.reason === 'ended_by_plugin';
-				const text = admin ? texts.exitAdmin : s.reason === 'connection_lost' ? texts.exitLost : keeps ? texts.exitTmux : texts.exitShell;
+				// the server has dropped the ticket: „Neu verbinden“ would only be refused
+				const why = { ended_by_plugin: texts.exitAdmin, access_revoked: texts.exitAccess, device_blocked: texts.exitBlocked, signed_out: texts.exitSignedOut };
+				const admin = Object.prototype.hasOwnProperty.call(why, s.reason);
+				const text = admin ? why[s.reason] : s.reason === 'connection_lost' ? texts.exitLost : keeps ? texts.exitTmux : texts.exitShell;
 				const actions = [{ act: 'close', label: texts.closeTab }];
 				if (!admin) actions.push({ act: 'reconnect', label: texts.reconnect, primary: true });
 				return { kind: 'card', title: texts.exitTitle, text, actions };

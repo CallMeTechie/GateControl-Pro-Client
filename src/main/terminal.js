@@ -34,6 +34,7 @@ const codeOf = (err) => (err && typeof err.code === 'string' && /^[a-z0-9_]{1,40
 /** The texts of the window, resolved here (the sandboxed window has no i18n of its own). */
 const TEXT_KEYS = ['title', 'connecting', 'connectingTo', 'reconnecting', 'connected', 'offline', 'ended', 'recording', 'viewOnly', 'sessions',
   'lostTitle', 'lostText', 'tmuxKeeps', 'tryNow', 'offlineTitle', 'offlineText', 'offlineTmux', 'exitTitle', 'exitTmux', 'exitShell', 'exitAdmin',
+  'exitAccess', 'exitBlocked', 'exitSignedOut',
   'exitLost', 'reconnect', 'closeTab', 'disconnect', 'closeWindow', 'closeAllTitle', 'closeAllText', 'cancel', 'hkTitle', 'hkLabel', 'hkText',
   'hkCopy', 'hkLeft', 'hkTrust', 'mismatchLabel', 'mismatchTitle', 'mismatchText', 'recTitle', 'recAlways', 'recOptional', 'recOk', 'copy',
   'paste', 'selectAll', 'fontBigger', 'fontSmaller', 'fontReset', 'pasteTitle', 'pasteText', 'pasteOk', 'pasteNever', 'tmuxMissing', 'add',
