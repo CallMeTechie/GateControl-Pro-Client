@@ -40,13 +40,10 @@ const PATCHES = [
 
   // ─── opening ───
   ["      return act(AREA, 'start').then(function (r) {", "      S.over = false;\n      return ticket().then(function () { return act(AREA, 'start'); }).then(function (r) {"],
-  ["    // ─── „Als Administrator“ ───\n", `    /** The app needs a ticket before anything else; some devices ask the person first. */
+  ["    // ─── „Als Administrator“ ───\n", `    /** The app needs a ticket before anything else; whether the person has to confirm it asks itself. */
     function ticket() {
       if (!A) return Promise.resolve();
-      return A.open(false).catch(function (e) {
-        if (e.code !== 'confirm_required') throw e;
-        return ask(T('confirm_title', { name: o.title }), [el('p', { text: T('confirm_text') })], [{ text: T('confirm_do'), cls: 'is-pri', value: true }]).then(function (y) { if (!y) throw e; return A.open(true); });
-      });
+      return A.open().catch(function (e) { throw fault(e.code || 'other', e); });
     }
 
     // ─── „Als Administrator“ ───
@@ -63,6 +60,13 @@ const PATCHES = [
     }
     function taken(r, w) {
       if (!r) return;
+      if (r.links && r.links.length) {
+        // chosen, but it leads elsewhere: said before anything goes to the device
+        ask(T('links_title'), [el('p', { text: T('links_text') }), el('ul', { class: 'rf-names' }, r.links.map(function (l) { return el('li', null, [el('span', { text: l.name + ' → ' + l.to })]); }))], [{ text: T('links_do'), cls: 'is-pri', value: true }]).then(function (y) {
+          if (y) taken({ items: r.items, skipped: r.skipped }, w); else r.items.forEach(function (i) { if (i.id) A.stop(i.id); });
+        });
+        return;
+      }
       add(r.items.map(function (i) { return { file: i.id ? { id: i.id, name: i.name, size: i.size } : null, folders: i.folders }; }), w);
       var s = r.skipped;
       var says = [['skipped_links', s.links], ['skipped_denied', s.denied], ['skipped_other', s.other]].filter(function (x) { return x[1].length; });
@@ -96,8 +100,7 @@ const PATCHES = [
     }
     function paint(j) {
 `],
-  ["Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }", "Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0 && (!A || A.drops); }"],
-  ["      K.fromDrop(e.dataTransfer).then(", "      if (A) { A.drop(e.dataTransfer.files).then(function (r) { taken(r, w); }, function (x) { tell(T('uploads'), say(x.code, null, w)); }); return; }\n      K.fromDrop(e.dataTransfer).then("],
+  ["Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }", "Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0 && !A; }"],
 
   // ─── downloads ───
   ["    function download(e) {\n      var w = hereOf(e);\n", "    function download(e) {\n      var w = hereOf(e);\n      if (A) { save(w, { dir: w.dir, id: e.id }, e.name); return; }\n"],

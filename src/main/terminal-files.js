@@ -6,10 +6,11 @@
  * The page (../renderer/terminal-files.js with the server's own file list) reads no file and has no network. It names
  * what the person wants over the channels files:*, core's RemoteFiles carries it out:
  *   - files to send are chosen here, in the window of Windows; the page only gets a number, a name and a size for each.
- *     A path it names is never read. Dropped files (files:drop) count only when Windows lets the Explorer drop into
- *     this app at all, that is when both have the same rights (core utils/integrity.js);
- *   - downloads go to „Downloads“ of the person signed in; „Im Ordner zeigen“ takes the number of such a download. It
- *     selects the file in the Explorer, nothing is opened or started;
+ *     There is no channel that takes a path. Dragging from the Explorer is off: it needs a window with the rights of
+ *     the person;
+ *   - reading, saving and „Im Ordner zeigen“ are done with the rights of the person signed in (core UserFiles, the
+ *     helper of its files-helper/), never by this process, which runs as administrator;
+ *   - „Vor jeder Sitzung bestätigen“ is asked here, not in the page;
  *   - every channel accepts only the terminal window, and only a tab that is open and has files.
  * Neither ref, names, paths, contents nor the sudo password are logged or kept.
  *
@@ -24,35 +25,30 @@ const TEXT_MAX = 1024 * 1024;
 const ITEMS_MAX = 60000; // chosen and not sent yet, in one tab
 const TABS_MAX = 12;
 const PROGRESS_MS = 100;
+const SPAN_MS = 10 * 60 * 1000;
+const LINES = { save: { atOnce: 2, span: 200 }, picture: { atOnce: 1, span: 200 } }; // the server carries two transfers of a person
 
 const fault = (code) => Object.assign(new Error(code), { code });
 
 /**
  * @param {object} o
- * @param {object} o.core - { remoteFilesLocal, integrity } (core)
  * @param {object} o.files - core's RemoteFiles
  * @param {object} o.term - core's RemoteTerm
  * @param {object} o.log
  * @param {object} o.dialog - Electron dialog
- * @param {object} o.shell - with showItemInFolder (core's explorerShell)
+ * @param {object|null} o.userFiles - core's UserFiles; null: nothing is sent or saved
+ * @param {Function} o.t - the app's texts
  * @param {() => object|null} o.getWindow - the terminal window
  * @param {(ch: string, payload: object) => void} o.send - to the terminal window
  * @param {() => string|undefined} [o.startDir] - where the window for choosing files begins
- * @param {() => boolean} [o.dropWorks] / {string} [o.platform] - tests
+ * @param {string} [o.platform] / {() => number} [o.now] - tests
  */
-function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, startDir = () => undefined, dropWorks = null, platform = process.platform }) {
-  const { collect } = core.remoteFilesLocal;
+function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, send, startDir = () => undefined, platform = process.platform, now = Date.now }) {
   /** id → { id, deviceId, deviceName, only, area, usedTicket, items, running, saved, choosing } */
   const tabs = new Map();
-  let drops = null;
-
-  const canDrop = () => {
-    if (drops === null) drops = (dropWorks || (() => core.integrity.dropWorks({ log })))() === true;
-    return drops;
-  };
 
   function make(id, o) {
-    const t = { id, only: false, area: null, usedTicket: false, items: new Map(), next: 1, running: new Map(), saved: new Map(), choosing: false, opening: null, gone: false, ...o };
+    const t = { id, only: false, area: null, usedTicket: false, items: new Map(), next: 1, running: new Map(), saved: new Map(), choosing: false, opening: null, gone: false, lines: new Map(), started: [], ...o };
     tabs.set(id, t);
     return t;
   }
@@ -81,23 +77,32 @@ function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, st
     t.gone = true;
     tabs.delete(id);
     for (const h of t.running.values()) h.abort();
+    for (const i of t.items.values()) i.forget();
     if (t.area) files.close(t.area);
   }
 
   /** The area of the tab: the ticket of its terminal once, then one of its own from the plugin. */
-  async function open(t, confirm) {
+  async function open(t) {
     if (t.opening) return t.opening;
     t.opening = (async () => {
       if (t.area) { files.close(t.area); t.area = null; }
       for (const h of t.running.values()) h.abort();
       const beside = !t.only && !t.usedTicket && term.filesTicket ? term.filesTicket(t.id) : null;
-      const area = beside ? files.attach(beside) : await files.ticket(t.deviceId, { confirm });
+      const area = beside ? files.attach(beside) : await ticket(t);
       t.usedTicket = true;
       if (t.gone) { files.close(area); throw fault('ended'); }
       t.area = area;
       return {};
     })().finally(() => { t.opening = null; });
     return t.opening;
+  }
+  /** One of its own. The device wants every session confirmed: a window of the app asks, which no page can answer. */
+  async function ticket(t) {
+    try { return await files.ticket(t.deviceId, { confirm: false }); } catch (e) { if (!e || e.code !== 'confirm_required') throw e; }
+    const w = (k) => text(`terminal.filesConfirm.${k}`, { name: t.deviceName });
+    const r = await dialog.showMessageBox(getWindow(), { type: 'question', title: 'GateControl', message: w('title'), detail: w('text'), buttons: [w('ok'), w('cancel')], defaultId: 0, cancelId: 1, noLink: true });
+    if (r.response !== 0) throw fault('confirm_required');
+    return files.ticket(t.deviceId, { confirm: true });
   }
   const areaOf = (t) => { if (!t.area) throw fault('ended'); return t.area; };
 
@@ -116,13 +121,32 @@ function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, st
     try { return await fn(halt.signal, say); } finally { t.running.delete(key); }
   }
 
-  /** What was chosen, as the page may see it: a number for each file, never a path. */
+  /**
+   * Only so many of a kind at a time in a tab, the others wait in line; and only so many in ten minutes. A page that was
+   * taken over could otherwise fill the disk and the memory without a click.
+   */
+  async function inLine(t, kind, fn) {
+    const l = LINES[kind];
+    t.started = t.started.filter((x) => now() - x.at < SPAN_MS);
+    if (t.started.filter((x) => x.kind === kind).length >= l.span) throw fault('busy');
+    t.started.push({ kind, at: now() });
+    if (!t.lines.has(kind)) t.lines.set(kind, { on: 0, waiting: [] });
+    const q = t.lines.get(kind);
+    if (q.on >= l.atOnce) await new Promise((go) => { q.waiting.push(go); }); else q.on += 1;
+    try { return await fn(); } finally { const next = q.waiting.shift(); if (next) next(); else q.on -= 1; }
+  }
+
+  const helper = () => { if (!userFiles) throw fault('local_helper'); return userFiles; };
+
+  /** What was chosen, as the page may see it: a number for each file, never a path of it. */
   async function take(t, paths) {
-    const { items, skipped } = await collect(paths);
-    if (t.items.size + items.length > ITEMS_MAX) throw fault('too_many');
+    const { items, skipped } = await helper().choose(paths);
+    if (t.gone || t.items.size + items.length > ITEMS_MAX) { for (const i of items) if (i.forget) i.forget(); throw fault(t.gone ? 'ended' : 'too_many'); }
     return {
+      // a link the person chose: said before anything is sent, with where it really leads
+      links: items.filter((i) => i.link).slice(0, 50).map((i) => ({ name: i.folders.length ? i.folders[0] : i.name, to: i.link })),
       items: items.map((i) => {
-        if (i.path === null) return { id: null, name: null, size: 0, folders: i.folders };
+        if (i.name === null) return { id: null, name: null, size: 0, folders: i.folders };
         const id = 'i' + t.next++;
         t.items.set(id, i);
         return { id, name: i.name, size: i.size, folders: i.folders };
@@ -149,14 +173,9 @@ function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, st
   };
 
   const calls = {
-    'files:open': (t, confirm) => open(t, confirm === true),
+    'files:open': (t) => open(t),
     'files:act': (t, body) => files.act(areaOf(t), body),
     'files:pick': (t, folder) => pick(t, folder),
-    'files:drop': (t, paths) => {
-      if (!canDrop()) throw fault('invalid');
-      if (!Array.isArray(paths) || !paths.length || paths.length > 1000 || !paths.every((p) => typeof p === 'string' && p)) throw fault('invalid');
-      return take(t, paths);
-    },
     'files:send': async (t, id, o) => {
       const item = t.items.get(id);
       if (!item) throw fault('invalid');
@@ -165,7 +184,7 @@ function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, st
           await files.send(areaOf(t), { item, upload: word(o.upload), part: o.part, root: root(o) }, (sent, again) => say({ sent, again }, again || sent === item.size), signal);
           return {};
         });
-      } finally { t.items.delete(id); }
+      } finally { t.items.delete(id); item.forget(); }
     },
     'files:send-bytes': (t, key, o) => run(t, key, async (signal) => {
       if (!(o.bytes instanceof Uint8Array) || o.bytes.length > TEXT_MAX) throw fault('invalid');
@@ -176,21 +195,17 @@ function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, st
     'files:save': (t, key, o) => run(t, key, async (signal, say) => {
       const what = o.download === undefined ? entry(o) : { download: word(o.download), root: root(o) };
       if (typeof o.name !== 'string' || o.name.length > 5000 || (o.download !== undefined && !what.download)) throw fault('invalid');
-      const r = await files.save(areaOf(t), { ...what, name: o.name }, (got, size) => say({ got, size }, got === size), signal);
-      t.saved.set(key, r.path);
+      const r = await inLine(t, 'save', () => files.save(areaOf(t), { ...what, name: o.name }, (got, size) => say({ got, size }, got === size), signal));
+      t.saved.set(key, r.id);
       if (t.saved.size > 500) t.saved.delete(t.saved.keys().next().value);
       // FAT and some network drives cannot keep the mark „from the internet“: Windows will not warn, so the page says it
       return { id: key, name: r.name, changed: r.changed, unmarked: platform === 'win32' && r.marked === false };
     }),
-    'files:show': (t, key) => {
-      if (!t.saved.has(key)) return false;
-      shell.showItemInFolder(t.saved.get(key));
-      return true;
-    },
-    'files:picture': (t, key, o) => run(t, key, async (signal, say) => ({ bytes: new Uint8Array(await files.picture(areaOf(t), entry(o), (got) => say({ got }), signal)) })),
+    'files:show': (t, key) => (t.saved.has(key) ? helper().show(t.saved.get(key)) : false),
+    'files:picture': (t, key, o) => run(t, key, async (signal, say) => ({ bytes: new Uint8Array(await inLine(t, 'picture', () => files.picture(areaOf(t), entry(o), (got) => say({ got }), signal))) })),
     'files:stop': (t, key) => {
       if (t.running.has(key)) t.running.get(key).abort();
-      t.items.delete(key);
+      if (t.items.has(key) && !t.running.has(key)) { t.items.get(key).forget(); t.items.delete(key); }
       return true;
     },
   };
@@ -213,10 +228,18 @@ function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, st
     openOnly,
     close,
     closeAll() { for (const id of [...tabs.keys()]) close(id); },
+    /** Another server or sign-in: no area goes on, the tabs stay and say so. */
+    serverChanged() {
+      for (const t of tabs.values()) {
+        for (const h of t.running.values()) h.abort();
+        if (t.area) files.close(t.area);
+        t.area = null;
+      }
+      files.closeAll();
+    },
     /** Tabs with files alone, for the window that is opened. */
     only: () => [...tabs.values()].filter((t) => t.only).map((t) => ({ id: t.id, deviceName: t.deviceName })),
     get size() { return tabs.size; },
-    canDrop,
   };
 }
 

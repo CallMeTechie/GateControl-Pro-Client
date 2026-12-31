@@ -8,7 +8,7 @@
 
 'use strict';
 
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 const on = (ch, cb) => ipcRenderer.on(ch, (_e, payload) => cb(payload));
 
@@ -38,11 +38,9 @@ contextBridge.exposeInMainWorld('gcTerm', {
 const call = (ch, ...a) => ipcRenderer.invoke(ch, ...a).then((r) => { if (r.error) throw r.error; return r.ok; });
 
 contextBridge.exposeInMainWorld('gcFiles', {
-  open: (tab, confirm) => call('files:open', tab, confirm === true),
+  open: (tab) => call('files:open', tab),
   act: (tab, body) => call('files:act', tab, body),
   pick: (tab, folder) => call('files:pick', tab, folder === true),
-  // the paths of what was dropped: read here from the real File objects and handed on, the page does not see them
-  drop: (tab, files) => call('files:drop', tab, Array.from(files, (f) => webUtils.getPathForFile(f)).filter(Boolean)),
   send: (tab, id, o) => call('files:send', tab, id, o),
   sendBytes: (tab, key, o) => call('files:send-bytes', tab, key, o),
   finish: (tab, o) => call('files:finish', tab, o),

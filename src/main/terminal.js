@@ -24,6 +24,8 @@
  * Nothing of a ref, a token, a fingerprint or the terminal's content is logged.
  */
 
+const path = require('path');
+const { fileURLToPath, pathToFileURL } = require('url');
 const { setupFiles } = require('./terminal-files');
 
 const FONT_MIN = 9;
@@ -45,13 +47,26 @@ const TEXT_KEYS = ['title', 'connecting', 'connectingTo', 'reconnecting', 'conne
   'disconnectTitle', 'disconnectTmux', 'disconnectShell', 'copied', 'font', 'keyCtrl', 'keyCtrlShift',
   'files', 'filesBusyTitle', 'filesBusyText', 'filesClose'];
 /** Texts of the file list that the page of the server does not have, or says for a browser (terminal.filesTexts.*). */
-const FILE_KEYS = ['key_ctrl', 'key_del', 'left_s', 'left_min', 'over_title', 'reopen', 'confirm_title', 'confirm_text', 'confirm_do',
+const FILE_KEYS = ['key_ctrl', 'key_del', 'left_s', 'left_min', 'over_title', 'reopen', 'links_title', 'links_text', 'links_do',
   'skipped_title', 'skipped_links', 'skipped_denied', 'skipped_other', 'downs', 'down_done', 'down_stop', 'down_show', 'down_as', 'down_unmarked',
-  'drop_failed', 'picture_none', 'picture_huge_text', 'picture_unknown', 'err_unsure', 'err_local_changed', 'err_local_denied', 'err_local_space',
+  'drop_failed', 'picture_none', 'picture_huge_text', 'picture_unknown', 'err_unsure', 'err_local_changed', 'err_local_denied', 'err_local_space', 'err_local_helper', 'err_local_unsafe',
   'err_device_disabled', 'err_account_disabled', 'err_no_right', 'err_files_off', 'err_code_required', 'err_confirm_required', 'err_disabled',
   'err_maintenance', 'err_credential_unreadable', 'err_ssh_off', 'err_limit', 'err_vpn_down', 'err_not_allowed'];
 const ERROR_KEYS = ['host_key_mismatch', 'host_key_rejected', 'host_key_unpinned', 'auth', 'recording_unavailable', 'plugin_unavailable',
   'shell_refused', 'unreachable', 'limit', 'expired', 'no_right', 'maintenance', 'other'];
+
+/** May the terminal window load this address? Files below the app's pages, without a server in it, and blob:. */
+function mayLoad(address, root) {
+  let u;
+  try { u = new URL(address); } catch { return false; }
+  if (u.protocol === 'blob:') return address.startsWith('blob:file:///') || address.startsWith('blob:null/');
+  if (u.protocol === 'devtools:') return true; // opened by hand only
+  if (u.protocol !== 'file:' || u.host) return false;
+  try {
+    const rel = path.relative(fileURLToPath(root), fileURLToPath(u));
+    return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch { return false; }
+}
 
 /**
  * @param {object} o
@@ -69,14 +84,16 @@ const ERROR_KEYS = ['host_key_mismatch', 'host_key_rejected', 'host_key_unpinned
  * @param {Function} [o.showMain] - brings the main window to the page „Fernzugriff“
  * @param {() => string} [o.getTheme] - 'dark' | 'light' (bars and dialogs follow it; the terminal stays dark)
  * @param {object} [o.term] - a RemoteTerm (tests)
- * @param {object} [o.dialog] / {object} [o.shell] / {() => string} [o.downloads] - for the files; without them there are none
+ * @param {object} [o.dialog] - for the files; without it there are none
+ * @param {object|null} [o.userFiles] - core's UserFiles: the files of the PC with the rights of the person signed in
+ * @param {object} [o.session] - Electron session: this window gets one of its own that loads nothing but the app's files
  * @param {() => string|undefined} [o.startDir] - where the window for choosing files begins
  * @param {() => object} [o.fileTexts] - the texts of the file list
  * @param {() => string} [o.locale] - 'de' | 'en'
  * @param {object} [o.remoteFiles] - a RemoteFiles (tests)
  */
 function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain, clipboard, preload, html, getMainWindow, showMain = () => {}, getTheme = () => 'dark', term = null,
-  dialog = null, shell = null, downloads = null, startDir = undefined, fileTexts = () => ({}), locale = () => 'de', remoteFiles = null, dropWorks = null }) {
+  dialog = null, userFiles = null, session = null, startDir = undefined, fileTexts = () => ({}), locale = () => 'de', remoteFiles = null }) {
   const rt = term || new core.RemoteTerm({ apiClient, serverUrl: () => (apiClient && apiClient.serverUrl) || '', log });
   let win = null;
   let ready = false;
@@ -91,8 +108,10 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   const toWin = (ch, payload) => { if (win && !win.isDestroyed() && ready) win.webContents.send(ch, payload); };
   const toMain = (ch, payload) => { const w = getMainWindow(); if (w && !w.isDestroyed?.()) w.webContents.send(ch, payload); };
 
-  const rf = remoteFiles || (core.RemoteFiles && dialog && shell && downloads ? new core.RemoteFiles({ apiClient, downloads, log }) : null);
-  const files = rf ? setupFiles({ core, files: rf, term: rt, log, dialog, shell, startDir, dropWorks, getWindow: () => win, send: (ch, p) => toWin(ch, p) }) : null;
+  const rf = remoteFiles || (core.RemoteFiles && dialog ? new core.RemoteFiles({ apiClient, userFiles, log }) : null);
+  const files = rf ? setupFiles({ files: rf, userFiles, term: rt, log, dialog, t, startDir, getWindow: () => win, send: (ch, p) => toWin(ch, p) }) : null;
+  const serverKey = () => `${store.get('server.url', '')}\n${store.get('server.apiKey', '')}`;
+  let server = serverKey();
   /** Without the service for files no tab says it has any: no button. */
   const shown = (s) => (files || !s ? s : { ...s, files: null });
 
@@ -121,8 +140,25 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
 
   function init() {
     return { theme: getTheme() === 'light' ? 'light' : 'dark', texts: texts(), fontPx: fontPx(), fontMin: FONT_MIN, fontMax: FONT_MAX, askPaste: store.get('terminal.askPaste', true) !== false,
-      sessions: rt.list().map(shown), files: files ? { tabs: files.only(), texts: { ...fileTexts(), ...Object.fromEntries(FILE_KEYS.map((k) => [k, t(`terminal.filesTexts.${k}`)])) }, lang: locale(), drops: files.canDrop() } : null,
+      sessions: rt.list().map(shown), files: files ? { tabs: files.only(), texts: { ...fileTexts(), ...Object.fromEntries(FILE_KEYS.map((k) => [k, t(`terminal.filesTexts.${k}`)])) }, lang: locale() } : null,
       pending: [...pending].map(([id, p]) => ({ pendingId: id, deviceName: p.deviceName, always: p.always })), focus: focusId };
+  }
+
+  /**
+   * The window's own session (in the memory only). Its CSP says 'self', which for a page from the disk means every file:
+   * address — on Windows also file://server/…, and Windows would sign in there with the person's password hash. So
+   * every request is looked at: only the files of the app's own pages, and what the page made itself (blob:).
+   */
+  let own;
+  function ownSession() {
+    if (own !== undefined || !session || typeof session.fromPartition !== 'function') return own || null;
+    own = session.fromPartition('gc-terminal');
+    const root = pathToFileURL(path.dirname(html) + path.sep);
+    own.webRequest.onBeforeRequest((d, done) => done({ cancel: !mayLoad(d.url, root) }));
+    own.setPermissionRequestHandler((_wc, _p, done) => done(false));
+    own.setPermissionCheckHandler(() => false);
+    own.on('will-download', (e) => e.preventDefault());
+    return own;
   }
 
   function createWindow() {
@@ -131,11 +167,15 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     win = new BrowserWindow({
       width: 980, height: 640, minWidth: 560, minHeight: 360, show: false, title: t('terminal.title'), backgroundColor: '#0b0e13',
       autoHideMenuBar: true,
-      webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, webviewTag: false },
+      webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, webviewTag: false, ...(ownSession() ? { session: ownSession() } : {}) },
     });
     try { win.removeMenu(); } catch { /* older Electron */ }
-    // no navigation and no other window from the terminal (links in the output stay text)
-    win.webContents.on('will-navigate', (e) => e.preventDefault());
+    // no navigation and no other window from the terminal (links in the output stay text), and nothing of it goes to the
+    // browser either: the guard of all windows (core utils/window-guard) would hand links on
+    for (const ev of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {
+      win.webContents.removeAllListeners(ev);
+      win.webContents.on(ev, (e) => e.preventDefault());
+    }
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.once('ready-to-show', () => { if (win) win.show(); });
     win.on('close', (e) => {
@@ -306,6 +346,13 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   };
 
   return {
+    /** Another server or sign-in: the file areas end, their tickets belong to the old one. */
+    serverChanged() {
+      const now = serverKey();
+      if (now === server) return;
+      server = now;
+      if (files) files.serverChanged();
+    },
     term: rt,
     channels,
     open,
@@ -318,4 +365,4 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   };
 }
 
-module.exports = { setupTerminal, FONT_MIN, FONT_MAX, FONT_DEFAULT, TEXT_KEYS, ERROR_KEYS, FILE_KEYS };
+module.exports = { setupTerminal, FONT_MIN, FONT_MAX, FONT_DEFAULT, TEXT_KEYS, ERROR_KEYS, FILE_KEYS, mayLoad };

@@ -379,6 +379,14 @@ function install({ app, env }) {
     },
   };
 
+  // gc-files-helper.exe (files of the PC with the rights of the person signed in): the core's stand-in in Node, saving
+  // into GC_E2E_DIR/Downloads; state.filesHelper = 'not_safe' … lets it misbehave (core test/fixtures/user-files-fake.js)
+  state.userFiles = () => {
+    const { options } = require(coreFile('test/fixtures/user-files-fake.js'));
+    const downloads = path.join(dir, 'Downloads');
+    return { exe: process.execPath, spawn: (...a) => options(downloads, state.filesHelper || '').spawn(...a) };
+  };
+
   globalThis.__gcE2E = state;
   record('e2e.installed', { pid: process.pid });
   return state;

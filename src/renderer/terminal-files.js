@@ -26,16 +26,14 @@
 	/** After one of these an area is at its end; only a new ticket goes on. */
 	const OVER = ['ended', 'device_disabled', 'account_disabled'];
 
-	function appOf(tab, drops) {
+	function appOf(tab) {
 		const me = tabs.get(tab);
 		return {
-			drops,
 			over: (code) => OVER.includes(code),
-			open: (confirm) => api.open(tab, confirm),
+			open: () => api.open(tab),
 			act: (body) => api.act(tab, body),
 			finish: (o) => api.finish(tab, o),
 			pick: (folder) => api.pick(tab, folder),
-			drop: (files) => api.drop(tab, files),
 			send: (id, o, onProgress) => heard(tab, id, (p) => onProgress(p.sent, p.again), () => api.send(tab, id, o)),
 			sendBytes: (o) => api.sendBytes(tab, `t${next++}`, o),
 			save(o, onProgress) {
@@ -59,7 +57,7 @@
 	 * @param {string} o.tab - the tab's id
 	 * @param {HTMLElement} o.host
 	 * @param {string} o.title - name of the device
-	 * @param {object} o.texts / {string} o.lang / {boolean} o.drops - from term:init
+	 * @param {object} o.texts / {string} o.lang - from term:init
 	 * @param {Function} [o.insert] - puts a text into the line of the terminal → was it possible?
 	 * @param {Function} o.onClose
 	 * → { shows(on), focus(), look(), close(), busy(), gone() }
@@ -67,7 +65,7 @@
 	function mount(o) {
 		tabs.set(o.tab, { shows: true, waiting: [] });
 		const me = tabs.get(o.tab);
-		const area = window.GCFiles.mount(o.host, { app: appOf(o.tab, o.drops), lang: o.lang, texts: o.texts, title: o.title, insert: o.insert, onClose: o.onClose });
+		const area = window.GCFiles.mount(o.host, { app: appOf(o.tab), lang: o.lang, texts: o.texts, title: o.title, insert: o.insert, onClose: o.onClose });
 		return {
 			shows(on) {
 				me.shows = on;

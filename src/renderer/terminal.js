@@ -50,7 +50,7 @@
 	let fontMin = 9;
 	let fontMax = 28;
 	let askPaste = true;
-	let F = null; // files: { texts, lang, drops } of term:init, null: this app has none
+	let F = null; // files: { texts, lang } of term:init, null: this app has none
 	/** id → { status?, pending?, only?, term?, fit?, el, files?: { el, area, open } } */
 	const tabs = new Map();
 	let active = null;
@@ -227,7 +227,7 @@
 			$('stage').appendChild(el);
 			tab.files = { el, open: true, area: null };
 			tab.files.area = window.GCTermFiles.mount({
-				tab: tab.id, host: el, title: (tab.only || tab.status).deviceName, texts: F.texts, lang: F.lang, drops: F.drops,
+				tab: tab.id, host: el, title: (tab.only || tab.status).deviceName, texts: F.texts, lang: F.lang,
 				insert: tab.only || tab.status.view ? undefined : (text) => insert(tab, text),
 				onClose: () => { if (tab.only) return; tab.files.open = false; render(); if (tab.term) tab.term.focus(); },
 			});

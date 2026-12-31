@@ -1430,7 +1430,7 @@ function initializeServices() {
     driveGuard = g && typeof g === 'object' ? { locked: g.locked === true } : null;
     driveOnDemand?.guard(g && g.locked === true, !!(g && g.decided === 'undo')).catch((err) => log.warn(`gc-drive-sync guard: ${err.code || err.message}`));
   });
-  store.onDidChange('server', () => { driveOnDemand?.serverChanged().catch(() => {}); });
+  store.onDidChange('server', () => { driveOnDemand?.serverChanged().catch(() => {}); terminal?.serverChanged(); });
 
   // Vault: shown while the server lists the plugin. Keys and decrypted entries
   // stay in this process while unlocked; the offline copy is ciphertext only;
@@ -1516,9 +1516,12 @@ function initializeServices() {
       getMainWindow: () => mainWindow,
       showMain: () => { showWindow(); mainWindow?.webContents.send('navigate', 'rdp'); },
       getTheme: () => resolvedAppTheme(),
-      // „Dateien“ (core RemoteFiles): „Downloads“ and the window for choosing files are those of the person signed in
-      dialog, shell,
-      downloads: () => userPath('downloads'),
+      // „Dateien“ (core RemoteFiles): this app runs as administrator, so the files of the PC are read and saved by
+      // gc-files-helper.exe with the rights of the person signed in (core files-helper/); in e2e a stand-in
+      dialog, session: require('electron').session,
+      userFiles: core.UserFiles && (e2e || process.platform === 'win32') ? new core.UserFiles({ log, ...(e2e ? e2e.userFiles() : {
+        exe: app.isPackaged ? path.join(process.resourcesPath, 'files-helper', 'gc-files-helper.exe') : path.join(__dirname, '..', '..', 'native', 'files-helper', 'gc-files-helper.exe'),
+      }) }) : null,
       startDir: () => require('@gatecontrol/client-core/src/utils/user-folders').dialogPath('documents'),
       fileTexts: () => (getLocale() === 'en' ? require('../i18n/remote-files.en.json') : require('../i18n/remote-files.de.json')),
       locale: () => (getLocale() === 'en' ? 'en' : 'de'),

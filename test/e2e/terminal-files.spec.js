@@ -58,11 +58,7 @@ async function start({ launchApp, mock }, opts = {}, sel = '#ssh-connect') {
   const f = term.srv.withFiles({ mode: 'control', sudo: true, ...opts });
   fill(f);
   const a = await launchApp();
-  const downloads = path.join(a.dir, 'Downloads');
-  await a.app.evaluate(({ app: e }, d) => { require('fs').mkdirSync(d, { recursive: true }); e.setPath('downloads', d); }, downloads).catch(async () => {
-    fs.mkdirSync(downloads, { recursive: true });
-    await a.app.evaluate(({ app: e }, d) => e.setPath('downloads', d), downloads);
-  });
+  const downloads = path.join(a.dir, 'Downloads'); // of the stand-in for gc-files-helper.exe (app-hooks.js)
   await setupWithApiKey(a.page, mock);
   await openRemote(a.page);
   const win = await windowFrom(a.app, a.page, sel);
@@ -140,9 +136,9 @@ test('beside the terminal: list, upload, download, stop, keys', async ({ launchA
   await area.locator('.rf-menu button', { hasText: 'Herunterladen' }).click();
   await expect(area.locator('.rf-up.is-done', { hasText: '12:30.log' })).toContainText('Gespeichert als „12_30.log“');
   expect(fs.readFileSync(path.join(downloads, '12_30.log'), 'utf8')).toBe('log');
-  await app.evaluate(({ shell }) => { shell.showItemInFolder = (p) => { globalThis.__shown = p; }; });
   await area.locator('.rf-link', { hasText: 'Im Ordner zeigen' }).click();
-  await expect.poll(() => app.evaluate(() => globalThis.__shown)).toBe(path.join(fs.realpathSync.native(downloads), '12_30.log'));
+  // shown by the helper (the stand-in notes which file)
+  await expect.poll(() => { try { return fs.readFileSync(path.join(s.dir, 'shown.txt'), 'utf8'); } catch { return ''; } }).toBe(path.join(downloads, '12_30.log'));
   await shot(win, '5-heruntergeladen');
 
   // a drive that cannot keep the mark „from the internet“ (the answer of the main process, as it comes from such a drive)
@@ -288,14 +284,15 @@ test('only to look at: nothing that changes; the device wants a confirmation', a
   const f = term.srv.withFiles({ mode: 'view', sudo: false });
   fill(f);
   term.srv.confirm = true;
-  const { app, page } = await launchApp();
+  const { app, page, answerDialogs, dialogs } = await launchApp();
   await setupWithApiKey(page, mock);
   await openRemote(page);
+  await answerDialogs([0]);
   const win = await windowFrom(app, page, '#ssh-files');
   const area = win.locator('.files');
-  await expect(area.locator('dialog')).toContainText('pi-werkstatt');
-  await area.locator('dialog .is-pri').click();
   await expect(row(area, 'index.html')).toBeVisible();
+  // the app itself asked, not the page
+  expect((await dialogs()).at(-1).message).toContain('pi-werkstatt');
   expect(term.srv.fileTickets).toEqual([{}, { confirm: true }]);
   await expect(area.locator('.rf-tools')).toContainText('nur ansehen');
   await row(area, 'index.html').locator('.rf-open').focus();
@@ -343,4 +340,42 @@ test('two tabs: a question of the one behind waits until it is in front; a taken
   await expect(win.locator('.tab')).toHaveCount(1);
   await expect(row(win.locator('.files'), 'index.html')).toBeVisible();
   expect(win.csp).toEqual([]);
+});
+
+test('a chosen link is named first; the window loads nothing foreign', async ({ launchApp, mock }) => {
+  const s = await start({ launchApp, mock }, {}, '#ssh-files');
+  const { win, area, f } = s;
+  await expect(row(area, 'index.html')).toBeVisible();
+  const target = path.join(s.dir, 'ziel');
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, 'x.txt'), 'x');
+  fs.symlinkSync(target, path.join(s.dir, 'link'), 'junction');
+  await s.answerOpenDialogs([path.join(s.dir, 'link')]);
+  await area.locator('.rf-head button[aria-label="Mehr"]').click();
+  await area.locator('.rf-menu button', { hasText: 'Ordner hochladen' }).click();
+  await expect(area.locator('dialog')).toContainText('Verknüpfung');
+  await area.locator('dialog button', { hasText: 'Abbrechen' }).click();
+  expect(f.ops.some((o) => o.op === 'folders' || o.op === 'upload')).toBe(false);
+
+  // the whole network of this window is what lies in the app: no other file, no server (file://server would sign in there)
+  const other = path.join(s.dir, 'fremd.png');
+  fs.writeFileSync(other, PNG);
+  const loads = (u) => win.evaluate((x) => new Promise((ok) => { const i = new Image(); i.onload = () => ok('geladen'); i.onerror = () => ok('nein'); i.src = x; setTimeout(() => ok('nein'), 3000); }), u);
+  expect(await loads(require('url').pathToFileURL(other).href)).toBe('nein');
+  expect(await loads('file://angreifer.invalid/s/x.png')).toBe('nein');
+
+  // both were refused; a blob of the page still shows (the pictures of the other test)
+});
+
+test('the helper does not start: said, nothing saved, the rest goes on', async ({ launchApp, mock }) => {
+  const s = await start({ launchApp, mock }, {}, '#ssh-files');
+  const { win, area, app } = s;
+  await app.evaluate(() => { globalThis.__gcE2E.filesHelper = 'not_safe'; });
+  await row(area, 'index.html').click({ button: 'right' });
+  await area.locator('.rf-menu button', { hasText: 'Herunterladen' }).click();
+  await expect(area.locator('.rf-up.is-failed')).toContainText('portablen Fassung');
+  await shot(win, '14-kein-helfer');
+  expect(fs.existsSync(s.downloads)).toBe(false);
+  await row(area, 'notizen.txt').locator('.rf-open').click();
+  await expect(area.locator('textarea')).toHaveValue(/Logo/);
 });

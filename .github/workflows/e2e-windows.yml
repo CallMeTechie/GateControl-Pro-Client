@@ -86,6 +86,11 @@ jobs:
           rustup default stable
           cargo build --release --locked --manifest-path drive-sync/Cargo.toml
 
+      # gc-files-helper.exe (extraResources → resources\files-helper), wie im Release.
+      - name: Build gc-files-helper
+        shell: bash
+        run: bash .core/scripts/build-files-helper.sh native/files-helper
+
       # gc-rdp-host.exe (extraResources → resources\rdp-host), wie im Release.
       - name: Build gc-rdp-host
         shell: pwsh

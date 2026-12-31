@@ -5964,9 +5964,6 @@
       "left_min": "{{n}} min left",
       "over_title": "Ended",
       "reopen": "Open again",
-      "confirm_title": "Open the files on “{{name}}”?",
-      "confirm_text": "This device is set up so that you confirm every session.",
-      "confirm_do": "Open",
       "skipped_title": "Not everything will be uploaded",
       "skipped_links": "These are links to other places. The app does not follow them:",
       "skipped_denied": "These could not be read:",
@@ -5997,7 +5994,18 @@
       "err_ssh_off": "SSH is switched off for this device.",
       "err_limit": "Too many open file areas. Close another one and try again.",
       "err_vpn_down": "The VPN to the device is currently down.",
-      "err_not_allowed": "Your access was just changed. Try again."
+      "err_not_allowed": "Your access was just changed. Try again.",
+      "links_title": "This is a link",
+      "links_text": "What it points to will be uploaded:",
+      "links_do": "Upload",
+      "err_local_helper": "Nothing can be read or saved on your PC right now. Restart GateControl. If that does not help, restart the PC.",
+      "err_local_unsafe": "The portable version has no upload or download. Install GateControl to use them."
+    },
+    "filesConfirm": {
+      "title": "Open the files on “{{ name }}”?",
+      "text": "This device is set up so that you confirm every session.",
+      "ok": "Open",
+      "cancel": "Cancel"
     }
   },
   "remoteTerm": {

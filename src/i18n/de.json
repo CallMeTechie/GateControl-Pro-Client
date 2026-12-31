@@ -5964,9 +5964,6 @@
       "left_min": "noch {{n}} min",
       "over_title": "Beendet",
       "reopen": "Neu öffnen",
-      "confirm_title": "Dateien auf „{{name}}“ öffnen?",
-      "confirm_text": "Für dieses Gerät ist eingestellt, dass du jede Sitzung bestätigst.",
-      "confirm_do": "Öffnen",
       "skipped_title": "Nicht alles wird hochgeladen",
       "skipped_links": "Das sind Verknüpfungen auf andere Orte. Die App folgt ihnen nicht:",
       "skipped_denied": "Das ließ sich nicht lesen:",
@@ -5997,7 +5994,18 @@
       "err_ssh_off": "SSH ist für dieses Gerät ausgeschaltet.",
       "err_limit": "Zu viele offene Dateibereiche. Schließe einen anderen und versuche es erneut.",
       "err_vpn_down": "Das VPN zum Gerät steht gerade nicht.",
-      "err_not_allowed": "Dein Zugang wurde gerade geändert. Versuche es noch einmal."
+      "err_not_allowed": "Dein Zugang wurde gerade geändert. Versuche es noch einmal.",
+      "links_title": "Das ist eine Verknüpfung",
+      "links_text": "Hochgeladen wird, worauf sie zeigt:",
+      "links_do": "Hochladen",
+      "err_local_helper": "Auf deinem PC lässt sich gerade nichts lesen oder speichern. Starte GateControl neu. Hilft das nicht, starte den PC neu.",
+      "err_local_unsafe": "In der portablen Fassung gibt es kein Hoch- und Herunterladen. Installiere GateControl, dann geht es."
+    },
+    "filesConfirm": {
+      "title": "Dateien auf „{{ name }}“ öffnen?",
+      "text": "Für dieses Gerät ist eingestellt, dass du jede Sitzung bestätigst.",
+      "ok": "Öffnen",
+      "cancel": "Abbrechen"
     }
   },
   "remoteTerm": {

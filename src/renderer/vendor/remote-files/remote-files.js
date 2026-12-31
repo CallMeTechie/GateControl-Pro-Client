@@ -136,6 +136,13 @@
     }
     function taken(r, w) {
       if (!r) return;
+      if (r.links && r.links.length) {
+        // chosen, but it leads elsewhere: said before anything goes to the device
+        ask(T('links_title'), [el('p', { text: T('links_text') }), el('ul', { class: 'rf-names' }, r.links.map(function (l) { return el('li', null, [el('span', { text: l.name + ' → ' + l.to })]); }))], [{ text: T('links_do'), cls: 'is-pri', value: true }]).then(function (y) {
+          if (y) taken({ items: r.items, skipped: r.skipped }, w); else r.items.forEach(function (i) { if (i.id) A.stop(i.id); });
+        });
+        return;
+      }
       add(r.items.map(function (i) { return { file: i.id ? { id: i.id, name: i.name, size: i.size } : null, folders: i.folders }; }), w);
       var s = r.skipped;
       var says = [['skipped_links', s.links], ['skipped_denied', s.denied], ['skipped_other', s.other]].filter(function (x) { return x[1].length; });
@@ -277,13 +284,10 @@
       return ticket().then(function () { return act(AREA, 'start'); }).then(function (r) { S.home = r.home; S.write = r.write; S.account = r.account; S.sudo = r.sudo; gate.hidden = !r.gateway; gateMore.hidden = !r.updates; setRoot(false); return open(r.dir); }, function (e) { S.fault = { code: e.code, dir: null }; draw(); });
     }
 
-    /** The app needs a ticket before anything else; some devices ask the person first. */
+    /** The app needs a ticket before anything else; whether the person has to confirm it asks itself. */
     function ticket() {
       if (!A) return Promise.resolve();
-      return A.open(false).catch(function (e) {
-        if (e.code !== 'confirm_required') throw e;
-        return ask(T('confirm_title', { name: o.title }), [el('p', { text: T('confirm_text') })], [{ text: T('confirm_do'), cls: 'is-pri', value: true }]).then(function (y) { if (!y) throw e; return A.open(true); });
-      });
+      return A.open().catch(function (e) { throw fault(e.code || 'other', e); });
     }
 
     // ─── „Als Administrator“ ───
@@ -1513,7 +1517,7 @@
     }
 
     // ─── drag and drop ───
-    function holds(e) { return S.write && !S.bin && !S.fault && S.dir && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0 && (!A || A.drops); }
+    function holds(e) { return S.write && !S.bin && !S.fault && S.dir && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0 && !A; }
     // shown while something hangs over the area: every dragover says so again, leaving it (not one of its parts) ends it
     function over(e) {
       if (!holds(e)) return;
@@ -1531,7 +1535,6 @@
       if (!holds(e)) return;
       e.preventDefault();
       var w = here();
-      if (A) { A.drop(e.dataTransfer.files).then(function (r) { taken(r, w); }, function (x) { tell(T('uploads'), say(x.code, null, w)); }); return; }
       K.fromDrop(e.dataTransfer).then(function (l) { add(l, w); }, function () { tell(T('uploads'), T('drop_failed')); });
     });
     if (A) {
