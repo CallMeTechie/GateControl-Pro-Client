@@ -1997,7 +1997,7 @@ function showRdpView(view) {
 	dialog.hidden = false;
 }
 
-function closeRdpDialog() { showRdpView(null); }
+function closeRdpDialog() { rdpSavedOpts = null; showRdpView(null); }
 
 document.addEventListener('keydown', (e) => {
 	if (e.key === 'Escape' && !$('#rdp-dialog').hidden) closeRdpDialog();
@@ -2017,6 +2017,11 @@ async function startRdpConnect(svc, opts = {}) {
 
 		if (result && result.needsPassword) {
 			showPasswordPrompt(svc);
+			return;
+		}
+
+		if (result && result.savedCredential) {
+			showSavedPrompt(svc, result.savedCredential, opts);
 			return;
 		}
 
@@ -2064,6 +2069,25 @@ $('#rdp-password-submit').addEventListener('click', () => {
 $('#rdp-password-input').addEventListener('keydown', (e) => {
 	if (e.key === 'Enter') $('#rdp-password-submit').click();
 });
+
+// ── A password of another user in Windows: which one? ───
+let rdpSavedOpts = null;
+function showSavedPrompt(svc, saved, opts) {
+	rdpSavedOpts = opts;
+	$('#rdp-saved-title').textContent = GCTargetLabel.rdpLabel(svc);
+	$('#rdp-saved-text').textContent = t('rdp.savedText', { user: saved.user || '–' });
+	$('#rdp-saved-note').textContent = t('rdp.savedNote', { user: saved.ours || '–' });
+	showRdpView('saved');
+	$('#rdp-saved-keep').focus();
+}
+function answerSaved(saved) {
+	const opts = rdpSavedOpts;
+	rdpSavedOpts = null; // may hold the password typed a moment ago
+	if (opts && currentRdpRoute) startRdpConnect(currentRdpRoute, { ...opts, saved });
+}
+$('#rdp-saved-keep').addEventListener('click', () => answerSaved('keep'));
+$('#rdp-saved-replace').addEventListener('click', () => answerSaved('replace'));
+$('#rdp-saved-cancel').addEventListener('click', closeRdpDialog);
 
 // ── Maintenance Warning ─────────────────────────────────
 function showMaintenanceWarning(svc, windowText) {

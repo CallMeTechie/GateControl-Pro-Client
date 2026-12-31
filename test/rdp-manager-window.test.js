@@ -84,7 +84,7 @@ describe('RdpManager: GateControl window', () => {
     assert.equal(connect.domain, 'BUERO');
     assert.equal(connect.texts.retry, 'T:rdpWindow.host.retry');
     assert.equal(fake.mstsc.length, 0, 'no mstsc');
-    assert.equal(fake.stored.length, 0, 'no cmdkey');
+    assert.equal(fake.stored.length, 0, 'nothing in Windows');
     assert.deepEqual(calls[0], ['start', 7]);
     assert.ok(events.some(([e, d]) => e === 'progress' && d.step === 'mode' && d.status === 'window'));
     assert.ok(events.some(([e, d]) => e === 'session-start' && d.via === 'window'));
@@ -109,8 +109,53 @@ describe('RdpManager: GateControl window', () => {
     assert.equal(fake.spawns.length, 0);
     assert.equal(fake.mstsc.length, 1);
     assert.match(fake.mstsc[0].args[0], /gatecontrol_rdp_[0-9a-f]+\.rdp$/);
-    assert.equal(fake.stored.length >= 1, true, 'cmdkey as before');
+    assert.deepEqual(fake.stored, [{ target: '10.0.0.21', username: 'BUERO\\anna' }]);
     fake.endMstsc();
+    assert.deepEqual(fake.windows, [], 'gone after the session');
+  });
+
+  it('a password the person saved in Windows is never replaced without asking, and stays', async () => {
+    const theirs = (user) => ({ target: '10.0.0.21', type: 2, user, own: false });
+    const start = (user) => { const x = setup({ store: { rdp: { openIn: 'mstsc' } } }); x.fake.windows = [theirs(user)]; return x; };
+    // the same user: it is used
+    const a = start('buero\\Anna');
+    assert.equal((await a.m.connect(7)).via, 'mstsc');
+    a.fake.endMstsc();
+    assert.deepEqual([a.fake.stored, a.fake.windows], [[], [theirs('buero\\Anna')]]);
+    // another one: asked before anything is opened
+    const b = start('chef');
+    assert.deepEqual(await b.m.connect(7), { success: false, savedCredential: { user: 'chef', ours: 'BUERO\\anna' } });
+    assert.deepEqual([b.fake.mstsc.length, b.fake.stored.length, b.calls.length], [0, 0, 0]);
+    // the saved one: also named in the .rdp file
+    let file = null;
+    const { launch } = b.m.mstsc;
+    b.m.mstsc.launch = (args, done) => { file = require('node:fs').readFileSync(args[0]).toString('utf16le') + require('node:fs').readFileSync(args[0], 'utf8'); return launch(args, done); };
+    assert.equal((await b.m.connect(7, { saved: 'keep' })).via, 'mstsc');
+    assert.ok(!/username:s:.*anna/i.test(file), file);
+    b.fake.endMstsc();
+    assert.deepEqual([b.fake.stored, b.fake.windows], [[], [theirs('chef')]]);
+    // ours: theirs goes, ours after the session
+    assert.equal((await b.m.connect(7, { saved: 'replace' })).via, 'mstsc');
+    assert.deepEqual(b.fake.windows.map((c) => [c.user, c.own]), [['BUERO\\anna', true]]);
+    b.fake.endMstsc();
+    assert.deepEqual(b.fake.windows, []);
+  });
+
+  it('entries of Windows not readable: nothing is saved, Windows asks; the end of the app and the next start leave those of the person', async () => {
+    const { m, fake } = setup({ store: { rdp: { openIn: 'mstsc' } } });
+    const { find } = m.mstsc;
+    m.mstsc.find = () => { throw new Error('error 5'); };
+    assert.equal((await m.connect(7)).via, 'mstsc');
+    assert.equal(fake.stored.length, 0);
+    m.mstsc.find = find;
+    fake.windows = [{ target: 'a', type: 2, user: 'x', own: false }, { target: '10.0.0.21', type: 1, user: 'x', own: true }];
+    const kill = process.kill;
+    process.kill = () => true;
+    try { m.cleanupAll(); } finally { process.kill = kill; }
+    assert.deepEqual(fake.windows.map((c) => c.target), ['a']);
+    fake.windows.push({ target: 'b', type: 1, user: 'x', own: true });
+    m.removeLeftovers();
+    assert.deepEqual(fake.windows.map((c) => c.target), ['a']);
   });
 
   it('per host and per click: the choice wins', async () => {

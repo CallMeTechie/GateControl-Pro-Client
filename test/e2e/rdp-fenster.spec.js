@@ -5,7 +5,7 @@ const { setupWithApiKey, openSettingsTab } = require('./support/ui');
 
 // Remotedesktop im GateControl-Fenster — the app's side with a fake gc-rdp-host (support/rdp-host-fake.js: the
 // line protocol of rdp-host/Program.cs, no window, no RDP control) and a recorded Windows-Remotedesktop way
-// (no .rdp launch, no cmdkey):
+// (no .rdp launch, no entry in Windows):
 //   - "Verbinden" opens the window by default: the host started without arguments, the credentials only in its
 //     connect message, "Fenster anzeigen" and the sidebar ("im Fenster"), the audit start / end;
 //   - the arrow at "Verbinden": both ways, "Mit Windows-Remotedesktop öffnen";
@@ -215,5 +215,33 @@ test.describe('Remotedesktop im GateControl-Fenster', () => {
     await expect.poll(async () => (await fake(app)).mstsc.length).toBe(2);
     await expect(page.locator('#toasts')).toContainText('RemoteApp');
     expect((await fake(app)).spawns).toHaveLength(1); // only the failed start of the first part
+  });
+
+  test('a password of another user in Windows: asked which one, Abbrechen does not connect', async ({ launchApp, mock }) => {
+    mock.setRdp({ routes: ROUTES });
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await openRemote(page, 7);
+    const connect = async () => {
+      await page.locator('#rdp-connect-more').click();
+      await page.locator('#rdp-connect-menu [data-via="mstsc"]').click();
+      await expect(page.locator('#rdp-view-saved')).toBeVisible();
+    };
+    // the mock's gateway routes lead to 127.0.0.1
+    await app.evaluate(() => { globalThis.__gcE2E.rdpHostFake.windows = [{ target: '127.0.0.1', type: 2, user: 'chef', own: false }]; });
+
+    await connect();
+    await expect(page.locator('#rdp-saved-text')).toHaveText('Für dieses Gerät ist in Windows schon ein Kennwort gespeichert (Benutzer chef). Welches benutzen?');
+    await expect(page.locator('#rdp-saved-note')).toContainText('wird das gespeicherte in Windows gelöscht');
+    if (process.env.GC_SHOTS) await page.screenshot({ path: `${process.env.GC_SHOTS}/rdp-kennwort.png` });
+    await page.locator('#rdp-saved-cancel').click();
+    await expect(page.locator('#rdp-dialog')).toBeHidden();
+    expect((await fake(app)).mstsc).toHaveLength(0);
+
+    await connect();
+    await page.locator('#rdp-saved-keep').click();
+    await expect.poll(async () => (await fake(app)).mstsc.length).toBe(1);
+    expect((await fake(app)).stored).toHaveLength(0);
+    await app.evaluate(() => globalThis.__gcE2E.rdpHostFake.endMstsc());
   });
 });

@@ -1,13 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
-const { systemExe } = require('@gatecontrol/client-core/src/utils/windows-paths');
 
-/**
- * Handles E2EE decryption of server credentials and manages
- * Windows Credential Manager via cmdkey.exe.
- */
+/** Handles E2EE decryption of server credentials (the Credential Manager of Windows: ./rdp-saved.js). */
 class RdpCredentialHandler {
   constructor(log) {
     this.log = log;
@@ -68,100 +63,6 @@ class RdpCredentialHandler {
     this._clientKeyPair = null;
 
     return credentials;
-  }
-
-  /**
-   * Store credentials in Windows Credential Manager via cmdkey.exe.
-   * @param {string} host - RDP target host
-   * @param {string} username - Username (with domain prefix if applicable)
-   * @param {string} password - Password
-   * @param {string} [domain] - Optional domain (will be prepended to username)
-   */
-  storeCredentials(host, username, password, domain) {
-    const target = `TERMSRV/${host}`;
-    const user = domain ? `${domain}\\${username}` : username;
-
-    try {
-      // Delete existing credential first (ignore errors)
-      try {
-        execFileSync(systemExe('cmdkey'), ['/delete', target], {
-          timeout: 5000,
-          windowsHide: true,
-        });
-      } catch {}
-
-      // Store new credential
-      execFileSync(systemExe('cmdkey'), [
-        '/generic', target,
-        '/user', user,
-        '/pass', password,
-      ], {
-        timeout: 5000,
-        windowsHide: true,
-      });
-
-      this.log.info(`Credentials stored for ${target} (user: ${user})`);
-    } catch (err) {
-      this.log.error(`Failed to store credentials for ${target}:`, err.message);
-      throw new Error(`cmdkey failed: ${err.message}`);
-    }
-  }
-
-  /**
-   * Clear credentials for a specific host from Windows Credential Manager.
-   * @param {string} host - RDP target host
-   */
-  clearCredentials(host) {
-    const target = `TERMSRV/${host}`;
-
-    try {
-      execFileSync(systemExe('cmdkey'), ['/delete', target], {
-        timeout: 5000,
-        windowsHide: true,
-      });
-      this.log.info(`Credentials cleared for ${target}`);
-    } catch (err) {
-      // cmdkey returns error if credential doesn't exist -- that's OK
-      this.log.debug(`cmdkey /delete for ${target}:`, err.message);
-    }
-  }
-
-  /**
-   * Clear ALL GateControl-related credentials from Windows Credential Manager.
-   * Used during crash cleanup and app exit.
-   */
-  clearAllGateControlCredentials() {
-    try {
-      const output = execFileSync(systemExe('cmdkey'), ['/list'], {
-        encoding: 'utf-8',
-        timeout: 10000,
-        windowsHide: true,
-      });
-
-      // Find all TERMSRV/* entries
-      const lines = output.split('\n');
-      let clearedCount = 0;
-
-      for (const line of lines) {
-        const match = line.match(/Target:\s*(TERMSRV\/.+)/i);
-        if (match) {
-          const target = match[1].trim();
-          try {
-            execFileSync(systemExe('cmdkey'), ['/delete', target], {
-              timeout: 5000,
-              windowsHide: true,
-            });
-            clearedCount++;
-          } catch {}
-        }
-      }
-
-      if (clearedCount > 0) {
-        this.log.info(`Cleared ${clearedCount} TERMSRV credentials from Credential Manager`);
-      }
-    } catch (err) {
-      this.log.warn('Failed to enumerate/clear credentials:', err.message);
-    }
   }
 }
 

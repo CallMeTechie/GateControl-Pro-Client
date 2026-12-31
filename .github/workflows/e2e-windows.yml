@@ -44,6 +44,10 @@ jobs:
         shell: bash
         run: npm install --no-audit --no-fund
 
+      - name: Credential Manager of Windows
+        shell: bash
+        run: node --test test/rdp-saved.test.js
+
       - name: Run e2e suite
         shell: bash
         run: npm run test:e2e

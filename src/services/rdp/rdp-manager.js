@@ -8,11 +8,16 @@ const EventEmitter = require('events');
 
 const RdpConfigBuilder = require('./rdp-config-builder');
 const RdpCredentialHandler = require('./rdp-credential');
+const { RdpSaved } = require('./rdp-saved');
 const RdpMonitor = require('./rdp-monitor');
 const { pickPeerFqdn } = require('./rdp-peer-name');
 const RdpHostSession = require('./rdp-host-session');
 const { buildConnect, redact, hostTexts, describeDisconnect, endReasonOf } = require('./rdp-host-config');
 const GCRdpLocal = require('../../renderer/rdp-local-state');
+
+/** 'BUERO\\anna' and 'buero\\Anna' are the same person for Windows. */
+const sameUser = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+const userOf = (name) => { const m = /^([^\\]+)\\(.+)$/.exec(name); return m ? { domain: m[1], username: m[2] } : { domain: null, username: name }; };
 
 /**
  * RDP Manager -- Orchestrates the full RDP connection lifecycle.
@@ -84,11 +89,13 @@ class RdpManager extends EventEmitter {
     this.platform = platform || process.platform;
     this.getTheme = typeof getTheme === 'function' ? getTheme : () => 'dark';
     this.t = typeof t === 'function' ? t : null;
-    const creds = this.credentialHandler;
+    const saved = new RdpSaved({ log });
     this.mstsc = {
       launch: (args, done) => execFile(systemExe('mstsc'), args, { windowsHide: false }, done),
-      store: (target, u, p, d) => creds.storeCredentials(target, u, p, d),
-      clear: (target) => creds.clearCredentials(target),
+      find: (target) => saved.find(target),
+      save: (target, user, password) => saved.save(target, user, password),
+      remove: (target, o) => saved.remove(target, o),
+      removeOwn: () => saved.removeOwn(),
       ...(mstsc || {}),
     };
 
@@ -188,8 +195,11 @@ class RdpManager extends EventEmitter {
    * @param {number} routeId - RDP route ID
    * @param {object} [opts] - Optional overrides
    * @param {string} [opts.password] - Manual password (for user_only credential mode)
+   * @param {'keep'|'replace'} [opts.saved] - use the password Windows keeps, or ours instead (theirs is deleted)
    * @param {boolean} [opts.forceMaintenanceBypass] - Connect despite maintenance window
-   * @returns {Promise<{ success: boolean, error?: string, needsPassword?: boolean, maintenanceWarning?: object }>}
+   * @returns {Promise<{ success: boolean, error?: string, needsPassword?: boolean, savedCredential?: { user: string, ours: string },
+   *   maintenanceWarning?: object }>} savedCredential: Windows keeps a password of another user for this device; the
+   *   person decides (opts.saved)
    */
   async connect(routeId, opts = {}) {
     // Re-read E2EE enforcement setting (may have changed since construction)
@@ -413,27 +423,48 @@ class RdpManager extends EventEmitter {
         this.emit('progress', { routeId, step: 'mode', status: 'mstsc', reason: 'host-failed' });
       }
 
+      // ── Password in Windows: one the person saved themselves is never replaced without asking ──
+      const user = domain ? `${domain}\\${username}` : username;
+      let kept = null; // the entry of the person that is used
+      let canSave = !!(username && password);
+      if (canSave) {
+        let theirs = [];
+        try { theirs = this.mstsc.find(credTarget).filter((c) => !c.own); } catch (err) {
+          this.log.warn(`Remotedesktop: entries of Windows not readable (${err.message}) – Windows asks for the password`);
+          canSave = false;
+        }
+        kept = theirs.find((c) => sameUser(c.user, user)) || null;
+        if (!kept && theirs.length && opts.saved === 'keep') [kept] = theirs;
+        if (!kept && theirs.length && opts.saved !== 'replace') {
+          password = null;
+          this._emitProgress(routeId, 'credentials', 'needs-choice');
+          return { success: false, savedCredential: { user: theirs[0].user, ours: user } };
+        }
+        if (kept) canSave = false;
+      }
+
       // ── Step 4: Generate .rdp file ──────────────────────
       this._emitProgress(routeId, 'rdp-file', 'active');
       this.log.info('Building .rdp file...');
-      const rdpFile = await this.configBuilder.build(route);
+      const rdpFile = await this.configBuilder.build(kept ? { ...route, ...userOf(kept.user) } : route);
       this.log.info(`RDP file created: ${rdpFile}`);
       this._emitProgress(routeId, 'rdp-file', 'done');
 
-      // ── Step 4: Store credentials via cmdkey ────────────
-      if (username && password) {
+      // ── Step 4: our credentials, for this session ───────
+      if (canSave) {
         this._emitProgress(routeId, 'cmdkey', 'active');
         try {
-          this.mstsc.store(credTarget, username, password, domain);
+          if (opts.saved === 'replace') this.mstsc.remove(credTarget, { all: true });
+          this.mstsc.save(credTarget, user, password);
           // When using FQDN, ALSO store under IP as a fallback — some
           // scenarios (e.g. first connect before DNS propagation) may
           // have mstsc fall back to the alternate address.
           if (credTarget !== host) {
-            try { this.mstsc.store(host, username, password, domain); } catch {}
+            try { if (this.mstsc.find(host).every((c) => c.own)) this.mstsc.save(host, user, password); } catch {}
           }
           this._emitProgress(routeId, 'cmdkey', 'done');
         } catch (err) {
-          this.log.error('cmdkey failed:', err.message);
+          this.log.error('Credentials not saved:', err.message);
           // Continue anyway -- mstsc may still prompt
         }
       }
@@ -481,10 +512,7 @@ class RdpManager extends EventEmitter {
         if (!proc || !proc.pid) {
           this.log.error('Failed to start mstsc.exe');
           this.configBuilder.cleanup(rdpFile);
-          this.mstsc.clear(credTarget);
-          if (credTarget !== host) {
-            try { this.mstsc.clear(host); } catch {}
-          }
+          this._forget(host, credTarget);
           resolve({ success: false, error: 'mstsc.exe konnte nicht gestartet werden.' });
           return;
         }
@@ -769,6 +797,22 @@ class RdpManager extends EventEmitter {
     this.emit('session-end', { routeId, duration, exitCode: d.reason, via: 'window', endReason });
   }
 
+  /** Our entries for these names; those of the person stay. */
+  _forget(...targets) {
+    for (const t of new Set(targets.filter(Boolean))) {
+      try { this.mstsc.remove(t); } catch (err) { this.log.warn(`Credentials for ${t} not removed: ${err.message}`); }
+    }
+  }
+
+  /** At the start: what an app that ended suddenly left behind (.rdp files are removed as they were). */
+  removeLeftovers() {
+    if (this.platform !== 'win32') return;
+    try {
+      const n = this.mstsc.removeOwn();
+      if (n) this.log.info(`Remotedesktop: ${n} entries of an earlier run removed`);
+    } catch (err) { this.log.warn(`Remotedesktop: earlier entries not removed: ${err.message}`); }
+  }
+
   /**
    * Cleanup everything on app exit / crash.
    * Called from main process before-quit handler.
@@ -793,10 +837,7 @@ class RdpManager extends EventEmitter {
 
       // Clear credentials — under both the FQDN and the IP if we stored
       // both during connect.
-      this.credentialHandler.clearCredentials(session.host);
-      if (session.credTarget && session.credTarget !== session.host) {
-        try { this.credentialHandler.clearCredentials(session.credTarget); } catch {}
-      }
+      this._forget(session.host, session.credTarget);
 
       // End session on server
       const duration = Math.floor((Date.now() - session.startTime) / 1000);
@@ -895,10 +936,7 @@ class RdpManager extends EventEmitter {
     // Clear credentials from Credential Manager — under both the
     // FQDN and the IP, if different, so no stale TERMSRV/* entry
     // lingers after the session ends.
-    this.mstsc.clear(host);
-    if (credTarget && credTarget !== host) {
-      try { this.mstsc.clear(credTarget); } catch {}
-    }
+    this._forget(host, credTarget);
 
     // Notify server: session end
     const session = this.activeSessions.get(routeId);
