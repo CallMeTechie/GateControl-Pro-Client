@@ -266,6 +266,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Die Schalter aus package.json (build.electronFuses) stehen wirklich in der Exe
+      - name: Check Electron fuses
+        if: steps.check_tag.outputs.exists == 'false'
+        shell: bash
+        run: node scripts/check-fuses.js dist/win-unpacked
+
       - name: Build portable
         if: steps.check_tag.outputs.exists == 'false'
         shell: bash
@@ -274,6 +280,7 @@ jobs:
           curl -sL https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe -o rcedit.exe
           ./rcedit.exe "dist/win-unpacked/GateControl Pro Client.exe" --set-requested-execution-level requireAdministrator
           echo "Patched with requireAdministrator"
+          node scripts/check-fuses.js dist/win-unpacked
           # gc-drive-sync.exe must be in the package (checked before the cd below)
           DRIVE_SYNC_DIR=dist/win-unpacked/resources/drive-sync
           test -f "$DRIVE_SYNC_DIR/gc-drive-sync.exe"
