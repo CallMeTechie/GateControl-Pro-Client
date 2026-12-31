@@ -72,8 +72,10 @@ jobs:
           Copy-Item files-helper\target\release\gc-files-helper.exe "$safe\gc-files-helper.exe"
           $name = 'gcperson'
           $pw = [guid]::NewGuid().ToString('N') + 'aA1!'
-          net user $name $pw /add | Out-Null
-          $cred = [pscredential]::new($name, (ConvertTo-SecureString $pw -AsPlainText -Force))
+          $secure = ConvertTo-SecureString $pw -AsPlainText -Force
+          New-LocalUser -Name $name -Password $secure | Out-Null
+          Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
+          $cred = [pscredential]::new($name, $secure)
           $p = Start-Process -FilePath "$env:SystemRoot\System32\ping.exe" -ArgumentList '-n 1200 127.0.0.1' -Credential $cred -WorkingDirectory "$env:SystemRoot\System32" -LoadUserProfile -WindowStyle Hidden -PassThru
           Start-Sleep 3
           if ($p.HasExited) { throw 'the process of the person ended' }
