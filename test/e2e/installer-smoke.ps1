@@ -72,6 +72,9 @@ Check (Test-Path $exe) "app exe installed at $exe"
 Check (Test-Path $uninstaller) "uninstaller present"
 Check (Test-Path (Join-Path $instDir 'resources\app.asar')) "resources\app.asar present"
 Check (Test-Path (Join-Path $instDir 'resources\update-signing.pub')) "resources\update-signing.pub present"
+# The fuses of package.json (build.electronFuses) are in the installed exe too.
+node (Join-Path $PSScriptRoot '..\..\scripts\check-fuses.js') $instDir
+Check ($LASTEXITCODE -eq 0) "Electron fuses of the installed exe"
 Check (Test-Path (Join-Path $instDir 'resources\resources\bin\wireguard.dll')) "WireGuard DLL shipped (resources\resources\bin\wireguard.dll)"
 foreach ($f in $cfg.ExtraFiles) { Check (Test-Path (Join-Path $instDir $f)) "$f present" }
 Check (Test-Path $desktopLnk) "desktop shortcut $desktopLnk"
@@ -231,6 +234,40 @@ if ($Edition -eq 'pro') {
   Check ($LASTEXITCODE -eq 0) "gc-drive-sync relocated: exit 0 after putting Musik back ($rel)"
 }
 
+# ── Drive folder signed on, no Explorer: installing over it goes on, a real uninstall stops ─────
+# gc-drive-sync asks with the rights of the Explorer. Without one it cannot; an update must not mind (--updated), a real
+# uninstall stops with exit code 5 as long as a "GateControl Drive" is signed on here (a key stands for it).
+if ($Edition -eq 'pro') {
+  Write-Host "`n== No Explorer: install over the old version, uninstall refused"
+  $roots = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager'
+  $key = Join-Path $roots 'GateControlDrive!S-1-5-21-0-0-0-1!default'
+  $rootsThere = Test-Path $roots
+  $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+  $restartShell = (Get-ItemProperty $winlogon).AutoRestartShell
+  New-Item -Path $key -Force | Out-Null
+  try {
+    Set-ItemProperty $winlogon -Name AutoRestartShell -Value 0 -Type DWord
+    Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 3
+    Check (-not (Get-Process explorer -ErrorAction SilentlyContinue)) "no Explorer is running"
+    foreach ($args2 in @(@('/S'), @('/S', '--updated'))) {
+      $p = Start-Process -FilePath $setup -ArgumentList $args2 -Wait -PassThru
+      Check ($p.ExitCode -eq 0) "installer over the installed version ($args2): exit code 0 (got $($p.ExitCode))"
+      Check ((Test-Path $exe) -and (Test-Path $uninstaller)) "app installed after it ($args2)"
+      Check (Test-Path $key) "the Drive folder is still signed on ($args2)"
+    }
+    $p = Start-Process -FilePath $uninstaller -ArgumentList '/S', "_?=$instDir" -Wait -PassThru
+    Check ($p.ExitCode -eq 5) "uninstaller stops with exit code 5 (got $($p.ExitCode))"
+    Check ((Test-Path $exe) -and (Test-Path $desktopLnk)) "nothing removed by the refused uninstall"
+  } finally {
+    Remove-Item -Path $key -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $rootsThere) { Remove-Item -Path $roots -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($null -eq $restartShell) { Remove-ItemProperty $winlogon -Name AutoRestartShell -ErrorAction SilentlyContinue }
+    else { Set-ItemProperty $winlogon -Name AutoRestartShell -Value $restartShell -Type DWord }
+  }
+  # still without an Explorer, but nothing signed on: the uninstall below goes on
+}
+
 # ── Uninstall ────────────────────────────────────────────
 Write-Host "`n== Silent uninstall"
 $p = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
@@ -256,6 +293,8 @@ if ($Edition -eq 'pro') {
   schtasks /Query /TN GateControlProAutostart *> $null
   Check ($LASTEXITCODE -ne 0) "autostart task GateControlProAutostart removed by uninstall"
 }
+
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
 
 # Informational: leftovers outside the install dir (not failures).
 if (Test-Path $instDir) { Write-Host "Note: $instDir still exists: $((Get-ChildItem -Recurse $instDir | ForEach-Object FullName) -join ', ')" }

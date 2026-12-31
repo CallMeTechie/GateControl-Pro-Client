@@ -90,6 +90,34 @@ test.describe('GateDrop 1.5', () => {
     ]);
   });
 
+  test('received files: a type the app does not open has „Anzeigen“ only, with a sentence why', async ({ launchApp, mock }, testInfo) => {
+    const g = await mock.setGateDrop({ version: '1.5.0' });
+    const send = (name, data) => g.srv.addSend({ from: { name: 'Anna' }, items: [{ name, data: Buffer.from(data) }] });
+    const sends = [send('Plan.pdf', '%PDF'), send('Setup.appinstaller', 'x')];
+    g.srv.state.inbox.received = sends;
+    const { page, answerOpenDialogs, events } = await launchApp();
+    await setupWithApiKey(page, mock);
+    const root = await openGateDrop(page);
+    const folder = testInfo.outputPath('empfangen');
+    fs.mkdirSync(folder, { recursive: true });
+    await answerOpenDialogs([folder]);
+    await root.locator('.gd-side-acts .btn', { hasText: /^(Ändern …|Change …)$/ }).click();
+    await expect(root.locator('.gd-side-sub', { hasText: folder })).toBeVisible();
+
+    const row = (s) => root.locator(`.gd-row[data-id="${s.id}"]`);
+    const btn = (s, re) => row(s).locator('.gd-row-act .btn', { hasText: re });
+    for (const s of sends) {
+      await btn(s, /^(Speichern|Save)$/).click();
+      await expect(btn(s, /^(Anzeigen|Show)$/)).toBeVisible();
+    }
+    await expect(btn(sends[1], /^(Öffnen|Open)$/)).toHaveCount(0);
+    await expect(row(sends[1]).locator('.gd-row-hint')).toHaveText(/(nicht direkt geöffnet|not opened directly)/);
+    await expect(row(sends[0]).locator('.gd-row-hint')).toHaveCount(0);
+    await btn(sends[0], /^(Öffnen|Open)$/).click();
+    await expect.poll(() => events().filter((e) => e.type === 'shell.openPath').length).toBe(1);
+    await page.screenshot({ path: test.info().outputPath('gatedrop-received.png') });
+  });
+
   test('a send received through a push is acknowledged as soon as it is saved (not only by GET pending)', async ({ launchApp, mock }, testInfo) => {
     mock.setPush({ topics: [{ id: 'plugin:gatecontrol-gatedrop:received', label: 'GateDrop · Empfangen' }], items: [] });
     const g = await mock.setGateDrop({ version: '1.5.0' });

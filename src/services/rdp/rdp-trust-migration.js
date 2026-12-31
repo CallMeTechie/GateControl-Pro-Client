@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { systemExe, powershellEnv, PS_MODULES } = require('@gatecontrol/client-core/src/utils/windows-paths');
 
 /**
  * Startup migration that undoes two machine-wide trust changes made by
@@ -83,7 +84,7 @@ function parseRegDword(stdout, name) {
 async function removeGlobalAuthLevelOverride({ runCmd = defaultRunCmd, log }) {
   let stdout;
   try {
-    ({ stdout } = await runCmd('reg', ['query', TSC_KEY, '/v', OVERRIDE_VALUE], { timeout: 5000 }));
+    ({ stdout } = await runCmd(systemExe('reg'), ['query', TSC_KEY, '/v', OVERRIDE_VALUE], { timeout: 5000 }));
   } catch (err) {
     // reg.exe exits with 1 when the key or value does not exist.
     if (err && err.code === 1) return 'absent';
@@ -101,7 +102,7 @@ async function removeGlobalAuthLevelOverride({ runCmd = defaultRunCmd, log }) {
     return 'kept';
   }
 
-  await runCmd('reg', ['delete', TSC_KEY, '/v', OVERRIDE_VALUE, '/f'], { timeout: 5000 });
+  await runCmd(systemExe('reg'), ['delete', TSC_KEY, '/v', OVERRIDE_VALUE, '/f'], { timeout: 5000 });
   log.info(`Removed global ${OVERRIDE_VALUE}=0 set by an older GateControl version`);
   return 'removed';
 }
@@ -179,9 +180,9 @@ Write-Output ("total " + $removed)
 async function removeLegacySigningCert({ runCmd = defaultRunCmd, fsImpl = fs, userDataDir, log }) {
   const thumbprint = readLegacyThumbprint(fsImpl, userDataDir);
   const script = buildCertCleanupScript(thumbprint);
-  const { stdout } = await runCmd('powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    { timeout: 60000 });
+  const { stdout } = await runCmd(systemExe('powershell'),
+    ['-NoProfile', '-NonInteractive', '-Command', PS_MODULES + script],
+    { timeout: 60000, env: powershellEnv() });
 
   const m = String(stdout || '').match(/total\s+(\d+)/);
   if (!m) throw new Error(`unexpected cleanup output: ${String(stdout).slice(0, 120)}`);

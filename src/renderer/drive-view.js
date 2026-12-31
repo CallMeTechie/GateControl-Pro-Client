@@ -198,16 +198,22 @@
 		return s;
 	}
 
+	// names come from others: what is shown (text, title, labels, not the value of a field, not a file's content) goes
+	// through visible-name.js; every Drive view gets el and t from here
+	const seen = (v) => (root.GCVisibleName ? root.GCVisibleName.visible(String(v)) : String(v));
+	const SHOWN_ATTRS = ['title', 'aria-label', 'alt', 'placeholder'];
+	const seenT = (t) => (key, p) => { const s = t(key, p); return p && typeof s === 'string' ? seen(s) : s; };
+
 	/** el('div', { class, text, on: { click }, attrs… }, [children]) — text only via textContent. */
 	function el(tag, attrs, kids) {
 		const n = document.createElement(tag);
 		for (const [k, v] of Object.entries(attrs || {})) {
 			if (v === null || v === undefined || v === false) continue;
-			if (k === 'text') n.textContent = String(v);
+			if (k === 'text') n.textContent = tag === 'pre' || tag === 'code' ? String(v) : seen(v);
 			else if (k === 'class') n.className = v;
 			else if (k === 'on') for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn);
 			else if (k === 'value') n.value = v;
-			else n.setAttribute(k, v === true ? '' : String(v));
+			else n.setAttribute(k, v === true ? '' : SHOWN_ATTRS.includes(k) ? seen(v) : String(v));
 		}
 		for (const c of kids || []) if (c !== null && c !== undefined && c !== false && c !== '') n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
 		return n;
@@ -258,7 +264,7 @@
 			const first = body.querySelector('input, button, [tabindex="0"]');
 			(first || box).focus();
 		}, 0);
-		return { box, body, foot, close, setTitle: (s) => { h.textContent = s; }, get closed() { return closed; } };
+		return { box, body, foot, close, setTitle: (s) => { h.textContent = seen(s); }, get closed() { return closed; } };
 	}
 
 	// ── Folder picker ────────────────────────────────────
@@ -282,7 +288,7 @@
 	 */
 	function pickFolder(o) {
 		const api = o.api;
-		const t = o.t;
+		const t = seenT(o.t);
 		const remember = o.remember !== false;
 		return new Promise((resolve) => {
 			const P = { areas: null, folder: null, area: null, loading: true, error: null };
@@ -360,7 +366,7 @@
 					if (!areas.length) list.appendChild(el('div', { class: 'dv-pick-note', text: P.error || t('drive.picker.none') }));
 					for (const a of areas) list.appendChild(row(DS.areaLabel(a, t), DS.areaHint(a, t), AREA_ICON[a.kind] || 'folder', () => browse(a.rootId)));
 				} else {
-					path.textContent = DS.pickerPath(P.folder, P.area, t);
+					path.textContent = seen(DS.pickerPath(P.folder, P.area, t));
 					const cr = P.folder.crumbs || [];
 					const parent = cr.length > 1 ? cr[cr.length - 2].id : null;
 					list.appendChild(el('button', { type: 'button', class: 'dv-pick-row is-back', on: { click: () => browse(parent) } }, [
@@ -407,7 +413,7 @@
 	 */
 	function mount(o) {
 		const api = o.api;
-		const t = o.t;
+		const t = seenT(o.t);
 		const now = typeof o.now === 'function' ? o.now : () => Date.now();
 		const locale = () => o.getLocale();
 		const toast = typeof o.toast === 'function' ? o.toast : () => {};

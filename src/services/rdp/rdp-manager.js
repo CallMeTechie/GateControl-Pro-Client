@@ -1,6 +1,7 @@
 'use strict';
 
 const { execFile } = require('child_process');
+const { systemExe } = require('@gatecontrol/client-core/src/utils/windows-paths');
 const net = require('net');
 const fs = require('fs');
 const EventEmitter = require('events');
@@ -85,7 +86,7 @@ class RdpManager extends EventEmitter {
     this.t = typeof t === 'function' ? t : null;
     const creds = this.credentialHandler;
     this.mstsc = {
-      launch: (args, done) => execFile('mstsc.exe', args, { windowsHide: false }, done),
+      launch: (args, done) => execFile(systemExe('mstsc'), args, { windowsHide: false }, done),
       store: (target, u, p, d) => creds.storeCredentials(target, u, p, d),
       clear: (target) => creds.clearCredentials(target),
       ...(mstsc || {}),
@@ -810,9 +811,6 @@ class RdpManager extends EventEmitter {
 
     // Cleanup any orphaned temp files
     this.configBuilder.cleanupAll();
-
-    // Clear any lingering TERMSRV credentials
-    this.credentialHandler.clearAllGateControlCredentials();
   }
 
   // ══════════════════════════════════════════════════════════

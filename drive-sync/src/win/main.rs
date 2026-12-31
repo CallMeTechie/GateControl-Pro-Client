@@ -71,8 +71,8 @@ fn parse(argv: &[String]) -> Result<Args, String> {
 }
 
 /// Argumente für das Kind von `launch` (ohne `launch`).
-fn child_args(a: &Args) -> Vec<String> {
-    let mut v = vec!["run".to_string()];
+fn child_args(a: &Args, cmd: &str) -> Vec<String> {
+    let mut v = vec![cmd.to_string()];
     if let Some(p) = a.parent {
         v.extend(["--parent-pid".into(), p.to_string()]);
     }
@@ -127,19 +127,43 @@ pub fn run() -> i32 {
                 Err(_) => 1,
             };
         }
-        "launch" => match launch::plan(&child_args(&args)) {
+        // `run` aus einem erhöhten Prozess ist dasselbe wie `launch`
+        "launch" | "run" => match launch::plan(&child_args(&args, "run"), true) {
             Ok(launch::Plan::Child(c)) => return launch::supervise(c, args.parent),
-            Ok(launch::Plan::InProcess { elevated, why }) => return serve_main(args, elevated, Some(why)),
-            Err(e) => {
-                let code = if e.starts_with("wrong_user") { "wrong_user" } else { "launch" };
+            Ok(launch::Plan::InProcess { elevated, why }) => {
+                let note = (args.cmd == "launch").then_some(why);
+                return serve_main(args, elevated, note);
+            }
+            Err((code, e)) => {
                 out(json!({ "event": "error", "code": code, "message": e }));
                 return 1;
             }
         },
         _ => {}
     }
-    let elevated = launch::self_elevated();
-    serve_main(args, elevated, None)
+    // `unregister`, `relocated` (Deinstallation, Aufräumen): aus einem erhöhten Prozess ebenfalls nur mit Benutzerrechten
+    match launch::plan(&child_args(&args, &args.cmd), false) {
+        Ok(launch::Plan::InProcess { elevated, .. }) => serve_main(args, elevated, None),
+        Ok(launch::Plan::Child(c)) => launch::relay(c),
+        Err((code, e)) => cannot_ask(&args, code, &e),
+    }
+}
+
+/// `unregister` / `relocated` ließ sich nicht mit Benutzerrechten starten. Ohne Sync-Root auf diesem PC ist nichts zu tun;
+/// sonst Exit-Code 5: Der Deinstaller hält an, statt Platzhalter ohne Programm zurückzulassen.
+fn cannot_ask(args: &Args, code: &str, message: &str) -> i32 {
+    let none = !syncroot::any_registered(&args.root.clone().unwrap_or_else(default_root));
+    let mut v = if args.cmd == "unregister" { json!({ "unregistered": none }) } else { json!({ "relocated": [] }) };
+    if !none {
+        v["error"] = json!(message);
+        v["code"] = json!(code);
+    }
+    out(v);
+    if none {
+        0
+    } else {
+        5
+    }
 }
 
 /// `run` (oder `launch` im selben Prozess).
