@@ -333,12 +333,12 @@
 ; Von ausserhalb des Subnetzes bleibt der Port zu.
 ; ======================================================================
 !macro GC_GATEDROP_FIREWALL_ADD
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${GC_GATEDROP_RULE}"'
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="${GC_GATEDROP_RULE}" dir=in action=allow protocol=TCP localport=${GC_GATEDROP_PORT} remoteip=localsubnet profile=any program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" enable=yes'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${GC_GATEDROP_RULE}"'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${GC_GATEDROP_RULE}" dir=in action=allow protocol=TCP localport=${GC_GATEDROP_PORT} remoteip=localsubnet profile=any program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" enable=yes'
 !macroend
 
 !macro GC_GATEDROP_FIREWALL_REMOVE
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${GC_GATEDROP_RULE}"'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${GC_GATEDROP_RULE}"'
 !macroend
 
 ; "Senden an -> GateDrop": die App legt GateDrop.lnk im SendTo-Ordner des
@@ -406,11 +406,11 @@
   ; Programmpfad ueber ${APP_EXECUTABLE_FILENAME} (von electron-builder aus
   ; productName/executableName abgeleitet, hier "GateControl Pro Client.exe"),
   ; damit er nicht erneut vom echten Dateinamen abweicht.
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="GateControl Pro WireGuard"'
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="GateControl Pro WireGuard" dir=out action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" enable=yes'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="GateControl Pro WireGuard"'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="GateControl Pro WireGuard" dir=out action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" enable=yes'
 
   ; Allow mstsc.exe outbound (usually already allowed, but ensure)
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="GateControl Pro RDP" dir=out action=allow program="%SystemRoot%\system32\mstsc.exe" enable=yes'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="GateControl Pro RDP" dir=out action=allow program="%SystemRoot%\system32\mstsc.exe" enable=yes'
 
   ; GateDrop: eingehend TCP 47731, nur aus dem lokalen Subnetz
   !insertmacro GC_GATEDROP_FIREWALL_ADD
@@ -432,7 +432,7 @@
     ; Autostart-Aufgabe, die die App beim Aktivieren von "Mit Windows
     ; starten" anlegt (schtasks, weil die App Adminrechte braucht). Bei einem
     ; Update bleibt sie erhalten: Der Pfad zur Exe aendert sich nicht.
-    nsExec::ExecToLog 'schtasks /Delete /F /TN "GateControlProAutostart"'
+    nsExec::ExecToLog '"$SYSDIR\schtasks.exe" /Delete /F /TN "GateControlProAutostart"'
 
     ; Ordner fuer heruntergeladene Updates (core utils/admin-dir.js). Bei einem
     ; Update bleibt er: Der neue Installer laeuft gerade daraus.
@@ -463,14 +463,11 @@
   ${EndIf}
 
   ; Remove firewall rules
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="GateControl Pro WireGuard"'
-  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="GateControl Pro RDP"'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="GateControl Pro WireGuard"'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="GateControl Pro RDP"'
   ; GateDrop-Freigabe (customInstall legt sie bei einem Update neu an)
   !insertmacro GC_GATEDROP_FIREWALL_REMOVE
 
-  ; Cleanup any stale TERMSRV credentials
-  nsExec::ExecToLog 'cmd /c "for /f "tokens=2 delims= " %a in (''cmdkey /list ^| findstr TERMSRV'') do cmdkey /delete:%a"'
-
   ; Cleanup temp RDP files
-  nsExec::ExecToLog 'cmd /c "del /q %TEMP%\gatecontrol_rdp_*.rdp 2>nul"'
+  Delete "$TEMP\gatecontrol_rdp_*.rdp"
 !macroend
