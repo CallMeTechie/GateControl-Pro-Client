@@ -259,7 +259,8 @@ if (protocol && typeof protocol.registerSchemesAsPrivileged === 'function') {
 const crypto = require('crypto');
 const fsSync = require('fs');
 const { execFile: _execFile } = require('child_process');
-const { isInstalled, noUserFiles } = require('./installed');
+const { isInstalled } = require('@gatecontrol/client-core/src/utils/windows-paths');
+const { noUserFiles } = require('./no-user-files');
 const { promisify: _promisify } = require('util');
 const execFileAsync = _promisify(_execFile);
 // what the tray shows for an RDP session (its name, the address only without one; same as the window)
