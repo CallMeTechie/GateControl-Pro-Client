@@ -1,9 +1,9 @@
 {
   "repository": "CallMeTechie/gatecontrol",
-  "commit": "64f342e7edb5be44d00599fe0610f09fe52d0e32",
+  "commit": "0401b6afd70ddccec1e4fa05a75dc11c7de3db6c",
   "sha256": {
-    "src/renderer/vendor/remote-files/remote-files-kit.js": "23b335837c0d3069c67916376289348d5356256579557794d9d7a8dbbda06aa1",
-    "src/renderer/vendor/remote-files/remote-files.js": "3f86c8eeca89bf4269f1c0796af6245e9f0fbb541ce123a1dc2cafa3d74cc669",
+    "src/renderer/vendor/remote-files/remote-files-kit.js": "e5fa360e137f84d93185995a66105098adffde87675be2bfae77f56f12ea837c",
+    "src/renderer/vendor/remote-files/remote-files.js": "8a7dfb26ab345efdb3a3c544d9c7c1b5ab0094fdeecc80d8020e85c3b16fe86a",
     "src/renderer/vendor/remote-files/remote-files.css": "6b997d10de540146b957d54bcf127b1a881386078ec94078f62acd6c64306a78",
     "src/i18n/remote-files.de.json": "24ca012d1b577860a21ebc2e9adb144ff15de4dc60c159ae404b1f632f169bed",
     "src/i18n/remote-files.en.json": "c86b250e14b347051ac47b5959f6a001305f42bdb3125be367b4a8eda3e2bdab"
