@@ -184,9 +184,9 @@ test('every text of the window exists in German and English', () => {
   }
 });
 
-test('terminal window: CSP default-src self, xterm 5.5.0 from the app package', () => {
+test('terminal window: CSP default-src self (pictures of „Dateien“ from the memory), xterm 5.5.0 from the app package', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'terminal.html'), 'utf8');
-  assert.match(html, /content="default-src 'self'"/);
+  assert.match(html, /content="default-src 'self'; img-src 'self' blob:"/);
   assert.doesNotMatch(html, /https?:\/\//);
   assert.doesNotMatch(html, /<script>(?!<\/script>)/, 'no inline script');
   const x = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'vendor', 'xterm', 'xterm.js'), 'utf8');

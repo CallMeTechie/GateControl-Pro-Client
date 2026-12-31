@@ -2,10 +2,12 @@
 <html lang="de">
 <head>
 	<meta charset="UTF-8">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:">
 	<title>GateControl – Terminal</title>
 	<link rel="stylesheet" href="vendor/xterm/xterm.css">
 	<link rel="stylesheet" href="styles/terminal.css">
+	<link rel="stylesheet" href="vendor/remote-files/remote-files.css">
+	<link rel="stylesheet" href="styles/terminal-files.css">
 </head>
 <body>
 	<!-- Fernzugriff stage 3: one window for all SSH sessions, a tab each (xterm.js 5.5.0 from the app package) -->
@@ -19,11 +21,12 @@
 			<span class="bar-name" id="bar-name"></span>
 			<span class="bar-meta" id="bar-meta"></span>
 			<span class="grow"></span>
-			<span class="font-ctl">
+			<span class="font-ctl" id="font-ctl">
 				<button class="tbtn" id="font-minus" type="button">−</button>
 				<span class="font-val" id="font-val"></span>
 				<button class="tbtn" id="font-plus" type="button">+</button>
 			</span>
+			<button class="tbtn tbtn-files" id="btn-files" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span id="btn-files-text"></span></button>
 			<button class="tbtn" id="btn-copy" type="button"></button>
 			<button class="tbtn" id="btn-paste" type="button"></button>
 			<button class="tbtn tbtn-danger" id="btn-disconnect" type="button"></button>
@@ -35,8 +38,7 @@
 		<div class="status" id="statusbar">
 			<span class="st-dot" id="st-dot"></span>
 			<span id="st-state"></span>
-			<span class="st-sep">·</span>
-			<span>xterm-256color</span>
+			<span id="st-term"><span class="st-sep">·</span> xterm-256color</span>
 			<span class="grow"></span>
 			<span id="st-count"></span>
 		</div>
@@ -66,6 +68,9 @@
 	<script src="vendor/xterm/xterm.js"></script>
 	<script src="vendor/xterm/addon-fit.js"></script>
 	<script src="terminal-state.js"></script>
+	<script src="vendor/remote-files/remote-files-kit.js"></script>
+	<script src="vendor/remote-files/remote-files.js"></script>
+	<script src="terminal-files.js"></script>
 	<script src="terminal.js"></script>
 </body>
 </html>

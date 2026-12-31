@@ -76,6 +76,7 @@ const SVG_ICONS = {
 	monitor: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
 	play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>',
 	wol: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
+	folder: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
 	external: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
 	trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
 	close: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
@@ -1388,7 +1389,7 @@ function renderSshDetail(detail, d) {
 	}
 	detail.appendChild(card);
 
-	if (sshOpenError && sshOpenError.id === d.id) detail.appendChild(h('div', 'note note-err', t('remoteTerm.openError', { code: sshOpenError.code })));
+	if (sshOpenError && sshOpenError.id === d.id) detail.appendChild(h('div', 'note note-err', t(sshOpenError.files ? 'remoteTerm.filesError' : 'remoteTerm.openError', { code: sshOpenError.code })));
 	const go = iconButton('btn btn-pri', 'play', t(RTS.buttonKey(c, pick)));
 	go.id = 'ssh-connect';
 	go.style.alignSelf = 'flex-start';
@@ -1405,7 +1406,21 @@ function renderSshDetail(detail, d) {
 		}
 		renderRdp();
 	});
-	detail.appendChild(go);
+	if (!d.files) { detail.appendChild(go); return; }
+	// the files alone, in a tab of the terminal window (only when GateControl, the plugin and the right offer them)
+	const row = h('div');
+	row.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px';
+	const files = iconButton('btn btn-sec', 'folder', t('remoteTerm.files'));
+	files.id = 'ssh-files';
+	files.addEventListener('click', async () => {
+		sshOpenError = null;
+		const r = await remoteTermApi.files({ deviceId: d.id, deviceName: d.name }).catch(() => ({ error: 'failed' }));
+		if (!r || !r.error) return;
+		sshOpenError = { id: d.id, code: r.error, files: true };
+		renderRdp();
+	});
+	row.append(go, files);
+	detail.appendChild(row);
 }
 
 // ── Fernzugriff 1.8: tmux sessions and windows to end (design section 8, T1–T4) ──

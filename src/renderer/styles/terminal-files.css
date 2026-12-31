@@ -1,0 +1,52 @@
+/* „Dateien“ in the terminal window: the file list of the server (vendor/remote-files/remote-files.css) in the colours of
+   the app and at its place beside the terminal, as in the approved mockups. */
+.rf {
+	--surface: var(--panel); --surface-2: var(--panel2); --surface-3: color-mix(in srgb, var(--panel2) 60%, var(--line)); --line-2: var(--line2);
+	--teal: var(--acc); --teal-dim: var(--acc); --teal-soft: color-mix(in srgb, var(--acc) 14%, var(--panel)); --btn-text: var(--acc-on);
+	--red: var(--err); --red-bg: var(--err-bg); --blue: var(--info); --amber: var(--warn); --green: var(--acc);
+	--bg-overlay: var(--scrim); --modal-shadow: var(--shadow); --font-body: var(--font-ui);
+	box-sizing: border-box;
+}
+.rf *, .rf *::before, .rf *::after { box-sizing: border-box; }
+
+/* the terminal gives up the right half */
+.files { position: absolute; inset: 0 0 0 auto; z-index: 6; width: 53%; border-left: 1px solid var(--line); }
+.stage.has-files .term, .stage.has-files > .ov, .stage.has-files > .banner { right: 53%; }
+.stage.has-files > .hint { left: 23.5%; }
+.stage.files-only { background: var(--bg); }
+.stage.files-only .files { width: 100%; border-left: 0; }
+@media (max-width: 800px) { .files { width: 100%; border-left: 0; } }
+.tbtn-files { display: inline-flex; align-items: center; gap: 6px; }
+.tbtn-files svg { width: 14px; height: 14px; }
+.tbtn-files[aria-pressed="true"] { background: color-mix(in srgb, var(--acc) 16%, var(--panel)); border-color: var(--acc); }
+
+/* one line for the way and the buttons; name of the device and „Schließen“ stand in the bar of the window already */
+.files.rf { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(5, auto) minmax(0, 1fr) auto auto; }
+.files.rf > * { grid-column: 1 / -1; }
+.files.rf > .rf-root { grid-row: 1; }
+.files.rf > .rf-crumbs { grid-row: 2; grid-column: 1; align-self: center; padding: 8px 10px 8px 12px; }
+.files.rf > .rf-head { grid-row: 2; grid-column: 2; padding: 6px 8px; background: none; border: 0; }
+.files.rf > .rf-head > :is(.rf-title, .rf-back, .rf-x) { display: none; }
+.files.rf > .rf-gate { grid-row: 3; }
+.files.rf > .rf-tools { grid-row: 4; }
+.files.rf > .rf-main { grid-row: 6; }
+.files.rf > .rf-edit { grid-row: 2 / 7; }
+.files.rf > .rf-ups { grid-row: 7; max-height: 40vh; }
+.files.rf > .rf-foot { grid-row: 8; }
+.files.rf > .rf-menu { grid-area: auto; }
+.files .rf-main:focus { outline: none; }
+.files .rf-dlg { font: 14px/1.45 var(--font-ui); }
+.files button.rf-ib, .files span.rf-ib { width: 32px; height: 32px; }
+
+.files .rf-btn.is-pri, [data-theme="dark"] .files .rf-btn.is-pri { background: var(--acc); color: var(--acc-on); }
+.files .rf-ic.is-folder, [data-theme="dark"] .files .rf-ic.is-folder { background: color-mix(in srgb, var(--warn) 16%, var(--panel)); color: var(--warn); }
+.files .rf-ic.is-image { background: color-mix(in srgb, var(--info) 16%, var(--panel)); }
+.files .rf-menu { max-height: calc(100% - 8px); overflow-y: auto; }
+.files.rf .rf-menu button { min-height: 33px; }
+.files.rf .rf-btn { min-height: 33px; }
+.files.rf .rf-row { min-height: 40px; }
+.files.rf .rf-row.is-head { min-height: 34px; }
+#st-term { display: inline-flex; gap: 8px; }
+.files .rf-menu kbd { margin-left: auto; padding-left: 18px; color: var(--faint); font: 400 11.5px var(--font-mono); }
+.files .rf-up > p.rf-note { margin: 0 0 6px; }
+.files .rf-up .rf-link { min-height: 30px; font-size: 13px; }

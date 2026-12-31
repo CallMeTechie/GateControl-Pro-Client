@@ -24,6 +24,7 @@ function coreDir() {
 
 const PLUGIN = '/api/v1/client/plugins/gatecontrol-remote/';
 const TOKEN = '/api/v1/client/remote/term-token';
+const FILES = '/api/v1/client/remote/files/'; // files-server.js of the core, after srv.withFiles()
 const WS = '/api/v1/remote/ssh-tunnel';
 
 async function createTerm() {
@@ -35,13 +36,15 @@ async function createTerm() {
     srv,
     entry: () => ({ id: 'gatecontrol-remote', name: 'Fernzugriff', version: '1.5.0', tab: null }),
     /** → true when the request was ours (answered asynchronously). */
-    handle({ method, url, raw }, res) {
-      if (!url.pathname.startsWith(PLUGIN) && url.pathname !== TOKEN) return false;
-      const fwd = http.request(`${srv.url}${url.pathname}${url.search}`, { method, headers: { 'content-type': 'application/json', 'content-length': String(raw.length) } }, (r) => {
-        res.writeHead(r.statusCode, { 'content-type': r.headers['content-type'] || 'application/json' });
+    handle({ method, url, raw, headers = {} }, res) {
+      const ref = headers['x-gc-remote-ref'];
+      if (!url.pathname.startsWith(PLUGIN) && url.pathname !== TOKEN && !(srv.files && url.pathname.startsWith(FILES))) return false;
+      const fwd = http.request(`${srv.url}${url.pathname}${url.search}`, { method, headers: { 'content-type': 'application/json', 'content-length': String(raw.length), ...(ref ? { 'x-gc-remote-ref': ref } : {}) } }, (r) => {
+        res.writeHead(r.statusCode, { 'content-type': r.headers['content-type'] || 'application/json', ...(r.headers['content-length'] ? { 'content-length': r.headers['content-length'] } : {}) });
+        r.on('error', () => res.destroy()); // cut off there, cut off here
         r.pipe(res);
       });
-      fwd.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+      fwd.on('error', () => { if (ref || res.headersSent) { res.destroy(); return; } res.writeHead(502); res.end(); });
       fwd.end(raw);
       return true;
     },

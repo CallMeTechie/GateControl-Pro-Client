@@ -61,6 +61,8 @@ api.remoteTerm = {
   tmuxKillDetached: (deviceId, ids) => ipcRenderer.invoke('remote-term:tmux-kill-detached', deviceId, ids),
   /** { deviceId, deviceName, tmux: { attach } | { create } | null, recording, record } → opens the terminal window */
   open: (o) => ipcRenderer.invoke('remote-term:open', o),
+  /** { deviceId, deviceName } → a tab with the files of the device, without a terminal */
+  files: (o) => ipcRenderer.invoke('remote-files:open', o),
   list: () => ipcRenderer.invoke('remote-term:list'),
   /** Brings the terminal window to the front (with id: that tab). */
   focus: (id) => ipcRenderer.invoke('remote-term:focus', id),

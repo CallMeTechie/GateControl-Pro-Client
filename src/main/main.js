@@ -1516,6 +1516,12 @@ function initializeServices() {
       getMainWindow: () => mainWindow,
       showMain: () => { showWindow(); mainWindow?.webContents.send('navigate', 'rdp'); },
       getTheme: () => resolvedAppTheme(),
+      // „Dateien“ (core RemoteFiles): „Downloads“ and the window for choosing files are those of the person signed in
+      dialog, shell,
+      downloads: () => userPath('downloads'),
+      startDir: () => require('@gatecontrol/client-core/src/utils/user-folders').dialogPath('documents'),
+      fileTexts: () => (getLocale() === 'en' ? require('../i18n/remote-files.en.json') : require('../i18n/remote-files.de.json')),
+      locale: () => (getLocale() === 'en' ? 'en' : 'de'),
     }) : null;
   } catch (err) {
     log.warn('SSH terminal not available:', err.message);

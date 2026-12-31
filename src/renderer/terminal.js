@@ -5,7 +5,8 @@
  * it. Copy and paste like Windows Terminal: selecting does not copy by itself, Strg+C stays the shell's interrupt,
  * Strg+Umschalt+C / V / A copy, paste and select all; the font with Strg+wheel, Strg+Plus/Minus/0 or the buttons
  * (9…28 px, one size for all devices). Pasting more than one line asks first. The context menu (right click) holds
- * the same. Only window.gcTerm (terminal-preload.js) talks to the main process; nothing here is logged.
+ * the same. „Dateien“ puts the files of the device beside the terminal (terminal-files.js), each tab its own; a tab can
+ * hold files alone. Only window.gcTerm (terminal-preload.js) talks to the main process; nothing here is logged.
  */
 'use strict';
 
@@ -49,7 +50,8 @@
 	let fontMin = 9;
 	let fontMax = 28;
 	let askPaste = true;
-	/** id → { status?, pending?, term?, fit?, el } */
+	let F = null; // files: { texts, lang, drops } of term:init, null: this app has none
+	/** id → { status?, pending?, only?, term?, fit?, el, files?: { el, area, open } } */
 	const tabs = new Map();
 	let active = null;
 	let dialogFor = null; // what the open dialog is about
@@ -100,7 +102,10 @@
 			tabs.set(status.id, tab);
 			if (!active) active = status.id;
 		}
+		// the terminal ended: the files beside it may have ended with it
+		const ended = tab.status && tab.status.state !== status.state && ['exited', 'failed'].includes(status.state);
 		tab.status = status;
+		if (ended && tab.files) tab.files.area.look();
 		ensureTerminal(tab);
 		render();
 	}
@@ -110,6 +115,7 @@
 		if (!tab) return;
 		if (tab.term) tab.term.dispose();
 		if (tab.el) tab.el.remove();
+		if (tab.files) { tab.files.area.gone(); tab.files.el.remove(); }
 		tabs.delete(id);
 		if (active === id) active = tabs.size ? [...tabs.keys()][tabs.size - 1] : null;
 		if (dialogFor && dialogFor.id === id) closeDialog();
@@ -119,10 +125,18 @@
 
 	function select(id) {
 		if (!tabs.has(id)) return;
+		// a question of the file list is open: its tab stays in front until it is answered
+		if (id !== active && document.querySelector('dialog[open]')) { later = id; return; }
 		active = id;
 		api.select(id);
 		render();
 	}
+
+	let later = null;
+	document.addEventListener('close', (ev) => {
+		if (ev.target.contains($('dlg'))) document.body.appendChild($('dlg')); // it goes with its question
+		if (later && !document.querySelector('dialog[open]')) { const id = later; later = null; select(id); }
+	}, true);
 
 	function current() { return active ? tabs.get(active) : null; }
 
@@ -138,7 +152,7 @@
 			b.setAttribute('role', 'tab');
 			b.setAttribute('aria-selected', String(tab.id === active));
 			const dot = document.createElement('span');
-			dot.className = 'tdot t-' + (tab.pending ? 'warn' : S.tone(tab.status));
+			dot.className = 'tdot t-' + (tab.pending ? 'warn' : tab.only ? 'ok' : S.tone(tab.status));
 			b.appendChild(dot);
 			if (tab.status && tab.status.recording && tab.status.state === 'ready') {
 				const r = document.createElement('span');
@@ -148,7 +162,7 @@
 			}
 			const name = document.createElement('span');
 			name.className = 'tname';
-			name.textContent = tab.pending ? tab.pending.deviceName : S.tabLabel(tab.status);
+			name.textContent = tab.pending ? tab.pending.deviceName : tab.only ? `${tab.only.deviceName} · ${T.files}` : S.tabLabel(tab.status);
 			b.appendChild(name);
 			const x = document.createElement('span');
 			x.className = 'tclose';
@@ -162,24 +176,93 @@
 		for (const tab of tabs.values()) if (tab.el) tab.el.hidden = tab.id !== active;
 		const tab = current();
 		const s = tab && tab.status;
-		$('bar-name').textContent = tab ? (tab.pending ? tab.pending.deviceName : s.deviceName) : '';
+		$('bar-name').textContent = tab ? (tab.pending || tab.only || s).deviceName : '';
 		$('bar-meta').textContent = s ? S.meta(s) : '';
 		const rec = !!(s && s.recording && s.state === 'ready');
 		$('bar-rec').hidden = !rec;
 		$('bar-rec-text').textContent = T.recording;
 		$('font-val').textContent = `${font} px`;
-		$('st-state').textContent = s ? S.stateText(s, T) : '';
-		$('st-dot').className = 'st-dot t-' + (s ? S.tone(s) : 'off');
+		const only = !!(tab && tab.only);
+		$('st-state').textContent = s ? S.stateText(s, T) : only ? T.files : '';
+		$('st-dot').className = 'st-dot t-' + (s ? S.tone(s) : only ? 'ok' : 'off');
+		for (const id of ['font-ctl', 'btn-copy', 'btn-paste', 'st-term']) $(id).hidden = only;
+		$('btn-disconnect').textContent = only ? T.closeTab : T.disconnect;
+		renderFiles(tab);
 		$('st-count').textContent = S.fill(T.sessions, { n: tabs.size });
 		$('tmux-banner').hidden = !(s && s.state === 'ready' && s.tmuxMissing);
 		$('tmux-banner').textContent = T.tmuxMissing;
 		renderOverlay(tab);
 		if (tab && tab.fit && !tab.el.hidden) {
 			requestAnimationFrame(() => { try { tab.fit.fit(); } catch { /* not visible */ } });
-			if (S.canType(s)) tab.term.focus();
+			// not away from the file list, nor from a question of it
+			if (S.canType(s) && !(document.activeElement && document.activeElement.closest('.files, dialog'))) tab.term.focus();
 		}
 		renderDialogFor(tab);
 	}
+
+	// ── Files ──
+
+	const hasFiles = (tab) => !!(F && tab && (tab.only || (tab.status && tab.status.files)));
+
+	function renderFiles(tab) {
+		const open = !!(tab && tab.files && tab.files.open);
+		$('btn-files').hidden = !hasFiles(tab) || !!tab.only;
+		$('btn-files').setAttribute('aria-pressed', String(open));
+		$('stage').classList.toggle('has-files', open);
+		$('stage').classList.toggle('files-only', !!(tab && tab.only));
+		for (const x of tabs.values()) {
+			if (!x.files) continue;
+			const on = x === tab && x.files.open;
+			x.files.el.hidden = !on;
+			x.files.area.shows(on);
+		}
+	}
+
+	function showFiles(tab, on) {
+		if (!hasFiles(tab)) return;
+		if (!tab.files) {
+			const el = document.createElement('section');
+			el.className = 'files';
+			el.setAttribute('aria-label', T.files);
+			$('stage').appendChild(el);
+			tab.files = { el, open: true, area: null };
+			tab.files.area = window.GCTermFiles.mount({
+				tab: tab.id, host: el, title: (tab.only || tab.status).deviceName, texts: F.texts, lang: F.lang, drops: F.drops,
+				insert: tab.only || tab.status.view ? undefined : (text) => insert(tab, text),
+				onClose: () => { if (tab.only) return; tab.files.open = false; render(); if (tab.term) tab.term.focus(); },
+			});
+		}
+		tab.files.open = on;
+		render();
+		if (on) tab.files.area.focus();
+	}
+
+	/** A path into the line that is being typed. A control character could end the line: such a text is never taken. */
+	function insert(tab, text) {
+		// eslint-disable-next-line no-control-regex
+		if (typeof text !== 'string' || !text || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(text) || !tab.term || !S.canType(tab.status)) return false;
+		tab.term.paste(text);
+		return true;
+	}
+
+	$('btn-files').addEventListener('click', () => {
+		const tab = current();
+		if (!tab) return;
+		// closing asks when somebody works as administrator, and then calls onClose
+		if (tab.files && tab.files.open) tab.files.area.close(); else showFiles(tab, true);
+	});
+
+	function addOnly(o) {
+		if (!F || tabs.has(o.id)) return;
+		const tab = { id: o.id, only: { deviceName: o.deviceName } };
+		tabs.set(o.id, tab);
+		select(o.id);
+		if (active !== o.id && !later) active = o.id;
+		showFiles(tab, true);
+		if (active !== o.id) render();
+	}
+
+	const filesBusy = (tab) => !!(tab && tab.files && tab.files.area.busy());
 
 	function renderOverlay(tab) {
 		const old = document.querySelector('.ov');
@@ -243,6 +326,8 @@
 			row.appendChild(btn);
 		}
 		dialogFor = about || null;
+		// over a question of the file list: only inside it can anybody see and press this one
+		(document.querySelector('dialog[open]') || document.body).appendChild($('dlg'));
 		$('dlg').hidden = false;
 		const first = row.querySelector('.btn-pri') || row.querySelector('.btn');
 		if (first) first.focus();
@@ -254,7 +339,8 @@
 		clearInterval(tick);
 		tick = null;
 		const tab = current();
-		if (tab && tab.term && S.canType(tab.status)) tab.term.focus();
+		if (tab && tab.files && tab.files.open) tab.files.area.focus();
+		else if (tab && tab.term && S.canType(tab.status)) tab.term.focus();
 	}
 
 	const p = (text, cls) => { const e = document.createElement('p'); e.textContent = text; if (cls) e.className = cls; return e; };
@@ -338,6 +424,14 @@
 	}
 
 	function askDisconnect(tab) {
+		if (filesBusy(tab)) {
+			dialog({
+				label: (tab.only || tab.status).deviceName, title: T.filesBusyTitle, about: { kind: 'leave', id: tab.id }, body: [p(T.filesBusyText)],
+				actions: [{ label: T.cancel, primary: true, run: closeDialog }, { label: T.filesClose, danger: true, id: 'files-leave', run: () => { closeDialog(); api.close(tab.id); drop(tab.id); } }],
+			});
+			return;
+		}
+		if (tab.only) { api.close(tab.id); drop(tab.id); return; }
 		if (tab.pending) { api.close(tab.id); drop(tab.id); return; }
 		const s = tab.status;
 		if (!s || !['connecting', 'hostkey', 'ready', 'reconnecting'].includes(s.state)) { api.close(tab.id); drop(tab.id); return; }
@@ -488,6 +582,7 @@
 		document.querySelectorAll('kbd').forEach((e) => { e.textContent = e.textContent.replace('Strg+Umschalt', T.keyCtrlShift || 'Strg+Umschalt').replace(/^Strg\+(?!Umschalt)/, (T.keyCtrl || 'Strg') + '+'); });
 		$('btn-copy').textContent = T.copy;
 		$('btn-paste').textContent = T.paste;
+		$('btn-files-text').textContent = T.files;
 		$('btn-disconnect').textContent = T.disconnect;
 		$('tab-add').setAttribute('aria-label', T.add);
 		$('tab-add').title = T.add;
@@ -499,7 +594,18 @@
 	api.onData(({ id, data }) => { const tab = tabs.get(id); if (tab && tab.term) tab.term.write(data); });
 	api.onPending(addPending);
 	api.onFocus(({ id }) => select(id));
+	if (window.gcFiles) window.gcFiles.onTab(addOnly);
 	api.onClosing(({ count }) => {
+		const busy = [...tabs.values()].some(filesBusy);
+		if (!count && !busy) { api.closeAll(); return; }
+		if (busy) {
+			dialog({
+				title: T.filesBusyTitle, about: { kind: 'close' },
+				body: [p(T.filesBusyText), ...(count ? [p(T.closeAllText)] : [])],
+				actions: [{ label: T.cancel, primary: true, run: closeDialog }, { label: T.filesClose, danger: true, id: 'close-all', run: () => { closeDialog(); api.closeAll(); } }],
+			});
+			return;
+		}
 		dialog({
 			title: S.fill(T.closeAllTitle, { n: count }), about: { kind: 'close' },
 			body: [p(T.closeAllText)],
@@ -515,8 +621,10 @@
 		askPaste = init.askPaste !== false;
 		if (init.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
 		applyTexts();
+		F = init.files && window.GCTermFiles ? init.files : null;
 		for (const s of init.sessions || []) upsert(s);
 		for (const pd of init.pending || []) addPending(pd);
+		for (const o of (F && F.tabs) || []) addOnly(o);
 		if (init.focus && tabs.has(init.focus)) select(init.focus);
 		render();
 	});
