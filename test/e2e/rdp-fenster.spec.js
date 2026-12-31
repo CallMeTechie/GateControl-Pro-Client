@@ -231,8 +231,8 @@ test.describe('Remotedesktop im GateControl-Fenster', () => {
     await app.evaluate(() => { globalThis.__gcE2E.rdpHostFake.windows = [{ target: '127.0.0.1', type: 2, user: 'chef', own: false }]; });
 
     await connect();
-    await expect(page.locator('#rdp-saved-text')).toHaveText('Für dieses Gerät ist in Windows schon ein Kennwort gespeichert (Benutzer chef). Welches benutzen?');
-    await expect(page.locator('#rdp-saved-note')).toContainText('wird das gespeicherte in Windows gelöscht');
+    await expect(page.locator('#rdp-saved-text')).toHaveText('Für Geräte hinter diesem Gateway ist in Windows schon ein Kennwort gespeichert (Benutzer chef). Windows unterscheidet diese Geräte nicht, es kann also zu einem anderen gehören. Welches benutzen?');
+    await expect(page.locator('#rdp-saved-note')).toContainText('wird das gespeicherte in Windows gelöscht, auch für die anderen Geräte hinter diesem Gateway');
     if (process.env.GC_SHOTS) await page.screenshot({ path: `${process.env.GC_SHOTS}/rdp-kennwort.png` });
     await page.locator('#rdp-saved-cancel').click();
     await expect(page.locator('#rdp-dialog')).toBeHidden();

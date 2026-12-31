@@ -2070,13 +2070,17 @@ $('#rdp-password-input').addEventListener('keydown', (e) => {
 	if (e.key === 'Enter') $('#rdp-password-submit').click();
 });
 
-// ── A password of another user in Windows: which one? ───
+// ── A password is saved in Windows already: which one? ───
 let rdpSavedOpts = null;
 function showSavedPrompt(svc, saved, opts) {
-	rdpSavedOpts = opts;
+	rdpSavedOpts = { ...opts, seen: saved.seen };
+	const users = (saved.users || []).map((u) => u || '–').join(', ');
+	const ours = saved.typed ? t('rdp.savedTyped') : t('rdp.savedReplace');
+	const text = saved.gateway ? 'rdp.savedGateway' : 'rdp.savedText';
 	$('#rdp-saved-title').textContent = GCTargetLabel.rdpLabel(svc);
-	$('#rdp-saved-text').textContent = t('rdp.savedText', { user: saved.user || '–' });
-	$('#rdp-saved-note').textContent = t('rdp.savedNote', { user: saved.ours || '–' });
+	$('#rdp-saved-text').textContent = t(text, { user: users });
+	$('#rdp-saved-note').textContent = t(saved.gateway ? 'rdp.savedNoteGateway' : 'rdp.savedNote', { choice: ours, user: saved.ours || '–' });
+	$('#rdp-saved-replace').textContent = ours;
 	showRdpView('saved');
 	$('#rdp-saved-keep').focus();
 }

@@ -10,14 +10,14 @@ const log = { info() {}, warn() {} };
 
 describe('passwords for Windows-Remotedesktop', () => {
   it('ours are marked; only ours go, unless the person decided', () => {
-    let all = [{ target: 'TERMSRV/PC1', type: DOMAIN_PASSWORD, user: 'chef', comment: '' }, { target: 'TERMSRV/pc2', type: GENERIC, user: 'x', comment: '' }, { target: 'git:x', type: GENERIC, user: 'y', comment: MARK }];
+    let all = [{ target: 'TERMSRV/PC1', type: DOMAIN_PASSWORD, user: 'chef', comment: '', at: '1.2' }, { target: 'TERMSRV/pc2', type: GENERIC, user: 'x', comment: '' }, { target: 'git:x', type: GENERIC, user: 'y', comment: MARK }];
     const api = {
       list: (f) => all.filter((c) => !f || c.target.startsWith(f.slice(0, -1))),
       write: (target, user, _p, comment) => { all.push({ target, type: GENERIC, user, comment }); },
       remove: (target, type) => { all = all.filter((c) => c.target !== target || c.type !== type); return true; },
     };
     const s = new RdpSaved({ log, api });
-    assert.deepEqual(s.find('pc1'), [{ target: 'TERMSRV/PC1', type: DOMAIN_PASSWORD, user: 'chef', own: false }]);
+    assert.deepEqual(s.find('pc1'), [{ target: 'TERMSRV/PC1', type: DOMAIN_PASSWORD, user: 'chef', at: '1.2', own: false }]);
     s.save('pc1', 'anna', 'test-pass-1');
     s.remove('pc1');
     assert.equal(all.length, 3);
@@ -51,5 +51,25 @@ describe('with Windows', { skip: process.platform !== 'win32' }, () => {
     assert.deepEqual(s.find(host).map((c) => [c.user, c.own]), [['BUERO\\jürgen', true]]);
     s.remove(host);
     assert.deepEqual(s.find(host), []);
+  });
+
+  it('an entry as Windows-Remotedesktop saves it (domain) is found and stays; removeOwn takes ours only', () => {
+    const { execFileSync } = require('node:child_process');
+    const { systemExe } = require('@gatecontrol/client-core/src/utils/windows-paths');
+    const other = `gc-test-b-${process.pid}.example.com`;
+    execFileSync(systemExe('cmdkey'), [`/add:TERMSRV/${host}`, '/user:BUERO\\chef', '/pass:test-pass-3'], { windowsHide: true });
+    try {
+      assert.deepEqual(s.find(host).map((c) => [c.user, c.own, c.type]), [['BUERO\\chef', false, DOMAIN_PASSWORD]]);
+      const { at } = s.find(host)[0];
+      assert.match(at, /^\d+\.\d+$/);
+      s.save(host, 'BUERO\\anna', 'test-pass-1');
+      s.save(other, 'BUERO\\anna', 'test-pass-1');
+      assert.equal(s.find(host).length, 2, 'beside it');
+      assert.ok(s.removeOwn() >= 2);
+      assert.deepEqual([s.find(host).map((c) => c.user), s.find(other)], [['BUERO\\chef'], []]);
+      s.save(host, 'BUERO\\anna', 'test-pass-1');
+      s.remove(host, { theirs: true });
+      assert.deepEqual(s.find(host).map((c) => c.own), [true]);
+    } finally { for (const h of [host, other]) { s.remove(h); s.remove(h, { theirs: true }); } }
   });
 });

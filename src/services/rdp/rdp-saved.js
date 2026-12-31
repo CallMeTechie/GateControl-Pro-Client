@@ -3,7 +3,7 @@
 /**
  * GateControl – passwords for Windows-Remotedesktop in the Credential Manager of Windows (advapi32)
  *
- *   find(target)                   entries for TERMSRV/<target> → [{ type, user, own }]
+ *   find(target)                   entries for TERMSRV/<target> → [{ type, user, own, at }]
  *   save(target, user, password)   ours: marked (its comment), kept until sign-out only
  *   remove(target, { theirs })     ours; theirs: instead those of the person (they were asked, and ours is saved already)
  *   removeOwn()                    every entry of ours, also what an app that ended suddenly left behind → how many
@@ -43,7 +43,7 @@ function loadApi(k = null) {
       try {
         return koffi.decode(p[0], koffi.array('void *', n[0])).map((c) => {
           const x = koffi.decode(c, CREDENTIAL);
-          return { target: x.TargetName, type: x.Type, user: x.UserName || '', comment: x.Comment || '' };
+          return { target: x.TargetName, type: x.Type, user: x.UserName || '', comment: x.Comment || '', at: x.LastWritten.join('.') };
         });
       } finally { free(p[0]); }
     },
@@ -78,7 +78,7 @@ class RdpSaved {
   find(target) {
     const name = `TERMSRV/${target}`;
     return this.api.list(null).filter((c) => [GENERIC, DOMAIN_PASSWORD].includes(c.type) && same(c.target, name))
-      .map((c) => ({ target: c.target, type: c.type, user: c.user, own: c.type === GENERIC && c.comment === MARK }));
+      .map((c) => ({ target: c.target, type: c.type, user: c.user, at: c.at, own: c.type === GENERIC && c.comment === MARK }));
   }
 
   save(target, user, password) {
