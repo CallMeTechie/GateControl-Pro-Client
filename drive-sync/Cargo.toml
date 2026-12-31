@@ -15,6 +15,10 @@ path = "src/main.rs"
 name = "gc_drive_sync"
 path = "src/lib.rs"
 
+[features]
+# Nur für die eigenen Tests (Startweg erzwingen, Explorer wegdenken). Nie in einer Veröffentlichung.
+test-hooks = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

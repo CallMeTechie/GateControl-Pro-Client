@@ -2222,6 +2222,8 @@
         "exited": "Sync-Programm beendet, startet neu",
         "launch": "Sync-Programm startet nicht",
         "wrong_user": "der Pro-Client läuft unter einem anderen Konto",
+        "no_shell": "der Windows-Explorer läuft nicht – neuer Versuch läuft",
+        "elevated_shell": "der Windows-Explorer läuft mit Administratorrechten – bitte neu anmelden",
         "http": "Server-Fehler {{code}}",
         "generic": "{{code}}"
       },
@@ -2316,6 +2318,8 @@
         "node": "Datei im Drive nicht gefunden",
         "launch": "Das Sync-Programm startet nicht",
         "wrong_user": "Der Pro-Client läuft unter einem anderen Konto als der angemeldete Benutzer",
+        "no_shell": "Der Windows-Explorer läuft nicht. Versuche es noch einmal, sobald Taskleiste und Desktop wieder da sind",
+        "elevated_shell": "Der Windows-Explorer läuft mit Administratorrechten. Melde dich bei Windows neu an und versuche es noch einmal",
         "generic": "Fehler ({{code}})"
       },
       "suspect": {

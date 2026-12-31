@@ -374,8 +374,12 @@
 ; (Exit-Code 4 = mindestens ein Ordner liegt im Drive) und bricht dann ab:
 ; mit Meldung, im Silent-Modus ohne Meldung mit Exit-Code 4. Nichts wird
 ; abgemeldet. Nur bei einer echten Deinstallation, nicht bei einem Update
-; (--updated): Dann bleibt alles, wie es ist. Jeder andere Exit-Code (z. B.
-; Programm fehlt oder startet nicht) haelt die Deinstallation nicht auf.
+; (--updated): Dann bleibt alles, wie es ist. Das Programm fragt mit den
+; Rechten des angemeldeten Benutzers. Geht das nicht (kein Explorer), obwohl
+; auf diesem PC ein Ordner "GateControl Drive" angemeldet ist, endet es mit 5:
+; auch dann bricht der Deinstaller ab (Silent: Exit-Code 5), sonst blieben
+; Platzhalter ohne Programm zurueck. Jeder andere Exit-Code (z. B. Programm
+; fehlt oder startet nicht) haelt die Deinstallation nicht auf.
 ; "gc-drive-sync.exe unregister" lehnt in diesem Fall zusaetzlich selbst ab.
 ; Register $0/$1 werden gesichert.
 ; ======================================================================
@@ -392,6 +396,11 @@
       ${If} $0 == 4
         MessageBox MB_OK|MB_ICONSTOP "GateControl Drive: Windows-Ordner (Desktop, Dokumente, Bilder, Videos oder Musik) liegen noch im Drive.$\r$\n$\r$\nBitte zuerst in GateControl unter Drive > Ordner sichern die Windows-Ordner zuruecklegen, dann erneut deinstallieren.$\r$\n$\r$\nWindows folders still lie in GateControl Drive. Please put them back first in GateControl under Drive > Ordner sichern, then uninstall again." /SD IDOK
         SetErrorLevel 4
+        Quit
+      ${EndIf}
+      ${If} $0 == 5
+        MessageBox MB_OK|MB_ICONSTOP "GateControl Drive: Der Ordner GateControl Drive kann gerade nicht abgemeldet werden, weil der Windows-Explorer nicht laeuft.$\r$\n$\r$\nBitte als der Benutzer anmelden, der ihn verwendet, und dann erneut deinstallieren.$\r$\n$\r$\nThe folder GateControl Drive cannot be signed off right now because Windows Explorer is not running. Please sign in as the user who uses it, then uninstall again." /SD IDOK
+        SetErrorLevel 5
         Quit
       ${EndIf}
       Pop $1

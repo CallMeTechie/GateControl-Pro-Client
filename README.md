@@ -91,6 +91,19 @@ npm run build:installer   # NSIS installer
 npm run build:portable    # Portable ZIP
 ```
 
+## Deinstallation
+
+Still mit `"C:\Program Files\GateControl Pro Client\Uninstall GateControl Pro Client.exe" /S`. Exit-Codes, bei denen nichts
+entfernt wurde:
+
+| Code | Grund | Weg |
+|---|---|---|
+| 4 | Windows-Ordner (Desktop, Dokumente, …) liegen noch im „GateControl Drive“ | in der App unter Drive › Ordner sichern zurücklegen, dann erneut |
+| 5 | Auf dem PC ist ein Ordner „GateControl Drive“ angemeldet, aber der Windows-Explorer läuft nicht. Nur mit den Rechten der angemeldeten Person lässt er sich abmelden | in der Sitzung dieser Person deinstallieren, oder sie schaltet „Dateien bei Bedarf“ vorher in der App aus. Danach geht es auch ohne Anmeldung, zum Beispiel über eine Softwareverteilung |
+
+Updates, das Installieren über eine vorhandene Version und die Reparatur prüfen das nicht und melden nichts ab. Eine
+Ausnahme ist der Installer mit `--delete-app-data`: Er deinstalliert vorher vollständig.
+
 ## Signierte Updates
 
 Der Client hat kein Authenticode-Zertifikat. Auto-Updates sind deshalb mit einem eigenen Ed25519-Schlüssel abgesichert:

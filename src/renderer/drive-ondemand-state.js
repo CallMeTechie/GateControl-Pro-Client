@@ -23,9 +23,9 @@
 	const KNOWN = ['desktop', 'documents', 'pictures', 'videos', 'music'];
 	const ERRORS = ['relocated', 'unsynced', 'not_running', 'w2_active', 'already_relocated', 'not_relocated', 'move_failed', 'set_failed',
 		'hydrate_failed', 'revert_failed', 'target_taken', 'folder_missing', 'read_only', 'no_area', 'offline', 'busy', 'disabled', 'unsupported',
-		'known_folder', 'contains_root', 'timeout', 'not_synced', 'launch', 'wrong_user'];
+		'known_folder', 'contains_root', 'timeout', 'not_synced', 'launch', 'wrong_user', 'no_shell', 'elevated_shell'];
 	const REASONS = ['network', 'timeout', 'forbidden', 'quota', 'read_only', 'outside_area', 'name_unsupported', 'empty_file', 'mass_delete',
-		'local_io', 'hydrate', 'dehydrate', 'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'unauthorized'];
+		'local_io', 'hydrate', 'dehydrate', 'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized'];
 
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
 	const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);

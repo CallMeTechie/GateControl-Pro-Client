@@ -15,12 +15,14 @@
 
 use super::util::{hstring, wide, wide_str};
 use std::path::{Path, PathBuf};
-use windows::core::{GUID, HSTRING, PCWSTR};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR};
 use windows::Security::Cryptography::{BinaryStringEncoding, CryptographicBuffer};
 use windows::Storage::Provider::*;
 use windows::Storage::StorageFolder;
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
 use windows::Win32::Storage::CloudFilters::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Registry::{RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ};
 
 pub const PROVIDER_NAME: &str = "GateControl Drive";
 /// Feste Anbieter-ID von GateControl Drive.
@@ -36,9 +38,11 @@ pub struct SyncRootSpec {
     pub version: String,
 }
 
+const ID_PREFIX: &str = "GateControlDrive!";
+
 /// „GateControlDrive!<SID>!default“ – eine Sync-Root je Windows-Benutzer.
 pub fn sync_root_id(sid: &str) -> String {
-    format!("GateControlDrive!{sid}!default")
+    format!("{ID_PREFIX}{sid}!default")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +121,41 @@ pub fn is_registered(root: &Path) -> bool {
     let w = wide(root);
     let mut buf = [0u8; 64];
     unsafe { CfGetSyncRootInfoByPath(PCWSTR(w.as_ptr()), CF_SYNC_ROOT_INFO_BASIC, buf.as_mut_ptr() as _, buf.len() as u32, None).is_ok() }
+}
+
+/// Ist auf diesem PC irgendeine Sync-Root von GateControl Drive angemeldet (gleich für welches Konto)? Liest nur, auch aus
+/// einem erhöhten Prozess. Im Zweifel: ja.
+pub fn any_registered(root: &Path) -> bool {
+    if is_registered(root) {
+        return true;
+    }
+    const KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager";
+    let path = wide_str(KEY);
+    let mut key = HKEY::default();
+    let r = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(path.as_ptr()), None, KEY_READ, &mut key) };
+    if r == ERROR_FILE_NOT_FOUND {
+        return false;
+    }
+    if r != ERROR_SUCCESS {
+        return true;
+    }
+    let mut found = false;
+    for n in 0.. {
+        let mut name = [0u16; 256];
+        let mut len = name.len() as u32;
+        let r = unsafe { RegEnumKeyExW(key, n, Some(PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None) };
+        if r == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        found = r != ERROR_SUCCESS || String::from_utf16_lossy(&name[..len as usize]).starts_with(ID_PREFIX);
+        if found {
+            break;
+        }
+    }
+    unsafe {
+        let _ = RegCloseKey(key);
+    }
+    found
 }
 
 pub fn unregister(id: &str, root: &Path) -> Result<(), String> {

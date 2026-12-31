@@ -557,7 +557,7 @@
 			const actions = [];
 			if (v.canShow) {
 				actions.push(el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('gatedrop.list.show'), on: { click: () => call(api.showItem(s.local[0].path)) } }));
-				if (s.local.length === 1) actions.push(el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: t('gatedrop.list.open'), on: { click: () => call(api.openItem(s.local[0].path)) } }));
+				if (v.canOpen) actions.push(el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: t('gatedrop.list.open'), on: { click: () => call(api.openItem(s.local[0].path)) } }));
 			} else if (v.canSave) {
 				actions.push(el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('gatedrop.list.save'), on: { click: (e) => saveSend(s, e.currentTarget) } }));
 			}
@@ -567,6 +567,7 @@
 			if (s.text) body.push(el('span', { class: 'gd-row-text', text: s.text.length > 400 ? `${s.text.slice(0, 400)}…` : s.text }));
 			if (s.link && !s.text) body.push(el('span', { class: 'gd-row-text mono', text: s.link }));
 			if (v.note) body.push(el('span', { class: 'gd-row-note', text: v.note }));
+			if (v.unsafeNote) body.push(el('span', { class: 'gd-row-hint', text: v.unsafeNote }));
 			// the automatic download failed: why, and that "Speichern" tries again
 			if (v.receiveError) body.push(el('span', { class: 'gd-row-err', role: 'note', text: v.receiveError }));
 			// GateDrop 1.4: files the virus scan checks or blocked (no download) — name and chip
