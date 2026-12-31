@@ -13,6 +13,8 @@
 
 'use strict';
 
+const { systemExe } = require('@gatecontrol/client-core/src/utils/windows-paths');
+
 const AUTOSTART_TASK = 'GateControlProAutostart';
 
 /**
@@ -20,7 +22,7 @@ const AUTOSTART_TASK = 'GateControlProAutostart';
  * @param {object} o.autostartTask - core utils/autostart-task
  * @param {(file: string, args: string[], opts?: object) => Promise<any>} o.execFile
  * @param {() => string} o.getExePath - app.getPath('exe')
- * @param {() => string} o.getTempPath - app.getPath('temp') (only without %ProgramData%)
+ * @param {() => string} [o.folder] - where the task XML goes for a moment (tests; else %ProgramData%, asked from Windows)
  * @param {NodeJS.ProcessEnv} [o.env]
  * @param {object} o.log
  * @returns {(enabled: boolean) => Promise<void>}
@@ -37,16 +39,13 @@ function createAutostart(o) {
         command: exePath,
         userId: o.autostartTask.currentUserId(env),
         description: 'Starts GateControl Pro Client when you sign in to Windows.',
-        // The task XML goes into a new folder there (owned by the
-        // administrators); in the user's temp folder a normal process could
-        // swap the file before the elevated schtasks reads it.
-        dir: env.ProgramData || o.getTempPath(),
+        folder: o.folder,
         execFile: run,
         log: o.log,
       });
       o.log.info(`Autostart enabled: ${exePath} (task ${mode})`);
     } else {
-      await run('schtasks', o.autostartTask.schtasksDeleteArgs(AUTOSTART_TASK));
+      await run(systemExe('schtasks'), o.autostartTask.schtasksDeleteArgs(AUTOSTART_TASK));
       o.log.info('Autostart disabled');
     }
   };

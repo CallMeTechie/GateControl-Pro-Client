@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const { systemExe } = require('@gatecontrol/client-core/src/utils/windows-paths');
 
 /**
  * Handles E2EE decryption of server credentials and manages
@@ -83,14 +84,14 @@ class RdpCredentialHandler {
     try {
       // Delete existing credential first (ignore errors)
       try {
-        execFileSync('cmdkey.exe', ['/delete', target], {
+        execFileSync(systemExe('cmdkey'), ['/delete', target], {
           timeout: 5000,
           windowsHide: true,
         });
       } catch {}
 
       // Store new credential
-      execFileSync('cmdkey.exe', [
+      execFileSync(systemExe('cmdkey'), [
         '/generic', target,
         '/user', user,
         '/pass', password,
@@ -114,7 +115,7 @@ class RdpCredentialHandler {
     const target = `TERMSRV/${host}`;
 
     try {
-      execFileSync('cmdkey.exe', ['/delete', target], {
+      execFileSync(systemExe('cmdkey'), ['/delete', target], {
         timeout: 5000,
         windowsHide: true,
       });
@@ -131,7 +132,7 @@ class RdpCredentialHandler {
    */
   clearAllGateControlCredentials() {
     try {
-      const output = execFileSync('cmdkey.exe', ['/list'], {
+      const output = execFileSync(systemExe('cmdkey'), ['/list'], {
         encoding: 'utf-8',
         timeout: 10000,
         windowsHide: true,
@@ -146,7 +147,7 @@ class RdpCredentialHandler {
         if (match) {
           const target = match[1].trim();
           try {
-            execFileSync('cmdkey.exe', ['/delete', target], {
+            execFileSync(systemExe('cmdkey'), ['/delete', target], {
               timeout: 5000,
               windowsHide: true,
             });
