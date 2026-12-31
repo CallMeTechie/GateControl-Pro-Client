@@ -385,7 +385,7 @@
       live.textContent = T('download_started', { name: name });
       var x = A.save(Object.assign({ name: name, root: w.root }, what), function (got, size) { d.got = got; d.size = size || 0; paintDown(d); });
       d.stop = x.stop;
-      x.done.then(function (r) { d.state = 'done'; d.id = r.id; if (r.changed) d.as = r.name; else d.name = r.name; live.textContent = T('down_done', { name: r.name }); }, function (e) {
+      x.done.then(function (r) { d.state = 'done'; d.id = r.id; d.unmarked = r.unmarked; if (r.changed) d.as = r.name; else d.name = r.name; live.textContent = T('down_done', { name: r.name }); }, function (e) {
         lost(e.code, w);
         d.state = e.code === 'stopped' ? 'stopped' : 'failed';
         d.why = say(e.code, null, w);
@@ -406,6 +406,7 @@
           d.state === 'run' ? round('close', T('down_stop', { name: d.name }), function () { d.stop(); }) : el('span', { class: 'rf-ib' }, [d.state === 'done' ? icon('check', 15) : null]),
           d.state === 'done' ? el('button', { class: 'rf-link', text: T('down_show'), on: { click: function () { A.show(d.id); } } }) : null]),
         d.as ? el('p', { class: 'rf-note', text: T('down_as', { name: d.as }) }) : null,
+        d.unmarked ? el('p', { class: 'rf-note', text: T('down_unmarked') }) : null,
         el('div', { class: 'rf-bar' }, [el('i')])]);
         ups.appendChild(d.row);
         paintDown(d);

@@ -16,7 +16,7 @@ const remoteFilesLocal = require('@gatecontrol/client-core/src/utils/remote-file
 
 const fault = (code, more) => Object.assign(new Error('secret text of the error'), { code }, more);
 
-function setup({ drops = false } = {}) {
+function setup({ drops = false, platform = 'win32', marked = true } = {}) {
   const calls = [];
   let n = 0;
   const files = {
@@ -25,7 +25,7 @@ function setup({ drops = false } = {}) {
     act: async (a, body) => { calls.push(['act', a, body]); if (body.op === 'root_on') throw fault('password_wrong', { left: 1 }); return { ok: true }; },
     send: (a, o, onProgress, signal) => { calls.push(['send', a, o]); onProgress(1, true); return new Promise((ok, no) => { if (o.item && o.item.name === 'wait') signal.addEventListener('abort', () => no(fault('stopped'))); else ok(); }); },
     finish: async () => ({ id: 'x' }),
-    save: async (a, o) => { calls.push(['save', a, o]); return { path: '/geheim/Downloads/a.txt', name: 'a.txt', changed: false }; },
+    save: async (a, o) => { calls.push(['save', a, o]); return { path: '/geheim/Downloads/a.txt', name: 'a.txt', changed: false, marked }; },
     picture: async () => Buffer.from('abc'),
     close: (a) => calls.push(['close', a]),
   };
@@ -37,7 +37,7 @@ function setup({ drops = false } = {}) {
   const s = setupFiles({
     core: { remoteFilesLocal }, files, term: { filesTicket: (id) => tickets[id] || null }, log: { warn: (x) => lines.push(x), info() {} },
     dialog: { showOpenDialog: async (_w, o) => { calls.push(['dialog', o.properties[0]]); return chosen.length ? { canceled: false, filePaths: chosen.splice(0) } : { canceled: true, filePaths: [] }; } },
-    shell: { showItemInFolder: (p) => shown.push(p) }, getWindow: () => ({}), send: (c, p) => sent.push([c, p]), dropWorks: () => drops,
+    shell: { showItemInFolder: (p) => shown.push(p) }, getWindow: () => ({}), send: (c, p) => sent.push([c, p]), dropWorks: () => drops, platform,
   });
   const call = (ch, ...a) => s.handlers[ch]({}, ...a);
   return { s, call, calls, sent, shown, lines, chosen, tickets };
@@ -101,13 +101,21 @@ test('dropped files: refused while Windows does not let the Explorer drop, whoev
 test('download: the page learns the name only; shown is what was downloaded, nothing else', async () => {
   const { call, calls, shown } = setup();
   await call('files:open', 'term_1');
-  assert.deepEqual(await call('files:save', 'term_1', 'd1', { dir: 'YQ', id: 'Yg', name: 'a.txt', root: true, path: 'C:\\Windows\\x' }), { ok: { id: 'd1', name: 'a.txt', changed: false } });
+  assert.deepEqual(await call('files:save', 'term_1', 'd1', { dir: 'YQ', id: 'Yg', name: 'a.txt', root: true, path: 'C:\\Windows\\x' }), { ok: { id: 'd1', name: 'a.txt', changed: false, unmarked: false } });
   assert.deepEqual(calls.at(-1)[2], { dir: 'YQ', id: 'Yg', root: true, name: 'a.txt' });
   assert.deepEqual(await call('files:show', 'term_1', 'd1'), { ok: true });
   assert.deepEqual(await call('files:show', 'term_1', 'C:\\Windows\\notepad.exe'), { ok: false });
   assert.deepEqual(shown, ['/geheim/Downloads/a.txt']);
   for (const o of [{ dir: '../x', id: 'Yg', name: 'a' }, { download: '../x', name: 'a' }, { dir: 'YQ', id: 'Yg' }]) assert.deepEqual(await call('files:save', 'term_1', 'd2', o), { error: { code: 'invalid' } });
   assert.deepEqual(await call('files:save', 'term_1', '../d', { dir: 'YQ', id: 'Yg', name: 'a' }), { error: { code: 'invalid' } });
+});
+
+test('a drive that cannot keep the mark „from the internet“: the page is told, only on Windows', async () => {
+  for (const [platform, marked, unmarked] of [['win32', false, true], ['win32', true, false], ['linux', false, false]]) {
+    const { call } = setup({ platform, marked });
+    await call('files:open', 'term_1');
+    assert.equal((await call('files:save', 'term_1', 'd1', { dir: 'YQ', id: 'Yg', name: 'a.txt' })).ok.unmarked, unmarked);
+  }
 });
 
 test('stopped by its number; closing the tab ends everything', async () => {

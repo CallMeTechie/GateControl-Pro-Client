@@ -145,6 +145,17 @@ test('beside the terminal: list, upload, download, stop, keys', async ({ launchA
   await expect.poll(() => app.evaluate(() => globalThis.__shown)).toBe(path.join(fs.realpathSync.native(downloads), '12_30.log'));
   await shot(win, '5-heruntergeladen');
 
+  // a drive that cannot keep the mark „from the internet“ (the answer of the main process, as it comes from such a drive)
+  await app.evaluate(({ ipcMain }) => {
+    const real = ipcMain._invokeHandlers.get('files:save');
+    ipcMain.removeHandler('files:save');
+    ipcMain.handle('files:save', async (...x) => { const r = await real(...x); ipcMain.removeHandler('files:save'); ipcMain.handle('files:save', (...y) => real(...y)); return { ok: { ...r.ok, unmarked: true } }; });
+  });
+  await row(area, 'start.sh').click({ button: 'right' });
+  await area.locator('.rf-menu button', { hasText: 'Herunterladen' }).click();
+  await expect(area.locator('.rf-up.is-done', { hasText: 'start.sh' })).toContainText('Windows warnt deshalb beim Öffnen nicht');
+  await shot(win, '13-ohne-kennzeichnung');
+
   // keys, only in the list
   await row(area, 'kontakt.html').locator('.rf-open').focus();
   await win.keyboard.press('F2');

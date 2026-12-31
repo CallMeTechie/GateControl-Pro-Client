@@ -46,7 +46,7 @@ const TEXT_KEYS = ['title', 'connecting', 'connectingTo', 'reconnecting', 'conne
   'files', 'filesBusyTitle', 'filesBusyText', 'filesClose'];
 /** Texts of the file list that the page of the server does not have, or says for a browser (terminal.filesTexts.*). */
 const FILE_KEYS = ['key_ctrl', 'key_del', 'left_s', 'left_min', 'over_title', 'reopen', 'confirm_title', 'confirm_text', 'confirm_do',
-  'skipped_title', 'skipped_links', 'skipped_denied', 'skipped_other', 'downs', 'down_done', 'down_stop', 'down_show', 'down_as',
+  'skipped_title', 'skipped_links', 'skipped_denied', 'skipped_other', 'downs', 'down_done', 'down_stop', 'down_show', 'down_as', 'down_unmarked',
   'drop_failed', 'picture_none', 'picture_huge_text', 'picture_unknown', 'err_unsure', 'err_local_changed', 'err_local_denied', 'err_local_space',
   'err_device_disabled', 'err_account_disabled', 'err_no_right', 'err_files_off', 'err_code_required', 'err_confirm_required', 'err_disabled',
   'err_maintenance', 'err_credential_unreadable', 'err_ssh_off', 'err_limit', 'err_vpn_down', 'err_not_allowed'];

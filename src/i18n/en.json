@@ -5976,6 +5976,7 @@
       "down_stop": "Cancel the download of “{{name}}”",
       "down_show": "Show in folder",
       "down_as": "Saved as “{{name}}”. The original name is not possible or not safe on Windows.",
+      "down_unmarked": "This drive cannot record that the file came from the internet, so Windows will not warn when you open it. Only open it if you trust it.",
       "drop_failed": "This could not be read.",
       "picture_none": "The app cannot show this picture. You can download it.",
       "picture_huge_text": "The picture has {{size}} pixels. Showing it needs a lot of memory and can crash the window.",

@@ -38,9 +38,9 @@ const fault = (code) => Object.assign(new Error(code), { code });
  * @param {() => object|null} o.getWindow - the terminal window
  * @param {(ch: string, payload: object) => void} o.send - to the terminal window
  * @param {() => string|undefined} [o.startDir] - where the window for choosing files begins
- * @param {() => boolean} [o.dropWorks] - tests
+ * @param {() => boolean} [o.dropWorks] / {string} [o.platform] - tests
  */
-function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, startDir = () => undefined, dropWorks = null }) {
+function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, startDir = () => undefined, dropWorks = null, platform = process.platform }) {
   const { collect } = core.remoteFilesLocal;
   /** id → { id, deviceId, deviceName, only, area, usedTicket, items, running, saved, choosing } */
   const tabs = new Map();
@@ -179,7 +179,8 @@ function setupFiles({ core, files, term, log, dialog, shell, getWindow, send, st
       const r = await files.save(areaOf(t), { ...what, name: o.name }, (got, size) => say({ got, size }, got === size), signal);
       t.saved.set(key, r.path);
       if (t.saved.size > 500) t.saved.delete(t.saved.keys().next().value);
-      return { id: key, name: r.name, changed: r.changed };
+      // FAT and some network drives cannot keep the mark „from the internet“: Windows will not warn, so the page says it
+      return { id: key, name: r.name, changed: r.changed, unmarked: platform === 'win32' && r.marked === false };
     }),
     'files:show': (t, key) => {
       if (!t.saved.has(key)) return false;
