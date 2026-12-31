@@ -125,14 +125,23 @@ function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, s
    * Only so many of a kind at a time in a tab, the others wait in line; and only so many in ten minutes. A page that was
    * taken over could otherwise fill the disk and the memory without a click.
    */
-  async function inLine(t, kind, fn) {
+  async function inLine(t, kind, fn, signal) {
     const l = LINES[kind];
     t.started = t.started.filter((x) => now() - x.at < SPAN_MS);
     if (t.started.filter((x) => x.kind === kind).length >= l.span) throw fault('busy');
     t.started.push({ kind, at: now() });
     if (!t.lines.has(kind)) t.lines.set(kind, { on: 0, waiting: [] });
     const q = t.lines.get(kind);
-    if (q.on >= l.atOnce) await new Promise((go) => { q.waiting.push(go); }); else q.on += 1;
+    if (q.on >= l.atOnce) {
+      await new Promise((go, no) => {
+        // stopped while it waits: out of the line at once
+        const stop = () => { q.waiting = q.waiting.filter((x) => x !== turn); no(fault('stopped')); };
+        const turn = () => { signal.removeEventListener('abort', stop); go(); };
+        if (signal.aborted) { stop(); return; }
+        signal.addEventListener('abort', stop);
+        q.waiting.push(turn);
+      });
+    } else q.on += 1;
     try { return await fn(); } finally { const next = q.waiting.shift(); if (next) next(); else q.on -= 1; }
   }
 
@@ -195,14 +204,14 @@ function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, s
     'files:save': (t, key, o) => run(t, key, async (signal, say) => {
       const what = o.download === undefined ? entry(o) : { download: word(o.download), root: root(o) };
       if (typeof o.name !== 'string' || o.name.length > 5000 || (o.download !== undefined && !what.download)) throw fault('invalid');
-      const r = await inLine(t, 'save', () => files.save(areaOf(t), { ...what, name: o.name }, (got, size) => say({ got, size }, got === size), signal));
+      const r = await inLine(t, 'save', () => files.save(areaOf(t), { ...what, name: o.name }, (got, size) => say({ got, size }, got === size), signal), signal);
       t.saved.set(key, r.id);
       if (t.saved.size > 500) t.saved.delete(t.saved.keys().next().value);
       // FAT and some network drives cannot keep the mark „from the internet“: Windows will not warn, so the page says it
       return { id: key, name: r.name, changed: r.changed, unmarked: platform === 'win32' && r.marked === false };
     }),
     'files:show': (t, key) => (t.saved.has(key) ? helper().show(t.saved.get(key)) : false),
-    'files:picture': (t, key, o) => run(t, key, async (signal, say) => ({ bytes: new Uint8Array(await inLine(t, 'picture', () => files.picture(areaOf(t), entry(o), (got) => say({ got }), signal))) })),
+    'files:picture': (t, key, o) => run(t, key, async (signal, say) => ({ bytes: new Uint8Array(await inLine(t, 'picture', () => files.picture(areaOf(t), entry(o), (got) => say({ got }), signal), signal)) })),
     'files:stop': (t, key) => {
       if (t.running.has(key)) t.running.get(key).abort();
       if (t.items.has(key) && !t.running.has(key)) { t.items.get(key).forget(); t.items.delete(key); }

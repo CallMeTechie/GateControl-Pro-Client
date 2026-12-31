@@ -47,7 +47,7 @@ function setup({ platform = 'win32', marked = true, helper = true, answer = 0, s
     getWindow: () => ({}), send: (c, p) => sent.push([c, p]), platform,
   });
   const call = (ch, ...a) => s.handlers[ch]({}, ...a);
-  return { s, call, calls, sent, shown, lines, chosen, tickets, asked, clock };
+  return { s, files, call, calls, sent, shown, lines, chosen, tickets, asked, clock };
 }
 const temp = (names) => names.map((x) => path.join(os.tmpdir(), x));
 
@@ -210,4 +210,28 @@ test('the channels take only the page of the terminal window, no frame in it; wi
   const none = make(null);
   assert.ok(![...none.handlers.keys()].some((c) => c.startsWith('files:')));
   assert.deepEqual(await none.t.channels['remote-files:open']({}, { deviceId: 2 }), { error: 'invalid' });
+});
+
+test('two downloads at a time; one stopped while it waits in line is gone at once and never begins', async () => {
+  const { call, files } = setup();
+  await call('files:open', 'term_1');
+  const begun = [];
+  files.save = (_a, o, _p, signal) => new Promise((ok, no) => {
+    begun.push({ name: o.name, ok: () => ok({ id: {}, name: o.name, changed: false, marked: true }) });
+    signal.addEventListener('abort', () => no(Object.assign(new Error('stopped'), { code: 'stopped' })));
+  });
+  const save = (k) => call('files:save', 'term_1', k, { dir: 'ZA', id: 'ZQ', name: k });
+  const [a, b, c, d] = ['a1', 'a2', 'a3', 'a4'].map(save);
+  await new Promise((r) => { setImmediate(r); });
+  assert.deepEqual(begun.map((x) => x.name), ['a1', 'a2']);
+  await call('files:stop', 'term_1', 'a3');
+  assert.equal((await c).error.code, 'stopped');
+  begun[0].ok();
+  assert.ok((await a).ok);
+  await new Promise((r) => { setImmediate(r); });
+  assert.deepEqual(begun.map((x) => x.name), ['a1', 'a2', 'a4']);
+  await call('files:stop', 'term_1', 'a2');
+  assert.equal((await b).error.code, 'stopped');
+  begun[2].ok();
+  assert.ok((await d).ok);
 });
