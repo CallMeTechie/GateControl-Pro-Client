@@ -176,6 +176,12 @@ describe('gatedrop-state', () => {
     assert.equal(r.meta, 'gatedrop.list.from(Anna) · gatedrop.list.today(11:00)');
     assert.equal(r.canSave, true);
     assert.equal(r.canShow, false);
+    // a type the app does not open (core inbox() `unsafe`): only „Anzeigen“, with a sentence why
+    const got = (...local) => { const v = GS.receivedView({ id: '8', items: local, local }, { t, locale: 'de', now: NOW }); return [v.canShow, v.canOpen, v.unsafeNote]; };
+    assert.deepEqual(got({ name: 'a.pdf', path: 'C:\\a.pdf' }), [true, true, null]);
+    assert.deepEqual(got({ name: 'a.exe', path: 'C:\\a.exe', unsafe: true }), [true, false, 'gatedrop.error.unsafe']);
+    assert.deepEqual(got({ name: 'a.exe', path: 'C:\\a.exe', unsafe: true }, { name: 'a.pdf', path: 'C:\\a.pdf' }), [true, false, null]);
+    assert.equal(GS.errorText({ ok: false, code: 'unsafe' }, t), 'gatedrop.error.unsafe');
     assert.equal(r.receiveError, null);
     // the automatic download failed (core inbox() receiveError): why, "Speichern" again; being checked: it comes itself
     const failed = { id: '7', items: [{ name: 'IMG_1.jpg', mediaId: 'x'.repeat(32) }], local: [] };
