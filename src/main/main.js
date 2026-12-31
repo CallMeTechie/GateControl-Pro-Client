@@ -259,6 +259,7 @@ if (protocol && typeof protocol.registerSchemesAsPrivileged === 'function') {
 const crypto = require('crypto');
 const fsSync = require('fs');
 const { execFile: _execFile } = require('child_process');
+const { isInstalled, noUserFiles } = require('./installed');
 const { promisify: _promisify } = require('util');
 const execFileAsync = _promisify(_execFile);
 // what the tray shows for an RDP session (its name, the address only without one; same as the window)
@@ -1519,7 +1520,8 @@ function initializeServices() {
       // „Dateien“ (core RemoteFiles): this app runs as administrator, so the files of the PC are read and saved by
       // gc-files-helper.exe with the rights of the person signed in (core files-helper/); in e2e a stand-in
       dialog, session: require('electron').session,
-      userFiles: core.UserFiles && (e2e || process.platform === 'win32') ? new core.UserFiles({ log, ...(e2e ? e2e.userFiles() : {
+      // (only the installed app starts it: the exe of the portable one could be changed by the person)
+      userFiles: core.UserFiles && !e2e && app.isPackaged && !isInstalled() ? noUserFiles() : core.UserFiles && (e2e || process.platform === 'win32') ? new core.UserFiles({ log, ...(e2e ? e2e.userFiles() : {
         exe: app.isPackaged ? path.join(process.resourcesPath, 'files-helper', 'gc-files-helper.exe') : path.join(__dirname, '..', '..', 'native', 'files-helper', 'gc-files-helper.exe'),
       }) }) : null,
       startDir: () => require('@gatecontrol/client-core/src/utils/user-folders').dialogPath('documents'),

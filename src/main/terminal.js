@@ -170,6 +170,8 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
       webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, webviewTag: false, ...(ownSession() ? { session: ownSession() } : {}) },
     });
     try { win.removeMenu(); } catch { /* older Electron */ }
+    // the page shows contents of devices and has no network; WebRTC goes past the request filter and the CSP
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     // no navigation and no other window from the terminal (links in the output stay text), and nothing of it goes to the
     // browser either: the guard of all windows (core utils/window-guard) would hand links on
     for (const ev of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {

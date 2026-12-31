@@ -51,7 +51,7 @@ function setup() {
       this.opts = opts;
       this.sent = [];
       this.destroyed = false;
-      this.webContents = Object.assign(new EventEmitter(), { send: (c, p) => this.sent.push([c, p]), setWindowOpenHandler: (fn) => { this.openHandler = fn; } });
+      this.webContents = Object.assign(new EventEmitter(), { setWebRTCIPHandlingPolicy(v) { this.rtc = v; }, send: (c, p) => this.sent.push([c, p]), setWindowOpenHandler: (fn) => { this.openHandler = fn; } });
       wins.push(this);
     }
     loadFile(f) { this.file = f; return Promise.resolve(); }

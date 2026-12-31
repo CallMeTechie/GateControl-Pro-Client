@@ -186,7 +186,7 @@ test('the channels take only the page of the terminal window, no frame in it; wi
     const handlers = new Map();
     const wins = [];
     class W extends EventEmitter {
-      constructor() { super(); this.webContents = Object.assign(new EventEmitter(), { send() {}, setWindowOpenHandler() {}, mainFrame: { id: 1 } }); wins.push(this); }
+      constructor() { super(); this.webContents = Object.assign(new EventEmitter(), { setWebRTCIPHandlingPolicy(v) { this.rtc = v; }, send() {}, setWindowOpenHandler() {}, mainFrame: { id: 1 } }); wins.push(this); }
       loadFile() { return Promise.resolve(); }
       isDestroyed() { return false; }
       show() {}
@@ -201,6 +201,7 @@ test('the channels take only the page of the terminal window, no frame in it; wi
   const { handlers, wins, t } = make({ ticket: async () => 'a', close() {}, closeAll() {} });
   const { tab } = await t.channels['remote-files:open']({}, { deviceId: 2, deviceName: 'pi' });
   const wc = wins[0].webContents;
+  assert.equal(wc.rtc, 'disable_non_proxied_udp');
   await assert.rejects(async () => handlers.get('files:open')({ sender: {} }, tab), /not the terminal window/);
   await assert.rejects(async () => handlers.get('files:open')({ sender: wc, senderFrame: { id: 2 } }, tab), /not the terminal window/);
   assert.deepEqual(await handlers.get('files:open')({ sender: wc, senderFrame: wc.mainFrame }, tab), { ok: {} });
