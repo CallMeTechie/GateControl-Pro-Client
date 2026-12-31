@@ -34,9 +34,9 @@ describe('autostart task (Pro)', () => {
     const log = logDouble();
     const set = createAutostart({
       autostartTask,
-      env: { ProgramData: programData, USERDOMAIN: 'PC01', USERNAME: 'maria' },
+      folder: () => programData,
+      env: { ProgramData: 'C:\\not-this-one', USERDOMAIN: 'PC01', USERNAME: 'maria' },
       getExePath: () => EXE,
-      getTempPath: () => { throw new Error('temp must not be used'); },
       execFile: async (file, args, opts) => {
         const xmlPath = args[args.indexOf('/XML') + 1];
         calls.push({ file, args, opts, xmlPath, xml: fs.readFileSync(xmlPath).subarray(2).toString('utf16le') });
@@ -71,27 +71,11 @@ describe('autostart task (Pro)', () => {
     fs.rmSync(programData, { recursive: true, force: true });
   });
 
-  it('enable without %ProgramData%: the temp folder', async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-temp-'));
-    const dirs = [];
-    const set = createAutostart({
-      autostartTask,
-      env: { USERNAME: 'maria' },
-      getExePath: () => EXE,
-      getTempPath: () => tmp,
-      execFile: async (file, args) => { dirs.push(path.dirname(path.dirname(args[args.indexOf('/XML') + 1]))); },
-      log: logDouble(),
-    });
-    await set(true);
-    assert.deepEqual(dirs, [tmp]);
-    fs.rmSync(tmp, { recursive: true, force: true });
-  });
-
   it('disable: schtasks /Delete', async () => {
     const calls = [];
     const log = logDouble();
     const set = createAutostart({
-      autostartTask, env: {}, getExePath: () => EXE, getTempPath: () => os.tmpdir(),
+      autostartTask, env: {}, getExePath: () => EXE,
       execFile: async (file, args, opts) => { calls.push([file, args, opts]); },
       log,
     });
@@ -106,9 +90,9 @@ describe('autostart task (Pro)', () => {
     const log = logDouble();
     const set = createAutostart({
       autostartTask,
-      env: { ProgramData: programData, USERNAME: 'maria' },
+      folder: () => programData,
+      env: { ProgramData: 'C:\\not-this-one', USERNAME: 'maria' },
       getExePath: () => EXE,
-      getTempPath: () => os.tmpdir(),
       execFile: async (file, args) => { calls.push(args); if (args.includes('/XML')) throw new Error('ERROR: The task XML is malformed.'); },
       log,
     });

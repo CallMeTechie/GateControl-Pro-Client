@@ -149,7 +149,7 @@ describe('removeLegacySigningCert', () => {
     const run = mockRunCmd(() => ({ stdout: `removed Root ${THUMB}\r\nremoved TrustedPublisher ${THUMB}\r\nremoved My ${THUMB}\r\ntotal 3\r\n` }));
     const n = await removeLegacySigningCert({ runCmd: run, fsImpl, userDataDir: USERDATA, log: silentLog });
     assert.equal(n, 3);
-    assert.equal(run.calls[0].file, 'powershell.exe');
+    assert.equal(run.calls[0].file, 'powershell');
     const script = run.calls[0].args[run.calls[0].args.length - 1];
     assert.match(script, new RegExp(`\\$tp = '${THUMB}'`));
     assert.deepEqual(fsImpl.removed.sort(), [

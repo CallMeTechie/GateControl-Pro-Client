@@ -13,7 +13,7 @@ gc-drive-sync.exe launch --parent-pid <pid des Pro-Clients>
 ```
 
 `launch` startet `run` mit den Rechten des angemeldeten Benutzers (README, „Start mit Benutzerrechten“) und bleibt als
-Wächter, bis das Kind endet; `run --parent-pid …` geht weiter direkt (dann mit den Rechten des Aufrufers). Die
+Wächter, bis das Kind endet; `run --parent-pid …` aus einem erhöhten Prozess ist dasselbe, sonst läuft es direkt. Die
 **erste Zeile auf stdout** nennt die Pipe:
 
 ```json
@@ -21,10 +21,13 @@ Wächter, bis das Kind endet; `run --parent-pid …` geht weiter direkt (dann mi
 ```
 
 `launch`: `token` (CreateProcessWithTokenW), `parent` (Explorer als Elternprozess), `inprocess` (im Starter);
-`elevated`: der Dienst läuft mit Administratorrechten.
+`elevated`: der Dienst läuft mit Administratorrechten (nur ohne Benutzerkontensteuerung).
 
-Bei einem Fehler steht dort stattdessen `{"event":"error","code":"already_running"|"pipe"|"sid"|"mutex"|"parent"|"launch"|"wrong_user","message":"…"}`
+Bei einem Fehler steht dort stattdessen `{"event":"error","code":"already_running"|"pipe"|"sid"|"mutex"|"parent"|"launch"|"wrong_user"|"no_shell"|"elevated_shell","message":"…"}`
 und das Programm endet (Exit-Code 3 bei `already_running`, sonst 1).
+
+`no_shell` (kein Explorer), `elevated_shell` (der Explorer läuft erhöht), `launch` und `wrong_user` (beide Startwege
+gescheitert, bei `wrong_user` ist der Pro-Client ein anderes Konto): Der Pro-Client zeigt den Grund und startet später neu.
 
 Die Pipe:
 
@@ -137,6 +140,8 @@ Fehlercodes in `errors` u. a.: `network`, `timeout`, `http_<status>`, Codes des 
 gc-drive-sync.exe unregister [--root <dir>] [--data-dir <dir>]   Deinstallation (installer.nsh); stdout: {"unregistered":true}; liegen Windows-Ordner
                                                                  im Drive: {"unregistered":false,"error":"relocated","folders":[…]}, Exit-Code 4
 gc-drive-sync.exe relocated [--data-dir <dir>]                   {"relocated":[…]}; Exit-Code 0 = keiner verlegt, 4 = verlegt (installer.nsh, customUnInit)
+                                                                 Beide laufen aus einem erhöhten Prozess als Kind mit Benutzerrechten. Geht das nicht:
+                                                                 {…,"error":"…","code":"no_shell"|…}, Exit-Code 5; ist hier keine Sync-Root angemeldet: Exit-Code 0
 gc-drive-sync.exe info                                           {"cfapi":true,"build":…,"registered":…,"launch":{…},"menu":…} oder {"cfapi":false,…}
 gc-drive-sync.exe action <share|portal|versions> <Pfad>          Kontextmenü → Aktions-Pipe \\.\pipe\gatecontrol-drive-actions-<SID>
                                                                  ({"action","path"} je Zeile, nur der Benutzer); läuft nichts: Pro-Client mit

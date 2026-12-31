@@ -144,10 +144,10 @@ describe('the page', () => {
     const keys = new Set();
     for (const m of src.matchAll(/['"`](drive\.od\.[A-Za-z0-9_.]+)['"`]/g)) if (!m[1].endsWith('.')) keys.add(m[1]);
     const errs = ['relocated', 'not_running', 'w2_active', 'already_relocated', 'not_relocated', 'move_failed', 'set_failed', 'hydrate_failed', 'revert_failed',
-      'target_taken', 'folder_missing', 'read_only', 'no_area', 'offline', 'busy', 'disabled', 'unsupported', 'known_folder', 'contains_root', 'timeout', 'not_synced', 'launch', 'wrong_user', 'generic'];
+      'target_taken', 'folder_missing', 'read_only', 'no_area', 'offline', 'busy', 'disabled', 'unsupported', 'known_folder', 'contains_root', 'timeout', 'not_synced', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'generic'];
     for (const e of errs) keys.add(`drive.od.err.${e}`);
     for (const r of ['network', 'timeout', 'forbidden', 'quota', 'read_only', 'outside_area', 'name_unsupported', 'empty_file', 'mass_delete', 'local_io', 'hydrate', 'dehydrate',
-      'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'unauthorized', 'http', 'generic']) keys.add(`drive.od.reason.${r}`);
+      'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized', 'http', 'generic']) keys.add(`drive.od.reason.${r}`);
     for (const p of ['drive.od.pending', 'drive.od.state.loading', 'drive.od.err.unsynced']) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
     keys.add('drive.sync.err.in_drive');
     assert.ok(keys.size > 90, `only ${keys.size} keys found`);

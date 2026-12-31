@@ -7,11 +7,11 @@
 //! aus `inprocess`. Die beiden Wege mit eigenem Kindprozess (`token`:
 //! CreateProcessWithTokenW mit dem Token der Shell, `parent`: Shell als
 //! Elternprozess, Handles über den Explorer) werden deshalb zusätzlich mit
-//! `GC_DRIVE_SYNC_FORCE_LAUNCH` erzwungen. Die Zeilen `LAUNCH-INFO` zeigen den
-//! Weg.
-#![cfg(windows)]
+//! `GC_DRIVE_SYNC_FORCE_LAUNCH` erzwungen (Merkmal `test-hooks`, nie in einer
+//! Veröffentlichung). Die Zeilen `LAUNCH-INFO` zeigen den Weg.
+#![cfg(all(windows, feature = "test-hooks"))]
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -29,6 +29,55 @@ fn launch_with_the_shell_token() {
 #[test]
 fn launch_with_the_shell_as_parent() {
     run(Some("parent"));
+}
+
+/// Ohne Explorer oder wenn beide Wege scheitern, startet nichts: Fehlerzeile mit Code, Exit-Code 1.
+#[test]
+fn nothing_starts_without_the_rights_of_the_explorer() {
+    for (var, value, code) in [("GC_DRIVE_SYNC_TEST_SHELL", "none", "no_shell"), ("GC_DRIVE_SYNC_FORCE_LAUNCH", "fail", "launch")] {
+        for cmd in ["launch", "run"] {
+            let (out, exit) = once(cmd, var, value);
+            println!("LAUNCH-INFO: {cmd} {value}: {out}");
+            assert_eq!((&out["event"], &out["code"]), (&json!("error"), &json!(code)), "{cmd}: {out}");
+            assert!(out["pipe"].is_null());
+            assert_eq!(exit, Some(1));
+        }
+    }
+    println!("LAUNCH-RESULT: ok");
+}
+
+/// Die kurzen Befehle der Deinstallation gehen denselben Weg; Ausgabe und Exit-Code kommen vom Kind.
+#[test]
+fn short_commands_take_the_same_way() {
+    for way in ["token", "parent"] {
+        let (out, exit) = once("relocated", "GC_DRIVE_SYNC_FORCE_LAUNCH", way);
+        println!("LAUNCH-INFO: relocated {way}: {out}");
+        assert_eq!((out, exit), (json!({ "relocated": [] }), Some(0)));
+    }
+    // ohne Explorer und ohne Sync-Root auf diesem PC ist nichts zu tun: die Deinstallation läuft weiter
+    let (out, exit) = once("unregister", "GC_DRIVE_SYNC_TEST_SHELL", "none");
+    println!("LAUNCH-INFO: unregister none: {out}");
+    assert_eq!((out, exit), (json!({ "unregistered": true }), Some(0)));
+    println!("LAUNCH-RESULT: ok");
+}
+
+fn once(cmd: &str, var: &str, value: &str) -> (Value, Option<i32>) {
+    let base = std::env::temp_dir().join(format!("gcds-launch-o-{:016x}", rand::random::<u64>()));
+    std::fs::create_dir_all(&base).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_gc-drive-sync"))
+        .env(var, value)
+        .arg(cmd)
+        .arg("--root")
+        .arg(base.join("root"))
+        .arg("--data-dir")
+        .arg(base.join("data"))
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&base);
+    let text = String::from_utf8_lossy(&o.stdout).to_string();
+    (serde_json::from_str(text.trim()).unwrap_or_else(|_| panic!("{cmd} {value}: {text}")), o.status.code())
 }
 
 /// Kind und Starter beenden sich, wenn der Starter getötet wird (stdin schließt).

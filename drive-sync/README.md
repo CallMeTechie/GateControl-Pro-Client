@@ -47,10 +47,13 @@ antworten, wenn das Fenster zu ist; ein kleines natives Programm ohne Laufzeit i
   der Gruppe Administratoren und `SHSetKnownFolderPath` träfe nicht das richtige Profil. Der Starter nimmt das Token
   der Shell (Explorer, `GetShellWindow`) und startet `run` mit `CreateProcessWithTokenW` (Dienst „Sekundäre Anmeldung“);
   ist der abgeschaltet, mit dem Explorer als Elternprozess (`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`, Standard-Handles
-  werden dafür kurz in den Explorer dupliziert). Läuft nichts erhöht (Benutzerkontensteuerung aus, Test) oder gibt es
-  keine Shell, läuft der Dienst im Starter selbst – mit `elevated: true` im Status (die Oberfläche zeigt es); läuft der
-  Pro-Client dabei als anderes Konto („Als Administrator“ mit fremdem Konto), Fehler `wrong_user` statt einer Sync-Root
-  im falschen Profil. Erwogen und verworfen: eine geplante Aufgabe „nur wenn angemeldet“ – ohne stdout (die
+  werden dafür kurz in den Explorer dupliziert). Das Kind entsteht angehalten und läuft erst, wenn
+  Konto und Stufe die des Explorers sind. Im Starter selbst läuft der Dienst nur, wenn nichts erhöht ist oder es hier
+  keine niedrigere Stufe gibt (Benutzerkontensteuerung aus, am Token erkannt; dann `elevated: true` im Status). Ohne
+  Explorer (`no_shell`), mit erhöhtem Explorer (`elevated_shell`) oder wenn beide Wege scheitern (`launch`,
+  `wrong_user`), startet nichts; der Pro-Client zeigt den Grund und versucht es nach 5 s, 15 s … 5 min wieder.
+  `unregister` und `relocated` gehen aus einem erhöhten Prozess denselben Weg. Schalter der Tests
+  (`GC_DRIVE_SYNC_FORCE_LAUNCH`, `GC_DRIVE_SYNC_TEST_SHELL`) gibt es nur mit dem Merkmal `test-hooks`. Erwogen und verworfen: eine geplante Aufgabe „nur wenn angemeldet“ – ohne stdout (die
   Pipe-Adresse), ohne Prozess-ID, Argumente je Start in der Aufgabe. Der Starter reicht die `ready`-Zeile (geprüfte
   Prozess-ID, `launch`, `elevated`) weiter und bleibt als Wächter; das Kind liest stdin (`--watch-stdin`) und endet
   sauber, wenn der Starter endet. Die Pipe-ACL nimmt zusätzlich das Konto des Pro-Clients auf, wenn es ein anderes ist
@@ -173,7 +176,8 @@ Authenticode-Zertifikat im Projekt; der Installer ist über das Ed25519-signiert
 auch die darin enthaltene `gc-drive-sync.exe`. Beim Deinstallieren ruft `build/installer.nsh`
 `gc-drive-sync.exe unregister` auf. Vorher (`customUnInit`, nur echte Deinstallation, kein Update) prüft es mit
 `gc-drive-sync.exe relocated`, ob Windows-Ordner im Drive liegen; dann bricht die Deinstallation mit Hinweis ab
-(„Drive › Ordner sichern“ → zurücklegen), auch still (`/S`, Exit-Code 4), und es wird nichts abgemeldet.
+(„Drive › Ordner sichern“ → zurücklegen), auch still (`/S`, Exit-Code 4), und es wird nichts abgemeldet. Ebenso
+mit Exit-Code 5, wenn eine Sync-Root angemeldet ist, aber kein Explorer läuft, mit dessen Rechten sich fragen ließe.
 
 ## Grenzen
 

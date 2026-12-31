@@ -10,6 +10,7 @@ pub mod core {
     pub mod guard;
     pub mod hydrate;
     pub mod identity;
+    pub mod launch_plan;
     pub mod localfs;
     pub mod model;
     pub mod names;
