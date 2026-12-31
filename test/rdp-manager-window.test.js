@@ -134,6 +134,14 @@ describe('RdpManager: GateControl window', () => {
     assert.ok(!/username:s:.*anna/i.test(file), file);
     b.fake.endMstsc();
     assert.deepEqual([b.fake.stored, b.fake.windows], [[], [theirs('chef')]]);
+    // ours, but it cannot be saved: theirs is still there
+    const { save } = b.m.mstsc;
+    b.m.mstsc.save = () => { throw new Error('CredWrite: error 8'); };
+    assert.equal((await b.m.connect(7, { saved: 'replace' })).via, 'mstsc');
+    assert.deepEqual(b.fake.windows, [theirs('chef')]);
+    b.fake.endMstsc();
+    assert.deepEqual(b.fake.windows, [theirs('chef')]);
+    b.m.mstsc.save = save;
     // ours: theirs goes, ours after the session
     assert.equal((await b.m.connect(7, { saved: 'replace' })).via, 'mstsc');
     assert.deepEqual(b.fake.windows.map((c) => [c.user, c.own]), [['BUERO\\anna', true]]);

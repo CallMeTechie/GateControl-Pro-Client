@@ -129,9 +129,9 @@ function createRdpHostFake() {
     find: (target) => fake.windows.filter((c) => c.target === target),
     save(target, user) {
       fake.stored.push({ target, username: user });
-      fake.windows = fake.windows.filter((c) => c.target !== target || !c.own).concat({ target, type: 1, user, own: true });
+      fake.windows = fake.windows.filter((c) => c.target !== target || c.type !== 1).concat({ target, type: 1, user, own: true });
     },
-    remove(target, { all = false } = {}) { fake.windows = fake.windows.filter((c) => c.target !== target || !(c.own || all)); },
+    remove(target, { theirs = false } = {}) { fake.windows = fake.windows.filter((c) => c.target !== target || c.own === theirs); },
     removeOwn() { const n = fake.windows.length; fake.windows = fake.windows.filter((c) => !c.own); return n - fake.windows.length; },
   };
 

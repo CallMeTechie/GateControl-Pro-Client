@@ -5,7 +5,7 @@
  *
  *   find(target)                   entries for TERMSRV/<target> → [{ type, user, own }]
  *   save(target, user, password)   ours: marked (its comment), kept until sign-out only
- *   remove(target, { all })        ours; all: those of the person as well (they were asked)
+ *   remove(target, { theirs })     ours; theirs: instead those of the person (they were asked, and ours is saved already)
  *   removeOwn()                    every entry of ours, also what an app that ended suddenly left behind → how many
  *
  * Not with cmdkey.exe: the password would stand in its command line, and what it prints depends on the language. The
@@ -86,8 +86,8 @@ class RdpSaved {
     this.log.info(`Remotedesktop: credentials kept for the session (${target})`);
   }
 
-  remove(target, { all = false } = {}) {
-    for (const c of this.find(target)) if (c.own || all) this.api.remove(c.target, c.type);
+  remove(target, { theirs = false } = {}) {
+    for (const c of this.find(target)) if (c.own !== theirs) this.api.remove(c.target, c.type);
   }
 
   removeOwn() {

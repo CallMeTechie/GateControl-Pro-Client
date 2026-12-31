@@ -454,8 +454,9 @@ class RdpManager extends EventEmitter {
       if (canSave) {
         this._emitProgress(routeId, 'cmdkey', 'active');
         try {
-          if (opts.saved === 'replace') this.mstsc.remove(credTarget, { all: true });
+          // first ours, then theirs goes: when ours cannot be saved, theirs is still there
           this.mstsc.save(credTarget, user, password);
+          if (opts.saved === 'replace') this.mstsc.remove(credTarget, { theirs: true });
           // When using FQDN, ALSO store under IP as a fallback — some
           // scenarios (e.g. first connect before DNS propagation) may
           // have mstsc fall back to the alternate address.

@@ -24,7 +24,10 @@ describe('passwords for Windows-Remotedesktop', () => {
     s.save('pc3', 'anna', 'test-pass-1');
     assert.equal(s.removeOwn(), 1);
     assert.deepEqual(all.map((c) => c.target), ['TERMSRV/PC1', 'TERMSRV/pc2', 'git:x']);
-    s.remove('pc1', { all: true });
+    s.save('pc1', 'anna', 'test-pass-1');
+    s.remove('pc1', { theirs: true });
+    assert.deepEqual(all.filter((c) => c.target.toLowerCase() === 'termsrv/pc1').map((c) => c.user), ['anna']);
+    s.remove('pc1');
     assert.deepEqual(all.map((c) => c.target), ['TERMSRV/pc2', 'git:x']);
   });
 });
@@ -33,7 +36,7 @@ describe('with Windows', { skip: process.platform !== 'win32' }, () => {
   const api = process.platform === 'win32' ? loadApi() : null;
   const s = new RdpSaved({ log, api });
   const host = `gc-test-${process.pid}.example.com`;
-  after(() => s.remove(host, { all: true }));
+  after(() => { s.remove(host); s.remove(host, { theirs: true }); });
 
   it('written, found with its user and our mark, removed', () => {
     assert.deepEqual(s.find(host), []);
@@ -42,7 +45,11 @@ describe('with Windows', { skip: process.platform !== 'win32' }, () => {
     api.write(`TERMSRV/${host}`, 'chef', 'test-pass-2', 'somebody');
     s.remove(host);
     assert.deepEqual(s.find(host).map((c) => [c.user, c.own]), [['chef', false]]);
-    s.remove(host, { all: true });
+    // writing replaces an entry of the same kind by itself
+    s.save(host, 'BUERO\\jürgen', 'test-päss-1');
+    s.remove(host, { theirs: true });
+    assert.deepEqual(s.find(host).map((c) => [c.user, c.own]), [['BUERO\\jürgen', true]]);
+    s.remove(host);
     assert.deepEqual(s.find(host), []);
   });
 });
