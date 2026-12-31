@@ -3014,9 +3014,13 @@ $('#nav-update')?.addEventListener('click', async () => {
 	btn.textContent = t('ui.about.checking');
 	try {
 		const info = await update.check();
-		update.policy().then((policy) => applyUpdatePolicy(policy)).catch(() => {});
+		const policy = await update.policy().catch(() => null);
+		if (policy) applyUpdatePolicy(policy);
 		if (info) {
 			showUpdateBanner(info);
+		} else if (policy && policy.problem) {
+			$('#update-status-desc').textContent = t(`update.installError.${policy.problem}`);
+			showToast(t(`update.installError.${policy.problem}`), 'error');
 		} else {
 			$('#update-status-title').textContent = t('ui.about.upToDate');
 			$('#update-status-desc').textContent = t('update.noUpdate');

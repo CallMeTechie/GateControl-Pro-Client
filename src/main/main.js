@@ -259,6 +259,7 @@ if (protocol && typeof protocol.registerSchemesAsPrivileged === 'function') {
 const crypto = require('crypto');
 const fsSync = require('fs');
 const { execFile: _execFile } = require('child_process');
+const { systemExe } = require('@gatecontrol/client-core/src/utils/windows-paths');
 const { promisify: _promisify } = require('util');
 const execFileAsync = _promisify(_execFile);
 // what the tray shows for an RDP session (its name, the address only without one; same as the window)
@@ -650,7 +651,7 @@ function updateTray(connState) {
           updateTray(connState);
           if (mainWindow) mainWindow.webContents.send('update:ready', release);
         } else {
-          notify(t('tray.noUpdateAvailable'), { collapseKey: 'update', force: true });
+          notify(updater.problem ? t(`update.installError.${updater.problem}`) : t('tray.noUpdateAvailable'), { collapseKey: 'update', force: true });
         }
       },
     },
@@ -1688,7 +1689,6 @@ const setAutostartTask = createAutostart({
   autostartTask,
   execFile: execFileAsync,
   getExePath: () => app.getPath('exe'),
-  getTempPath: () => app.getPath('temp'),
   log,
 });
 
@@ -1701,7 +1701,7 @@ async function checkSystemDns() {
     let dnsServer = null;
     let resolveOk = false;
     try {
-      const { stdout } = await execFileAsync('nslookup', ['cloudflare.com'], { timeout: 5000 });
+      const { stdout } = await execFileAsync(systemExe('nslookup'), ['cloudflare.com'], { timeout: 5000 });
       const match = stdout.match(/Address:\s*([\d.]+)/);
       if (match) dnsServer = match[1];
       resolveOk = stdout.includes('Name:') || stdout.includes('Addresses:');
@@ -2012,6 +2012,8 @@ app.on('ready', () => {
       }
     }, {
       onPolicyChange: (policy) => {
+        // there is an update, but it cannot be loaded: no silent end in the log
+        if (policy.problem) notify(t(`update.installError.${policy.problem}`), { title: t('update.installFailed'), collapseKey: 'update', force: true });
         if (mainWindow) mainWindow.webContents.send('update:policy', policy);
         updateTray(tunnelState.connected ? 'connected' : 'disconnected');
         if (policy.mandatory && pendingUpdate) {
