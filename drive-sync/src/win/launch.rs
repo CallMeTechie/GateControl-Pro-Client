@@ -10,17 +10,21 @@
 //!   1. `token`: Token der Shell (Explorer, über `GetShellWindow`) duplizieren
 //!      und `CreateProcessWithTokenW` – dafür reicht SeImpersonatePrivilege,
 //!      das ein erhöhter Administrator hat; läuft über den Dienst „Sekundäre
-//!      Anmeldung“ (seclogon). Umgebung aus dem Profil des Benutzers.
+//!      Anmeldung“ (seclogon). Umgebung per `CreateEnvironmentBlock` aus dem
+//!      Shell-Token (ohne sie bekäme das Kind die des Aufrufers).
 //!   2. `parent`: Ist seclogon abgeschaltet: `CreateProcessW` mit der Shell als
 //!      Elternprozess (`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`) – der neue
 //!      Prozess erbt dann deren Token. Die Standard-Handles werden dazu in den
 //!      Explorer dupliziert und danach dort wieder geschlossen; Umgebung per
 //!      `CreateEnvironmentBlock` aus dem Shell-Token.
-//!   3. `inprocess`: Läuft schon nichts erhöht (Pro-Client im Test, UAC aus –
-//!      dann hat auch der Explorer volle Rechte) oder gibt es keine Shell,
-//!      läuft der Dienst in diesem Prozess. Ohne Shell nur, wenn der Pro-Client
-//!      dasselbe Konto ist; sonst Fehler `wrong_user` (die Sync-Root läge im
-//!      Profil des Administrators).
+//!
+//! Sonst startet nichts: Ohne Explorer (`no_shell`), mit einem erhöhten Explorer (`elevated_shell`) oder wenn beide Wege
+//! scheitern (`launch`, bei fremdem Konto `wrong_user`), endet der Starter mit diesem Fehler, und der Pro-Client versucht
+//! es später wieder. `inprocess` – der Dienst in diesem Prozess – gibt es nur, wenn nichts erhöht ist oder dieser PC keine
+//! niedrigere Stufe kennt (Benutzerkontensteuerung aus: beide Token ungeteilt, dasselbe Konto; core/launch_plan.rs).
+//! Das gilt für jeden Aufruf aus einem erhöhten Prozess, auch `unregister` und `relocated` der Deinstallation (`relay`).
+//!
+//! Das Kind entsteht angehalten und läuft erst, wenn Konto und Stufe die des Explorers sind.
 //!
 //! Erwogen und verworfen: eine geplante Aufgabe „nur wenn Benutzer angemeldet“
 //! mit niedrigster Berechtigung (wie der Autostart). Sie liefert weder stdout
@@ -36,7 +40,8 @@
 //! Pro-Client-Prozess selbst ist für das Kind (Benutzerrechte) nicht zu öffnen,
 //! deshalb dieser Weg.
 
-use super::util::{current_user_sid, wide, wide_str, OwnedHandle};
+use super::util::{wide, wide_str, OwnedHandle};
+use crate::core::launch_plan::{decide, Decision, Side};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::io::FromRawHandle;
@@ -71,6 +76,61 @@ pub fn token_elevated(token: HANDLE) -> bool {
         && e.TokenIsElevated != 0
 }
 
+/// Ungeteiltes Token? (Bei Fehlern: geteilt, das ist die strengere Annahme.)
+fn token_whole(token: HANDLE) -> bool {
+    let mut t = TOKEN_ELEVATION_TYPE::default();
+    let mut len = 0u32;
+    unsafe { GetTokenInformation(token, TokenElevationType, Some(&mut t as *mut _ as _), std::mem::size_of::<TOKEN_ELEVATION_TYPE>() as u32, &mut len) }.is_ok()
+        && t == TokenElevationTypeDefault
+}
+
+fn side(token: HANDLE) -> Result<Side, String> {
+    Ok(Side { sid: token_sid(token)?, elevated: token_elevated(token), whole: token_whole(token) })
+}
+
+/// Umgebung aus dem Profil des Benutzers, dem das Token gehört.
+struct UserEnv(*mut core::ffi::c_void);
+impl UserEnv {
+    fn of(token: HANDLE) -> Result<UserEnv, String> {
+        let mut env = std::ptr::null_mut();
+        unsafe { CreateEnvironmentBlock(&mut env, Some(token), false) }.map_err(|e| format!("CreateEnvironmentBlock: {e}"))?;
+        Ok(UserEnv(env))
+    }
+}
+impl Drop for UserEnv {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyEnvironmentBlock(self.0);
+        }
+    }
+}
+
+/// Schalter der eigenen Tests; in einer Veröffentlichung gibt es sie nicht (Merkmal `test-hooks`).
+enum Hook {
+    /// Startweg: „token“, „parent“ oder „fail“ (beide scheitern)
+    Force,
+    /// „none“: so tun, als liefe kein Explorer
+    Shell,
+}
+#[cfg(feature = "test-hooks")]
+fn hook(h: Hook) -> Option<String> {
+    match h {
+        Hook::Force => {
+            const NAME: &str = "GC_DRIVE_SYNC_FORCE_LAUNCH";
+            let v = std::env::var(NAME).ok().filter(|f| ["token", "parent", "fail"].contains(&f.as_str()));
+            std::env::remove_var(NAME); // gilt nur für diesen Start, nicht für das Kind
+            v
+        }
+        Hook::Shell => std::env::var("GC_DRIVE_SYNC_TEST_SHELL").ok(),
+    }
+}
+#[cfg(not(feature = "test-hooks"))]
+fn hook(h: Hook) -> Option<String> {
+    match h {
+        Hook::Force | Hook::Shell => None,
+    }
+}
+
 /// Läuft dieser Prozess erhöht?
 pub fn self_elevated() -> bool {
     token_of(unsafe { GetCurrentProcess() }, TOKEN_QUERY).map(|t| token_elevated(t.0)).unwrap_or(false)
@@ -93,17 +153,45 @@ fn token_sid(token: HANDLE) -> Result<String, String> {
 
 /// Prozess der Shell (Explorer) dieser Sitzung.
 fn shell_process() -> Option<(u32, OwnedHandle)> {
-    let hwnd = unsafe { GetShellWindow() };
-    if hwnd.0.is_null() {
+    let pid = shell_pid()?;
+    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_CREATE_PROCESS | PROCESS_DUP_HANDLE, false, pid) }.ok()?;
+    let h = OwnedHandle(h);
+    // inzwischen beendet und die Nummer neu vergeben? Der offene Handle hält sie ab hier fest
+    (shell_pid() == Some(pid)).then_some((pid, h))
+}
+
+fn shell_pid() -> Option<u32> {
+    if hook(Hook::Shell).as_deref() == Some("none") {
         return None;
     }
     let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    if pid == 0 {
-        return None;
+    unsafe {
+        let hwnd = GetShellWindow();
+        if !hwnd.0.is_null() {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
     }
-    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_CREATE_PROCESS | PROCESS_DUP_HANDLE, false, pid) }.ok()?;
-    Some((pid, OwnedHandle(h)))
+    (pid != 0).then_some(pid)
+}
+
+/// Das angehaltene Kind laufen lassen, wenn es Konto und Stufe des Explorers hat – sonst beenden.
+fn release(pi: &PROCESS_INFORMATION, shell: &Side) -> Result<(), String> {
+    let thread = OwnedHandle(pi.hThread);
+    let ok = token_of(pi.hProcess, TOKEN_QUERY).and_then(|t| side(t.0)).and_then(|c| {
+        if c.sid != shell.sid || c.elevated != shell.elevated {
+            return Err("Kind mit falschen Rechten".into());
+        }
+        if unsafe { ResumeThread(thread.0) } == u32::MAX {
+            return Err("ResumeThread".into());
+        }
+        Ok(())
+    });
+    if ok.is_err() {
+        unsafe {
+            let _ = TerminateProcess(pi.hProcess, 1);
+        }
+    }
+    ok
 }
 
 /// Pipe: (lesende Seite, schreibende Seite); `inherit_read`/`inherit_write` steuern die Vererbbarkeit.
@@ -136,7 +224,7 @@ fn command_line(exe: &std::path::Path, args: &[String]) -> Vec<u16> {
 }
 
 /// Weg 1: CreateProcessWithTokenW mit dem Token der Shell.
-fn with_token(shell_token: HANDLE, exe: &std::path::Path, args: &[String]) -> Result<Child, String> {
+fn with_token(shell_token: HANDLE, who: &Side, exe: &std::path::Path, args: &[String]) -> Result<Child, String> {
     let mut dup = HANDLE::default();
     unsafe {
         DuplicateTokenEx(
@@ -150,6 +238,7 @@ fn with_token(shell_token: HANDLE, exe: &std::path::Path, args: &[String]) -> Re
     }
     .map_err(|e| format!("DuplicateTokenEx: {e}"))?;
     let dup = OwnedHandle(dup);
+    let env = UserEnv::of(shell_token)?;
     let (in_r, in_w) = pipe(true, false)?;
     let (out_r, out_w) = pipe(false, true)?;
     let si = STARTUPINFOW {
@@ -169,21 +258,23 @@ fn with_token(shell_token: HANDLE, exe: &std::path::Path, args: &[String]) -> Re
             LOGON_WITH_PROFILE,
             PCWSTR::null(),
             Some(PWSTR(cmd.as_mut_ptr())),
-            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-            None,
+            CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+            Some(env.0 as *const _),
             PCWSTR(dir.as_ptr()),
             &si,
             &mut pi,
         )
     }
     .map_err(|e| format!("CreateProcessWithTokenW: {e}"))?;
-    let _ = OwnedHandle(pi.hThread);
+    let process = OwnedHandle(pi.hProcess);
+    release(&pi, who)?;
     drop((in_r, out_w));
-    Ok(Child { process: OwnedHandle(pi.hProcess), pid: pi.dwProcessId, stdout: out_r, stdin: in_w, method: "token" })
+    Ok(Child { process, pid: pi.dwProcessId, stdout: out_r, stdin: in_w, method: "token" })
 }
 
 /// Weg 2: Shell als Elternprozess.
-fn with_parent(shell: HANDLE, shell_token: HANDLE, exe: &std::path::Path, args: &[String]) -> Result<Child, String> {
+fn with_parent(shell: HANDLE, shell_token: HANDLE, who: &Side, exe: &std::path::Path, args: &[String]) -> Result<Child, String> {
+    let env = UserEnv::of(shell_token)?;
     let (in_r, in_w) = pipe(false, false)?;
     let (out_r, out_w) = pipe(false, false)?;
     // die Handles des Kindes müssen im Elternprozess (Explorer) liegen
@@ -234,8 +325,6 @@ fn with_parent(shell: HANDLE, shell_token: HANDLE, exe: &std::path::Path, args: 
             unsafe { DeleteProcThreadAttributeList(list) };
             return Err(format!("Attribute: {e}"));
         }
-        let mut env: *mut core::ffi::c_void = std::ptr::null_mut();
-        let have_env = unsafe { CreateEnvironmentBlock(&mut env, Some(shell_token), false) }.is_ok();
         let si = STARTUPINFOEXW {
             StartupInfo: STARTUPINFOW {
                 cb: std::mem::size_of::<STARTUPINFOEXW>() as u32,
@@ -257,17 +346,14 @@ fn with_parent(shell: HANDLE, shell_token: HANDLE, exe: &std::path::Path, args: 
                 None,
                 None,
                 true,
-                EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-                if have_env { Some(env as *const _) } else { None },
+                EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+                Some(env.0 as *const _),
                 PCWSTR(dir.as_ptr()),
                 &si.StartupInfo,
                 &mut pi,
             )
         };
         unsafe {
-            if have_env {
-                let _ = DestroyEnvironmentBlock(env);
-            }
             DeleteProcThreadAttributeList(list);
         }
         r.map_err(|e| format!("CreateProcessW: {e}"))?;
@@ -275,13 +361,14 @@ fn with_parent(shell: HANDLE, shell_token: HANDLE, exe: &std::path::Path, args: 
     })();
     close_remote();
     let pi = result?;
-    let _ = OwnedHandle(pi.hThread);
+    let process = OwnedHandle(pi.hProcess);
+    release(&pi, who)?;
     drop((in_r, out_w));
-    Ok(Child { process: OwnedHandle(pi.hProcess), pid: pi.dwProcessId, stdout: out_r, stdin: in_w, method: "parent" })
+    Ok(Child { process, pid: pi.dwProcessId, stdout: out_r, stdin: in_w, method: "parent" })
 }
 
 pub enum Plan {
-    /// In diesem Prozess laufen (`elevated`: mit Administratorrechten).
+    /// In diesem Prozess laufen (`elevated`: mit Administratorrechten, es gibt hier keine anderen).
     InProcess {
         elevated: bool,
         why: String,
@@ -289,52 +376,72 @@ pub enum Plan {
     Child(Child),
 }
 
-/// Kind mit Benutzerrechten starten (oder sagen, warum hier).
-/// `args`: Argumente für `run` (ohne Programmnamen).
-pub fn plan(args: &[String]) -> Result<Plan, String> {
-    if !self_elevated() {
-        return Ok(Plan::InProcess { elevated: false, why: "nicht erhöht".into() });
-    }
-    let my_sid = current_user_sid()?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let Some((_pid, shell)) = shell_process() else {
-        return Ok(Plan::InProcess { elevated: true, why: "keine Shell (Explorer) gefunden".into() });
-    };
-    let st = token_of(shell.0, TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY)?;
-    let shell_sid = token_sid(st.0)?;
-    // Tests (CI-Runner ohne Benutzerkontensteuerung): einen Weg erzwingen, damit er auch dort läuft.
-    let force = std::env::var("GC_DRIVE_SYNC_FORCE_LAUNCH").ok().filter(|f| f == "token" || f == "parent");
-    if token_elevated(st.0) && force.is_none() {
-        // UAC aus: der Benutzer hat ohnehin volle Rechte
-        if shell_sid == my_sid {
-            return Ok(Plan::InProcess { elevated: true, why: "Benutzerkontensteuerung aus".into() });
+/// Code für den Pro-Client und Einzelheiten fürs Protokoll.
+pub type Fail = (&'static str, String);
+
+/// Kind mit Benutzerrechten starten, hier laufen – oder sagen, warum beides nicht geht.
+/// `args`: Argumente des Kindes (ohne Programmnamen); `serve`: der Dienst (`run`), er liest stdin und öffnet die Pipe.
+pub fn plan(args: &[String], serve: bool) -> Result<Plan, Fail> {
+    let launch = |e: String| ("launch", e);
+    let me = token_of(unsafe { GetCurrentProcess() }, TOKEN_QUERY).and_then(|t| side(t.0)).map_err(launch)?;
+    let shell = if me.elevated { shell_process() } else { None };
+    let shell = match shell {
+        Some((_pid, p)) => {
+            let t = token_of(p.0, TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY).map_err(launch)?;
+            let s = side(t.0).map_err(launch)?;
+            Some((p, t, s))
         }
-    }
-    let mut child_args = args.to_vec();
-    child_args.push("--watch-stdin".into());
-    if shell_sid != my_sid {
-        // Pro-Client läuft als anderes Konto (Administrator): Pipe auch für dieses öffnen
-        child_args.push("--client-sid".into());
-        child_args.push(my_sid.clone());
-    }
-    match force.as_deref() {
-        Some("token") => return with_token(st.0, &exe, &child_args).map(Plan::Child),
-        Some("parent") => return with_parent(shell.0, st.0, &exe, &child_args).map(Plan::Child),
+        None => None,
+    };
+    let force = hook(Hook::Force);
+    match decide(&me, shell.as_ref().map(|s| &s.2)) {
+        Decision::Refuse(code, why) => return Err((code, why.into())),
+        // Tests (CI-Runner ohne Benutzerkontensteuerung): einen Weg erzwingen, damit er auch dort läuft
+        Decision::Here { elevated } if force.is_none() || shell.is_none() => {
+            let why = if elevated { "Benutzerkontensteuerung aus" } else { "nicht erhöht" };
+            return Ok(Plan::InProcess { elevated, why: why.into() });
+        }
         _ => {}
     }
+    let Some((process, token, who)) = shell else { return Err(("no_shell", "kein Explorer".into())) };
+    let exe = std::env::current_exe().map_err(|e| launch(e.to_string()))?;
+    let mut child_args = args.to_vec();
+    if serve {
+        child_args.push("--watch-stdin".into());
+        if who.sid != me.sid {
+            // Pro-Client läuft als anderes Konto (Administrator): Pipe auch für dieses öffnen
+            child_args.push("--client-sid".into());
+            child_args.push(me.sid.clone());
+        }
+    }
     let mut errs = Vec::new();
-    match with_token(st.0, &exe, &child_args) {
-        Ok(c) => return Ok(Plan::Child(c)),
-        Err(e) => errs.push(e),
+    for way in ["token", "parent"] {
+        if force.as_deref().is_some_and(|f| f != way) {
+            errs.push(format!("{way}: ausgelassen"));
+            continue;
+        }
+        let r = if way == "token" { with_token(token.0, &who, &exe, &child_args) } else { with_parent(process.0, token.0, &who, &exe, &child_args) };
+        match r {
+            Ok(c) => return Ok(Plan::Child(c)),
+            Err(e) => errs.push(e),
+        }
     }
-    match with_parent(shell.0, st.0, &exe, &child_args) {
-        Ok(c) => return Ok(Plan::Child(c)),
-        Err(e) => errs.push(e),
+    Err((if who.sid != me.sid { "wrong_user" } else { "launch" }, errs.join("; ")))
+}
+
+/// Ein kurzer Befehl (`unregister`, `relocated`) im Kind: Ausgabe durchreichen → Exit-Code.
+pub fn relay(child: Child) -> i32 {
+    let Child { process, stdout, stdin, .. } = child;
+    let mut out = unsafe { std::fs::File::from_raw_handle(stdout.0 .0 as _) };
+    std::mem::forget(stdout); // gehört jetzt `out`
+    let _ = std::io::copy(&mut out, &mut std::io::stdout().lock());
+    let mut code = 1u32;
+    unsafe {
+        WaitForSingleObject(process.0, INFINITE);
+        let _ = GetExitCodeProcess(process.0, &mut code);
     }
-    if shell_sid != my_sid {
-        return Err(format!("wrong_user: {}", errs.join("; ")));
-    }
-    Ok(Plan::InProcess { elevated: true, why: errs.join("; ") })
+    drop(stdin);
+    code as i32
 }
 
 /// Wächter: erste Zeile prüfen und weiterreichen, dann warten. → Exit-Code
@@ -352,7 +459,7 @@ pub fn supervise(child: Child, parent_pid: Option<u32>) -> i32 {
         }
     } else if v["event"] == "ready" {
         v["launch"] = json!(child.method);
-        v["elevated"] = json!(false);
+        // das Kind sagt es selbst: es hat die Stufe des Explorers (release)
     }
     {
         let mut o = std::io::stdout().lock();
@@ -395,5 +502,5 @@ pub fn describe() -> Value {
     let shell_info = shell
         .as_ref()
         .and_then(|(pid, h)| token_of(h.0, TOKEN_QUERY).ok().map(|t| json!({ "pid": pid, "elevated": token_elevated(t.0), "sid": token_sid(t.0).ok() })));
-    json!({ "elevated": elevated, "sid": current_user_sid().ok(), "shell": shell_info, "exe": std::env::current_exe().ok() })
+    json!({ "elevated": elevated, "sid": super::util::current_user_sid().ok(), "shell": shell_info, "exe": std::env::current_exe().ok() })
 }

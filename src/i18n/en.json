@@ -2226,6 +2226,8 @@
         "exited": "sync program ended, restarting",
         "launch": "the sync program does not start",
         "wrong_user": "the Pro client runs under another account",
+        "no_shell": "Windows Explorer is not running – trying again",
+        "elevated_shell": "Windows Explorer runs with administrator rights – please sign in again",
         "http": "server error {{code}}",
         "generic": "{{code}}"
       },
@@ -2320,6 +2322,8 @@
         "node": "File not found in Drive",
         "launch": "The sync program does not start",
         "wrong_user": "The Pro client runs under another account than the signed-in user",
+        "no_shell": "Windows Explorer is not running. Try again once the taskbar and the desktop are back",
+        "elevated_shell": "Windows Explorer runs with administrator rights. Sign in to Windows again and retry",
         "generic": "Error ({{code}})"
       },
       "suspect": {

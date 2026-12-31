@@ -407,10 +407,31 @@ describe('NSIS installer script (build/installer.nsh)', () => {
     assert.ok(stop.length > 0, 'checks exit code 4');
     assert.match(stop, /MessageBox MB_OK\|MB_ICONSTOP "[^"]*Ordner sichern[^"]*zuruecklegen[^"]*" \/SD IDOK/);
     assert.match(stop, /SetErrorLevel 4\s+Quit/);
+    // could not be asked with the user's rights (exit code 5): stops as well, with its own message
+    const unsure = body.slice(body.indexOf('${If} $0 == 5'));
+    assert.match(unsure, /MessageBox MB_OK\|MB_ICONSTOP "[^"]*Explorer[^"]*" \/SD IDOK\s+SetErrorLevel 5\s+Quit/);
     assert.doesNotMatch(body, /unregister/, 'nothing is unregistered in the check');
     // registers saved
     assert.match(body, /Push \$0\s+Push \$1/);
+    // both stops lie inside the one block that an update skips
+    const inner = body.slice(body.indexOf('${IfNot} ${isUpdated}'), body.lastIndexOf('${EndIf}'));
+    assert.equal((body.match(/\bQuit\b/g) || []).length, 2);
+    assert.equal((inner.match(/\bQuit\b/g) || []).length, 2);
+    assert.equal(body.trim().indexOf('${IfNot} ${isUpdated}'), body.trim().search(/\$\{IfNot\}/), 'nothing runs before it');
     // the unregister itself stays in customUnInstall (after the check, real uninstall only)
     assert.match(macroBody('customUnInstall'), /gc-drive-sync\.exe" unregister/);
+  });
+
+  it('update, installing over the old version and repair call the old uninstaller with --updated: no check, nothing unregistered', () => {
+    // the macro of an update: neither gc-drive-sync call is reachable
+    const un = macroBody('customUnInstall');
+    const real = un.slice(un.indexOf('${IfNot} ${isUpdated}'));
+    assert.ok(real.includes('gc-drive-sync.exe" unregister'), 'unregister lies in the block of a real uninstall');
+    assert.doesNotMatch(un.slice(0, un.indexOf('${IfNot} ${isUpdated}')), /gc-drive-sync/);
+    // electron-builder's own installer (the version this repo builds with): always --updated, except --delete-app-data
+    const dir = path.dirname(require.resolve('app-builder-lib/package.json', { paths: [ROOT] }));
+    const util = fs.readFileSync(path.join(dir, 'templates', 'nsis', 'include', 'installUtil.nsh'), 'utf8');
+    const fn = util.slice(util.indexOf('Function uninstallOldVersion'), util.indexOf('!macro uninstallOldVersion'));
+    assert.match(fn, /\$\{if\} \$\{isDeleteAppData\}\s+StrCpy \$0 "\$0 --delete-app-data"\s+\$\{else\}\s+(?:#[^\n]*\s+)?StrCpy \$0 "\$0 --updated"/);
   });
 });
