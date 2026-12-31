@@ -651,7 +651,7 @@ function updateTray(connState) {
           updateTray(connState);
           if (mainWindow) mainWindow.webContents.send('update:ready', release);
         } else {
-          notify(t('tray.noUpdateAvailable'), { collapseKey: 'update', force: true });
+          notify(updater.problem ? t(`update.installError.${updater.problem}`) : t('tray.noUpdateAvailable'), { collapseKey: 'update', force: true });
         }
       },
     },
@@ -2012,6 +2012,8 @@ app.on('ready', () => {
       }
     }, {
       onPolicyChange: (policy) => {
+        // there is an update, but it cannot be loaded: no silent end in the log
+        if (policy.problem) notify(t(`update.installError.${policy.problem}`), { title: t('update.installFailed'), collapseKey: 'update', force: true });
         if (mainWindow) mainWindow.webContents.send('update:policy', policy);
         updateTray(tunnelState.connected ? 'connected' : 'disconnected');
         if (policy.mandatory && pendingUpdate) {

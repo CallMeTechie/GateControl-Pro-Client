@@ -434,6 +434,12 @@
     ; Update bleibt sie erhalten: Der Pfad zur Exe aendert sich nicht.
     nsExec::ExecToLog 'schtasks /Delete /F /TN "GateControlProAutostart"'
 
+    ; Ordner fuer heruntergeladene Updates (core utils/admin-dir.js). Bei einem
+    ; Update bleibt er: Der neue Installer laeuft gerade daraus.
+    Delete "$PROGRAMFILES64\GateControl Pro Update\*.exe"
+    Delete "$PROGRAMFILES64\GateControl Pro Update\*.part"
+    RMDir "$PROGRAMFILES64\GateControl Pro Update"
+
     ; URL-Protokoll der Knoepfe in Windows-Benachrichtigungen. Die App
     ; registriert es selbst (setAsDefaultProtocolClient, HKCU); bei einem
     ; Update bleibt es erhalten, der Pfad zur Exe aendert sich nicht.
