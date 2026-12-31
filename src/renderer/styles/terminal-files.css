@@ -34,6 +34,9 @@
 .files.rf > .rf-ups { grid-row: 7; max-height: 40vh; }
 .files.rf > .rf-foot { grid-row: 8; }
 .files.rf > .rf-menu { grid-area: auto; }
+.files > .files-kept { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4; display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+	border: 1px solid var(--line2); border-left: 3px solid var(--warn); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow); font: 13px/1.45 var(--font-ui); }
+.files-kept > span { flex: 1; overflow-wrap: anywhere; }
 .files .rf-main:focus { outline: none; }
 .files .rf-dlg { font: 14px/1.45 var(--font-ui); }
 .files button.rf-ib, .files span.rf-ib { width: 32px; height: 32px; }

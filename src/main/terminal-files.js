@@ -204,7 +204,9 @@ function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, s
     'files:save': (t, key, o) => run(t, key, async (signal, say) => {
       const what = o.download === undefined ? entry(o) : { download: word(o.download), root: root(o) };
       if (typeof o.name !== 'string' || o.name.length > 5000 || (o.download !== undefined && !what.download)) throw fault('invalid');
-      const r = await inLine(t, 'save', () => files.save(areaOf(t), { ...what, name: o.name }, (got, size) => say({ got, size }, got === size), signal), signal);
+      const r = await inLine(t, 'save', () => files.save(areaOf(t), { ...what, name: o.name }, (got, size) => say({ got, size }, got === size), signal,
+        // stopped when it was finished already and the person has changed it since: it stays, the page says so
+        (name) => send('files:kept', { tab: t.id, name })), signal);
       t.saved.set(key, r.id);
       if (t.saved.size > 500) t.saved.delete(t.saved.keys().next().value);
       // FAT and some network drives cannot keep the mark „from the internet“: Windows will not warn, so the page says it

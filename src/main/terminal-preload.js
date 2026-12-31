@@ -49,5 +49,6 @@ contextBridge.exposeInMainWorld('gcFiles', {
   picture: (tab, key, o) => call('files:picture', tab, key, o),
   stop: (tab, key) => call('files:stop', tab, key),
   onProgress: (cb) => on('files:progress', cb),
+  onKept: (cb) => on('files:kept', cb),
   onTab: (cb) => on('files:tab', cb),
 });

@@ -12,10 +12,30 @@
 	const api = window.gcFiles;
 	/** `${tab} ${key}` → what hears of its progress */
 	const hears = new Map();
-	const tabs = new Map(); // tab → { shows, waiting }
+	const tabs = new Map(); // tab → { shows, waiting, host, texts }
 	let next = 1;
 
 	if (api) api.onProgress((p) => { const fn = hears.get(`${p.tab} ${p.key}`); if (fn) fn(p); });
+
+	if (api) api.onKept((k) => { const me = tabs.get(k.tab); if (me) kept(me, k.name); });
+
+	/** A file that stays although its download was stopped. */
+	function kept(me, name) {
+		const note = document.createElement('div');
+		note.className = 'files-kept';
+		note.setAttribute('role', 'status');
+		const text = document.createElement('span');
+		text.textContent = String(me.texts.down_kept || '').replace('{{name}}', () => name);
+		const x = document.createElement('button');
+		x.type = 'button';
+		x.className = 'tbtn';
+		x.textContent = '×';
+		x.setAttribute('aria-label', me.texts.kept_close || '');
+		x.addEventListener('click', () => note.remove());
+		note.append(text, x);
+		for (const old of me.host.querySelectorAll('.files-kept')) old.remove();
+		me.host.append(note);
+	}
 
 	async function heard(tab, key, onProgress, work) {
 		const k = `${tab} ${key}`;
@@ -63,7 +83,7 @@
 	 * → { shows(on), focus(), look(), close(), busy(), gone() }
 	 */
 	function mount(o) {
-		tabs.set(o.tab, { shows: true, waiting: [] });
+		tabs.set(o.tab, { shows: true, waiting: [], host: o.host, texts: o.texts });
 		const me = tabs.get(o.tab);
 		const area = window.GCFiles.mount(o.host, { app: appOf(o.tab), lang: o.lang, texts: o.texts, title: o.title, insert: o.insert, onClose: o.onClose });
 		return {

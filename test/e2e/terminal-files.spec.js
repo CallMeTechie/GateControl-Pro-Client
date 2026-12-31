@@ -128,6 +128,17 @@ test('beside the terminal: list, upload, download, stop, keys', async ({ launchA
   expect(f.has(`${HOME}/sommerfest-video.mp4`)).toBe(false);
   f.onPart = null;
 
+  // a stopped download whose file was finished already and changed since: said until it is closed
+  await app.evaluate(({ ipcMain }) => {
+    const act = ipcMain._invokeHandlers.get('files:act');
+    ipcMain._invokeHandlers.set('files:act', (e, tab, ...x) => { ipcMain._invokeHandlers.set('files:act', act); e.sender.send('files:kept', { tab, name: 'be<b>richt</b>.txt' }); return act(e, tab, ...x); });
+  });
+  await area.locator('.rf-head button[aria-label="Neu laden"], .rf-head button[aria-label="Aktualisieren"]').first().click();
+  await expect(area.locator('.files-kept')).toContainText('„be<b>richt</b>.txt“ liegt trotzdem in „Downloads“');
+  if (process.env.GC_SHOTS) await win.screenshot({ path: `${process.env.GC_SHOTS}/dateien-bleibt.png` });
+  await area.locator('.files-kept button').click();
+  await expect(area.locator('.files-kept')).toHaveCount(0);
+
   // download: into „Downloads“, a name Windows does not take is changed and said
   f.put(`${HOME}/12:30.log`, 'log');
   await area.locator('.rf-head button[aria-label="Neu laden"], .rf-head button[aria-label="Aktualisieren"]').first().click();

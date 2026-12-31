@@ -235,3 +235,15 @@ test('two downloads at a time; one stopped while it waits in line is gone at onc
   begun[2].ok();
   assert.ok((await d).ok);
 });
+
+test('a stopped download whose file stays: the page hears of it', async () => {
+  const { call, files, sent } = setup();
+  await call('files:open', 'term_1');
+  files.save = (_a, _o, _p, signal, onKept) => new Promise((ok, no) => { signal.addEventListener('abort', () => { no(Object.assign(new Error('stopped'), { code: 'stopped' })); setImmediate(() => onKept('a.txt')); }); });
+  const saving = call('files:save', 'term_1', 'd1', { dir: 'YQ', id: 'Yg', name: 'a.txt' });
+  await new Promise((r) => { setImmediate(r); });
+  await call('files:stop', 'term_1', 'd1');
+  assert.equal((await saving).error.code, 'stopped');
+  await new Promise((r) => { setTimeout(r, 10); });
+  assert.deepEqual(sent.at(-1), ['files:kept', { tab: 'term_1', name: 'a.txt' }]);
+});

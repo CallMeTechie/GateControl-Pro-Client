@@ -5974,6 +5974,8 @@
       "down_show": "Im Ordner zeigen",
       "down_as": "Gespeichert als „{{name}}“. Der ursprüngliche Name ist unter Windows nicht möglich oder nicht sicher.",
       "down_unmarked": "Dieses Laufwerk kann nicht vermerken, dass die Datei aus dem Internet kommt. Windows warnt deshalb beim Öffnen nicht. Öffne sie nur, wenn du ihr vertraust.",
+      "down_kept": "Der Download ist abgebrochen. „{{name}}“ liegt trotzdem in „Downloads“: Die Datei war schon fertig und wurde seitdem geändert, deshalb löscht GateControl sie nicht.",
+      "kept_close": "Hinweis schließen",
       "drop_failed": "Das ließ sich nicht lesen.",
       "picture_none": "Dieses Bild kann die App nicht anzeigen. Du kannst es herunterladen.",
       "picture_huge_text": "Das Bild hat {{size}} Bildpunkte. Das Anzeigen braucht viel Speicher und kann das Fenster zum Absturz bringen.",

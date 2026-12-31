@@ -18,7 +18,8 @@
  * ($n, @n); name and creation time come from core's last list, never from the renderer.
  * Terminal window: term:ready, term:input, term:resize, term:trust, term:reconnect, term:close, term:close-all,
  * term:confirm (the recording hint), term:font, term:ask-paste, term:clip-read, term:clip-write, term:select,
- * term:add; events term:init, term:status, term:data, term:pending, term:closing, term:focus, files:progress, files:tab.
+ * term:add; events term:init, term:status, term:data, term:pending, term:closing, term:focus, files:progress,
+ * files:kept, files:tab.
  * Files of the device (Dateien): the channels files:* are ./terminal-files.js, registered here for the same window; a tab may
  * hold files alone (remote-files:open). Closing the window with an unfinished transfer or an unsaved text asks first.
  * Nothing of a ref, a token, a fingerprint or the terminal's content is logged.
@@ -48,7 +49,7 @@ const TEXT_KEYS = ['title', 'connecting', 'connectingTo', 'reconnecting', 'conne
   'files', 'filesBusyTitle', 'filesBusyText', 'filesClose'];
 /** Texts of the file list that the page of the server does not have, or says for a browser (terminal.filesTexts.*). */
 const FILE_KEYS = ['key_ctrl', 'key_del', 'left_s', 'left_min', 'over_title', 'reopen', 'links_title', 'links_text', 'links_do',
-  'skipped_title', 'skipped_links', 'skipped_denied', 'skipped_other', 'downs', 'down_done', 'down_stop', 'down_show', 'down_as', 'down_unmarked',
+  'skipped_title', 'skipped_links', 'skipped_denied', 'skipped_other', 'downs', 'down_done', 'down_stop', 'down_show', 'down_as', 'down_unmarked', 'down_kept', 'kept_close',
   'drop_failed', 'picture_none', 'picture_huge_text', 'picture_unknown', 'err_unsure', 'err_local_changed', 'err_local_denied', 'err_local_space', 'err_local_helper', 'err_local_unsafe',
   'err_device_disabled', 'err_account_disabled', 'err_no_right', 'err_files_off', 'err_code_required', 'err_confirm_required', 'err_disabled',
   'err_maintenance', 'err_credential_unreadable', 'err_ssh_off', 'err_limit', 'err_vpn_down', 'err_not_allowed'];
