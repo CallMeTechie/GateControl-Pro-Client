@@ -811,9 +811,6 @@ class RdpManager extends EventEmitter {
 
     // Cleanup any orphaned temp files
     this.configBuilder.cleanupAll();
-
-    // Clear any lingering TERMSRV credentials
-    this.credentialHandler.clearAllGateControlCredentials();
   }
 
   // ══════════════════════════════════════════════════════════
