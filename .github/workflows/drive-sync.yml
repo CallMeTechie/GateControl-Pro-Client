@@ -53,7 +53,9 @@ jobs:
         run: cargo fmt --check
 
       - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features test-hooks -- -D warnings
 
       - name: Tests
         run: cargo test --locked
@@ -76,7 +78,9 @@ jobs:
           rustc --version && cargo --version
 
       - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features test-hooks -- -D warnings
 
       - name: Unit and HTTP tests
         run: cargo test --locked --lib --test api_http
@@ -90,8 +94,11 @@ jobs:
       - name: Launcher (Start mit Benutzerrechten)
         run: |
           set -o pipefail
-          cargo test --locked --release --test launch_windows -- --nocapture --test-threads=1 2>&1 | tee launch.log
-          test "$(grep -c "LAUNCH-RESULT: ok" launch.log)" -eq 3
+          # eigener Ordner: das Programm mit den Schaltern der Tests ist nie das ausgelieferte
+          cargo test --locked --release --features test-hooks --target-dir target/hooks --test launch_windows -- --nocapture --test-threads=1 2>&1 | tee launch.log
+          test "$(grep -c "LAUNCH-RESULT: ok" launch.log)" -eq 5
+          grep -q GC_DRIVE_SYNC_FORCE_LAUNCH target/hooks/release/gc-drive-sync.exe
+          if grep -qE 'GC_DRIVE_SYNC_(FORCE_LAUNCH|TEST_SHELL)' target/release/gc-drive-sync.exe; then echo "::error::Schalter der Tests im ausgelieferten Programm"; exit 1; fi
           echo "### Starter (launch)" >> "$GITHUB_STEP_SUMMARY"
           grep 'LAUNCH-INFO' launch.log >> "$GITHUB_STEP_SUMMARY" || true
 

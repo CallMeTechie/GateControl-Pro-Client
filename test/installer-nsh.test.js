@@ -407,6 +407,9 @@ describe('NSIS installer script (build/installer.nsh)', () => {
     assert.ok(stop.length > 0, 'checks exit code 4');
     assert.match(stop, /MessageBox MB_OK\|MB_ICONSTOP "[^"]*Ordner sichern[^"]*zuruecklegen[^"]*" \/SD IDOK/);
     assert.match(stop, /SetErrorLevel 4\s+Quit/);
+    // could not be asked with the user's rights (exit code 5): stops as well, with its own message
+    const unsure = body.slice(body.indexOf('${If} $0 == 5'));
+    assert.match(unsure, /MessageBox MB_OK\|MB_ICONSTOP "[^"]*Explorer[^"]*" \/SD IDOK\s+SetErrorLevel 5\s+Quit/);
     assert.doesNotMatch(body, /unregister/, 'nothing is unregistered in the check');
     // registers saved
     assert.match(body, /Push \$0\s+Push \$1/);

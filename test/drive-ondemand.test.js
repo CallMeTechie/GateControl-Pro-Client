@@ -30,10 +30,10 @@ afterEach(() => {
 });
 
 /** Fake-Programm: Socket-Server + Kindprozess-Double. */
-function fakeProgram({ ready = true, failCmd = null, handlers: handlerObj = {}, readyExtra = {} } = {}) {
+function fakeProgram({ ready = true, startError = null, failCmd = null, handlers: handlerObj = {}, readyExtra = {} } = {}) {
   // Map: command names come over the socket, never used to index an object
   const handlers = new Map(Object.entries(handlerObj));
-  const prog = { spawned: [], received: [], args: null, child: null, conn: null };
+  const prog = { startError, spawned: [], received: [], args: null, child: null, conn: null };
   const spawn = (exe, args, opts) => {
     prog.spawned.push({ exe, args, opts });
     const child = new EventEmitter();
@@ -42,9 +42,20 @@ function fakeProgram({ ready = true, failCmd = null, handlers: handlerObj = {}, 
     child.killed = false;
     child.kill = () => { child.killed = true; setImmediate(() => child.emit('exit', 1)); };
     prog.child = child;
+    if (args[0] === 'launch' && prog.startError) {
+      // der Starter nennt den Grund und endet von selbst
+      const line = `${JSON.stringify({ event: 'error', code: prog.startError, message: 'x' })}\n`;
+      setImmediate(() => { child.emit('exit', 1); child.stdout.end(line); });
+      return child;
+    }
     if (args[0] === 'unregister') {
       const relocated = prog.cliRelocated;
       setImmediate(() => {
+        if (prog.cliError) {
+          child.stdout.end(`${JSON.stringify({ unregistered: false, error: 'x', code: prog.cliError })}\n`);
+          child.emit('exit', 5);
+          return;
+        }
         child.stdout.end(relocated ? '{"unregistered":false,"error":"relocated","folders":["desktop"]}\n' : '{"unregistered":true}\n');
         child.emit('exit', relocated ? 4 : 0);
       });
@@ -56,6 +67,7 @@ function fakeProgram({ ready = true, failCmd = null, handlers: handlerObj = {}, 
     const server = net.createServer((c) => {
       prog.conn = c;
       conns.push(c);
+      c.on('error', () => {}); // der Client schließt beim Ende des Programms hart
       let buf = '';
       c.setEncoding('utf8');
       c.on('data', (d) => {
@@ -234,6 +246,50 @@ describe('drive-ondemand', () => {
     assert.equal(dod.status().state, 'error');
     restart.fn();
     await waitFor(() => prog.spawned.length === 2);
+  });
+
+  it('kein Start mit Benutzerrechten möglich: Grund im Status, später läuft es von selbst wieder an', async () => {
+    for (const code of ['no_shell', 'elevated_shell', 'wrong_user', 'launch']) {
+      const timers = [];
+      const { dod, prog } = make({ program: { startError: code }, opts: { timers: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {} } } });
+      assert.equal(await dod.start(), false);
+      assert.deepEqual([dod.status().state, dod.status().errors[0].code, dod.status().running], ['error', code, false]);
+      assert.equal(dod.isEnabled(), true);
+      const again = timers.filter((x) => x.ms === 5000);
+      assert.equal(again.length, 1, 'ein neuer Versuch nach 5 s');
+      again[0].fn();
+      await waitFor(() => prog.spawned.length === 2);
+      await waitFor(() => timers.some((x) => x.ms === 15000));
+      assert.equal(dod.status().errors[0].code, code);
+      // der Explorer ist wieder da
+      prog.startError = null;
+      timers.find((x) => x.ms === 15000).fn();
+      await waitFor(() => dod.status().state === 'idle');
+      assert.equal(dod.status().running, true);
+      await dod.stop();
+    }
+  });
+
+  it('das Programm lässt sich nicht starten (Datei gesperrt): neuer Versuch', async () => {
+    const timers = [];
+    const { dod, prog } = make({ program: { ready: false }, opts: { timers: { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {} } } });
+    const started = dod.start();
+    prog.child.emit('error', new Error('EACCES'));
+    assert.equal(await started, false);
+    assert.equal(timers.filter((x) => x.ms === 5000).length, 1);
+    assert.equal(dod.status().errors[0].code, 'launch');
+  });
+
+  it('abmelden nicht möglich (Exit 5): bleibt an, der Grund kommt zurück', async () => {
+    const { dod, prog, store } = make({ store: memStore({ 'server.url': 'https://x', 'server.apiKey': TOKEN, 'driveOnDemand.enabled': false }) });
+    prog.cliError = 'no_shell';
+    await assert.rejects(dod.disable({ force: true }), (e) => e.code === 'no_shell');
+    assert.equal(store.data['driveOnDemand.enabled'], false);
+    store.set('driveOnDemand.enabled', true);
+    prog.startError = 'no_shell';
+    await assert.rejects(dod.disable({ force: true }), (e) => e.code === 'no_shell');
+    assert.equal(store.data['driveOnDemand.enabled'], true, 'die Sync-Root ist noch angemeldet');
+    await dod.stop();
   });
 
   it('ausschalten, wenn es schon aus ist: „gc-drive-sync unregister“ räumt auf', async () => {

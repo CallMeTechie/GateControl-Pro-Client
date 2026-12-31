@@ -53,6 +53,8 @@ const REQUEST_TIMEOUT_MS = 30000;
 // Verlegen, Zurücklegen (lädt alles), Abmelden (lädt erst hoch): lange erlaubt
 const LONG_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 const READY_TIMEOUT_MS = 30000;
+/** Fehler des Starters mit eigenem Text (drive-sync/PROTOCOL.md); alle werden später neu versucht. */
+const START_ERRORS = ['wrong_user', 'no_shell', 'elevated_shell'];
 const RESTART_DELAYS_MS = [5000, 15000, 30000, 60000, 120000, 300000];
 const HEADER_ALLOW = ['X-Client-Version', 'X-Client-Platform', 'X-Client-Type', 'X-Machine-Fingerprint'];
 const KNOWN = ['desktop', 'documents', 'pictures', 'videos', 'music'];
@@ -144,6 +146,7 @@ function createDriveOnDemand({
   let lastConfig = '';
   let launching = null;
   let launchInfo = { launch: null, elevated: false };
+  let launchError = null; // warum der letzte Start scheiterte (statt „beendet“ im Status)
 
   const enabled = () => store.get(`${STORE_KEY}.enabled`, false) === true;
 
@@ -260,6 +263,10 @@ function createDriveOnDemand({
     setStatus({ state: 'starting' });
     const proc = spawn(exePath, ['launch', '--parent-pid', String(parentPid)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     child = proc;
+    launchError = null;
+    // von Anfang an: Der Starter kann mit einem Fehler enden, bevor seine Zeile gelesen ist – auch dann neu versuchen
+    proc.once('exit', (code) => onExit(proc, code));
+    proc.once('error', () => onExit(proc, null));
     const ready = await new Promise((resolve, reject) => {
       let out = '';
       let done = false;
@@ -279,15 +286,24 @@ function createDriveOnDemand({
           else reject(Object.assign(new Error(m && m.code ? `${m.code}: ${m.message || ''}` : 'unexpected first line'), { code: (m && m.code) || 'launch' }));
         } catch { reject(new Error('unexpected first line')); }
       });
-      proc.once('exit', (code) => { timers.clearTimeout(timer); reject(new Error(`exited (${code})`)); });
+      proc.once('exit', (code) => {
+        // seine Zeile kann noch unterwegs sein: erst das Ende der Ausgabe zählt
+        const end = () => { timers.clearTimeout(timer); reject(new Error(`exited (${code})`)); };
+        if (proc.stdout.readableEnded) { end(); return; }
+        proc.stdout.once('end', end);
+        timers.setTimeout(end, 2000);
+      });
       proc.once('error', (e) => { timers.clearTimeout(timer); reject(e); });
     }).catch((e) => { log.warn(`gc-drive-sync start failed: ${e.message}`); return { error: e }; });
     proc.stderr?.on('data', (d) => log.warn(`[drive-sync] ${String(d).trim().slice(0, 500)}`));
-    proc.once('exit', (code) => onExit(proc, code));
     if (!ready || ready.error) {
-      try { proc.kill(); } catch { /* gone */ }
-      const code = ready && ready.error && ready.error.code === 'wrong_user' ? 'wrong_user' : 'launch';
-      setStatus({ state: 'error', errors: [{ code, message: ready && ready.error ? ready.error.message : 'launch', at: new Date().toISOString() }] });
+      const e = (ready && ready.error) || {};
+      launchError = { code: START_ERRORS.includes(e.code) ? e.code : 'launch', message: e.message || 'launch' };
+      setStatus({ state: 'error', errors: [{ ...launchError, at: new Date().toISOString() }] });
+      if (child === proc) {
+        // endet es nicht von selbst: beenden; onExit plant den nächsten Versuch
+        try { proc.kill(); } catch { /* gone */ }
+      }
       return false;
     }
     launchInfo = { launch: ['token', 'parent', 'inprocess'].includes(ready.launch) ? ready.launch : 'direct', elevated: ready.elevated === true };
@@ -328,7 +344,7 @@ function createDriveOnDemand({
     const delay = RESTART_DELAYS_MS[Math.min(restarts, RESTART_DELAYS_MS.length - 1)];
     restarts++;
     log.warn(`gc-drive-sync beendet (${code}) – Neustart in ${delay / 1000} s`);
-    setStatus({ state: 'error', errors: [{ code: 'exited', message: `exit ${code}`, at: new Date().toISOString() }] });
+    setStatus({ state: 'error', errors: [{ ...(launchError || { code: 'exited', message: `exit ${code}` }), at: new Date().toISOString() }] });
     restartTimer = timers.setTimeout(() => { restartTimer = null; if (enabled() && !child) ensureRunning(); }, delay);
     restartTimer?.unref?.();
   }
@@ -379,6 +395,11 @@ function createDriveOnDemand({
         try { r = JSON.parse(out.trim().split('\n').pop()); } catch { r = null; }
         if (r && r.error === 'relocated') {
           reject(err('relocated', 'Windows folders lie in Drive', { folders: Array.isArray(r.folders) ? r.folders : [] }));
+          return;
+        }
+        // nicht mit Benutzerrechten zu starten (Exit 5): Die Sync-Root ist noch angemeldet, also bleibt es an
+        if (r && r.unregistered === false && typeof r.code === 'string') {
+          reject(err(START_ERRORS.includes(r.code) ? r.code : 'launch', r.error || 'not started'));
           return;
         }
         store.set(`${STORE_KEY}.enabled`, false);

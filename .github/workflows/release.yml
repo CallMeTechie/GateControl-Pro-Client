@@ -250,6 +250,7 @@ jobs:
           cargo build --release --locked --manifest-path drive-sync/Cargo.toml
           test -f drive-sync/target/release/gc-drive-sync.exe
           drive-sync/target/release/gc-drive-sync.exe --version
+          if grep -q GC_DRIVE_SYNC_ drive-sync/target/release/gc-drive-sync.exe; then echo "::error::Schalter der Tests im Programm"; exit 1; fi
 
       # gc-rdp-host.exe (Remotedesktop im GateControl-Fenster) nach
       # rdp-host/bin/Release/net48; electron-builder legt es mit den Interop-DLLs
