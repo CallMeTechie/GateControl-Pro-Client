@@ -164,6 +164,19 @@
 			].filter(Boolean));
 		}
 
+		const shownAsks = new Map(); // folder id → { c, at: when it took the place of another question, else null }
+
+		/** The answer to the question as it was shown; it asks something else by now: that is shown instead. */
+		async function answer(c, decision, both) {
+			const before = shownAsks.get(c.id);
+			const since = before && before.at !== null ? now() - before.at : null;
+			let fresh = null;
+			try { fresh = await api.status(); } catch { /* as it was shown */ }
+			if (fresh && fresh.folders) apply(fresh);
+			if (!SS.mayAnswer(c, fresh && fresh.folders ? fresh : st, since)) return;
+			await call(() => (both ? api.deletes(c.id, decision, true) : api.deletes(c.id, decision)));
+		}
+
 		function renderAsks() {
 			clear(asks);
 			for (const c of SS.suspects(st)) {
@@ -179,14 +192,17 @@
 				]));
 			}
 			for (const c of SS.confirms(st)) {
+				const q = SS.askText(c, t);
+				const was = shownAsks.get(c.id);
+				if (!was || !SS.sameQuestion(was.c, c)) shownAsks.set(c.id, { c, at: was ? now() : null });
 				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert' }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
-						el('div', { class: 'dsv-ask-h', text: t(c.from === 'drive' ? 'drive.sync.ask.titleDrive' : 'drive.sync.ask.title', { name: c.name, count: c.count, total: c.total }) }),
-						el('div', { class: 'dv-p', text: t(c.from === 'drive' ? 'drive.sync.ask.textDrive' : c.mode === 'backup' ? 'drive.sync.ask.textBackup' : 'drive.sync.ask.textSync') }),
+						el('div', { class: 'dsv-ask-h', text: q.title }),
+						el('div', { class: 'dv-p', text: q.text }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => call(() => api.deletes(c.id, 'restore')) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => call(() => api.deletes(c.id, 'apply')) } }),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => answer(c, 'restore', q.both) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => answer(c, 'apply', q.both) } }),
 				]));
 			}
 		}
@@ -200,6 +216,7 @@
 			const out = [box];
 			if (v.pct !== null) out.push(el('div', { class: 'dv-tr-bar dsv-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(v.pct), 'aria-label': v.text }, [el('span', { style: `width:${v.pct}%` })]));
 			if (v.detail.length) out.push(el('div', { class: 'dsv-detail', text: v.detail.join(' · ') }));
+			if (v.apart) out.push(el('div', { class: 'dsv-detail is-warn', text: v.apart }));
 			return { v, nodes: out };
 		}
 

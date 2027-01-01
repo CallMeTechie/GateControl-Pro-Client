@@ -28,7 +28,7 @@
 	const TOPIC_PREFIX = 'plugin:gatecontrol-schule:';
 	const PUSH_KINDS = ['changes', 'exams', 'homework', 'messages', 'absences'];
 	const TABS = ['week', 'changes', 'messages', 'absences'];
-	const ERRORS = ['network', 'timeout', 'forbidden', 'invalid', 'unsupported', 'not_configured', 'auth'];
+	const ERRORS = ['network', 'timeout', 'forbidden', 'invalid', 'unsupported', 'not_configured', 'auth', 'disk_full', 'file_access'];
 	// Colours for children without one (older plugins): calm, readable on both themes.
 	const PALETTE = ['#2FBF71', '#3B82F6', '#F97316', '#A855F7', '#EAB308', '#EC4899', '#14B8A6', '#EF4444'];
 	// Days asked for each list (the plugin's defaults).
