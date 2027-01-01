@@ -4071,6 +4071,88 @@
       "failed": "The search did not work.",
       "partText": "In the text of the mail",
       "farDone": "Also searched at the mail provider",
+      "ki": {
+        "go": "With AI",
+        "goHint": "The AI turns your sentence into search filters (Ctrl+Enter)",
+        "working": "The AI is reading your sentence …",
+        "title": "Understood as",
+        "reset": "Reset",
+        "words": "Words",
+        "from": "From",
+        "time": "Time",
+        "timeBoth": "{{after}} to {{before}}",
+        "timeAfter": "from {{day}}",
+        "timeBefore": "until {{day}}",
+        "first": "First day",
+        "last": "Last day",
+        "add": "+ Filter",
+        "change": "Change",
+        "remove": "Remove {{what}}",
+        "take": "Apply",
+        "wordsHint": "Several with commas, one of them is enough",
+        "relaxed": "Nothing from “{{from}}”. Searching without a sender.",
+        "only": "Only your sentence went to the AI, no mail.",
+        "onlyNamed": "Only your sentence went to {{who}}, no mail.",
+        "onlyHome": "The AI runs in your home. It got only your sentence, no mail.",
+        "home": "the AI in your home",
+        "other": "another AI provider",
+        "or": " or ",
+        "budget": "The AI search is paused: the monthly limit is reached. The normal search works as usual.",
+        "hour": "Enough AI searches for now. It goes on within the hour, the normal search works as usual.",
+        "nothing": "The AI could not make filters from this. The normal search works as usual.",
+        "down": "The AI cannot be reached right now. The normal search works as usual."
+      },
+      "ask": {
+        "open": "Answer from the results",
+        "back": "Back to the answer",
+        "close": "Back",
+        "placeholder": "For example: when does my contract end?",
+        "question": "Your question about these mails",
+        "which": "These mails go to the AI",
+        "whichHome": "The AI reads these mails",
+        "excluded": "This account is excluded from AI",
+        "warn": "Sender, subject, date and text of these mails go to the AI provider set up in GateControl. Attachments stay here and are not read.",
+        "warnNamed": "Sender, subject, date and text of these mails go to {{who}}. Attachments stay here and are not read.",
+        "warnHome": "The AI runs in your home, the mails stay there. Attachments are not read.",
+        "go": {
+          "one": "Send {{count}} mail and ask",
+          "other": "Send {{count}} mails and ask"
+        },
+        "goHome": {
+          "one": "Ask about {{count}} mail",
+          "other": "Ask about {{count}} mails"
+        },
+        "goNone": "Choose at least one mail",
+        "working": {
+          "one": "The AI is reading {{count}} mail …",
+          "other": "The AI is reading {{count}} mails …"
+        },
+        "again": "Ask again",
+        "answer": "Answer of the AI",
+        "none": "These mails do not say.",
+        "noneHint": "It may be in an attachment or in another mail. The AI does not read attachments.",
+        "careful": "The AI can be wrong. Compare the sentences with the quotes and check what matters in the mails.",
+        "dropped": "Part of the answer could not be found in the mails and was left out.",
+        "openMail": "Open the mail",
+        "by": "{{name}}, {{date}}",
+        "sent": {
+          "one": "{{count}} mail went to the AI.",
+          "other": "{{count}} mails went to the AI."
+        },
+        "sentHome": {
+          "one": "The AI in your home read {{count}} mail.",
+          "other": "The AI in your home read {{count}} mails."
+        },
+        "used": "The answer rests on {{count}}.",
+        "changed": "The AI provider has just changed. Nothing was sent. Check who the mails go to now.",
+        "budget": "The monthly limit for AI is reached. The search itself goes on.",
+        "hour": "Enough questions for now. It goes on within the hour.",
+        "busy": "The AI is still working on your last request.",
+        "off": "AI is switched off for one of these mails or altogether. Nothing was sent.",
+        "gone": "One of these mails is gone. Search again.",
+        "noText": "The text of one of these mails could not be loaded. Untick it or try later.",
+        "down": "The AI cannot be reached right now."
+      },
       "partFar": "Found at the mail provider"
     },
     "role": {

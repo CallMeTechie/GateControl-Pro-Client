@@ -79,6 +79,8 @@
 	const MS = root.GCMailState;
 	// the live search (mail-find.js)
 	const MF = root.GCMailFind;
+	// „Mit KI“ in the search: the filters made from a sentence (mail-findai.js)
+	const MA = root.GCMailFindAi;
 	// Mail 1.13: several mails at once (mail-bulk-state.js)
 	const MB = root.GCMailBulk;
 	const NS = 'http://www.w3.org/2000/svg';
@@ -150,8 +152,10 @@
 	// the folders' roles in the narrow folder bar (icons only)
 	const ROLE_ICON = { inbox: 'inbox', drafts: 'draft', sent: 'send', archive: 'archive', junk: 'junk', trash: 'trash' };
 	const TONE = { err: ['var(--err-bg)', 'var(--err)'], info: ['var(--info-bg)', 'var(--info)'], acc: ['var(--acc-bg)', 'var(--acc-t)'], warn: ['var(--warn-bg)', 'var(--warn)'], pro: ['var(--pro-bg)', 'var(--pro)'], muted: ['var(--panel2)', 'var(--muted)'] };
-	// invisible marks that change the direction of writing
-	const TURNED = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+	// marks nobody sees: they turn the order of a text around or hide something in it
+	const TURNED = /[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+	/** A text of a mail or of the AI as it stands there: what a quote proves must not be turned around by the mail itself. */
+	const upright = (s) => String(s === null || s === undefined ? '' : s).replace(TURNED, '');
 	const SAVE_DELAY_MS = 2500;
 	const LIST_RELOAD_MS = 800;
 
@@ -623,6 +627,8 @@
 			if (!listCol.getClientRects().length) return false;
 			if ([...document.querySelectorAll('.scrim, .ml-scrim, .ml-menu-layer, dialog[open], [role="dialog"], [role="alertdialog"]')].some((x) => x.getClientRects().length)) return false;
 			if (n && n !== document.body && n !== document.documentElement && !listCol.contains(n)) return false;
+			// the chips of „Mit KI“ and the button of the question stand in the column but are not the list
+			if (n && n.closest && n.closest('.ml-ki-card, .ml-ask-row')) return false;
 			return !(n && n.closest && n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
 		}
 
@@ -1073,12 +1079,82 @@
 			return { box: box && box !== 'all' ? box : undefined, unread: S.filter.unread || undefined, flagged: S.filter.flagged || undefined, attachments: S.filter.attachments || undefined };
 		}
 
+		// „Mit KI“ (feature `aiSearch`): { q, filters, recipients, relaxed: the sender words left out | null, edit: chip id | null }
+		let ki = null;
+		let kiBusy = null;      // the sentence on its way
+		let kiNote = null;      // why there are no filters (a text key)
+		const kiKnown = new Map(); // day + sentence → answer: the same sentence costs once (this session)
+		const kiBtn = el('button', { type: 'button', class: 'ml-ki-go', hidden: true, on: { mousedown: (e) => e.preventDefault(), click: (e) => { e.preventDefault(); askKi(); } } }, [icon('spark', 13), el('span')]);
+		searchRow.firstChild.append(kiBtn);
+
+		function kiButton() {
+			kiBtn.hidden = !has('aiSearch') || [...searchIn.value.trim()].length < 3;
+			kiBtn.lastChild.textContent = t('mail.search.ki.go');
+			kiBtn.title = t('mail.search.ki.goHint');
+			kiBtn.disabled = !!kiBusy;
+		}
+
+		const kiReason = (r) => {
+			if (r && r.code === 'ai_unavailable' && r.detail && r.detail.reason === 'budget') return 'mail.search.ki.budget';
+			if (r && r.code === 'rate_limited') return 'mail.search.ki.hour';
+			if (r && r.code === 'nothing_understood') return 'mail.search.ki.nothing';
+			return 'mail.search.ki.down';
+		};
+
+		/** The sentence in the field → filters: only on the button or Strg+Enter, never while typing. */
+		async function askKi() {
+			const q = searchIn.value.trim();
+			if (!has('aiSearch') || kiBusy || [...q].length < 3) return;
+			if (S.view.kind !== 'search') typed();
+			const d = new Date();
+			const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()} ${q}`;
+			kiNote = null;
+			let r = kiKnown.get(key);
+			if (!r) {
+				kiBusy = q;
+				kiButton();
+				renderList();
+				r = await call(api.understand(q));
+				kiBusy = null;
+				if (r && r.ok) kiKnown.set(key, r);
+				kiButton();
+			}
+			// typed on, or gone from the search meanwhile: the answer belongs to another sentence
+			if (S.view.kind !== 'search' || searchIn.value.trim() !== q) { renderList(); return; }
+			if (!r || !r.ok) { kiNote = kiReason(r); renderList(); return; }
+			// the filter buttons pressed before count too; from now on all of them are chips
+			let filters = MA.copy(r.filters);
+			for (const k of ['unread', 'flagged', 'attachments']) if (S.filter[k]) filters = MA.change(filters, k, true);
+			ki = { q, filters, recipients: r.recipients, relaxed: null, edit: null };
+			runKi();
+			searchIn.focus();
+		}
+
+		const kiFilter = () => ({ box: findFilter().box, ...MA.query(ki.filters) });
+		function runKi() { find.chosen(ki.q, kiFilter()); }
+
+		function kiChange(id, value) {
+			ki.filters = MA.change(ki.filters, id, value);
+			ki.edit = null;
+			if (MA.empty(ki.filters)) { endKi(); return; }
+			runKi();
+		}
+
+		/** „Zurücksetzen“: the words as they stand are looked for. */
+		function endKi() {
+			ki = null;
+			kiNote = null;
+			find.chosen(searchIn.value, findFilter());
+		}
+
 		const find = MF.create({
 			ask: (q) => call(api.search({ ...q, sid: FIND_SID })).then((r) => r || { ok: false, code: 'failed' }),
 			draw: (st) => {
 				if (!st.on || S.view.kind !== 'search') return;
 				S.view.q = st.q;
 				const key = JSON.stringify([st.q, st.filter]);
+				// other words: the question belonged to the hits of before (one that is open stays until it is left)
+				if (ask && findShown !== key) { if (S.pane === 'ask') ask.stale = true; else ask = null; }
 				if (st.settled && findShown !== key) { findShown = key; S.resetScroll = true; S.seenIds = new Set(); S.newAbove = []; S.sel = null; }
 				S.items = st.items;
 				S.next = st.next;
@@ -1086,6 +1162,13 @@
 				S.listError = null;
 				S.offline = false;
 				S.sel = MB.prune(S.sel, S.items);
+				// the sender was a guess of the AI: nothing found → once more without it, and the card says so
+				if (ki && st.done && !st.items.length && !st.error && !ki.relaxed && MA.relaxed(ki.filters)) {
+					ki.relaxed = ki.filters.from;
+					ki.filters = MA.relaxed(ki.filters);
+					runKi();
+					return;
+				}
 				renderList();
 				const say = st.settled && st.busy !== 'own' ? [findCount(st), findNote(st)].filter(Boolean).join('. ') : '';
 				if (say && findSay.textContent !== say) findSay.textContent = say;
@@ -1110,6 +1193,10 @@
 		/** The field changed (or Enter: `now`): its words are looked for; too short: the list of before is back. */
 		function typed(now = false) {
 			const was = S.view.kind === 'search';
+			// other words: the filters of the sentence are over
+			ki = null;
+			kiNote = null;
+			kiButton();
 			const rows = listCol.querySelector('.ml-rows');
 			const before = S.view.kind === 'box'
 				? { view: S.view, tab: S.tab, filter: { ...S.filter }, items: S.items, next: S.next, counts: S.counts, offline: S.offline, selectedId: S.selectedId, sel: S.sel, seenIds: S.seenIds, scroll: rows ? rows.scrollTop : 0 } : null;
@@ -1154,17 +1241,249 @@
 			findShown = null;
 			findSay.textContent = '';
 			searchIn.value = '';
+			ki = null;
+			kiNote = null;
+			kiButton();
+			endAsk();
 		}
 
 		/** An account or a filter in the search: the same words anew. */
-		function refind() { if (S.view.kind === 'search') find.filter(findFilter()); }
+		function refind() { if (S.view.kind === 'search') find.filter(ki ? kiFilter() : findFilter()); }
+
+		const listText = (l) => l.join(', ');
+		const dayText = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString(lang() === 'en' ? 'en-GB' : 'de-DE', { day: 'numeric', month: 'long', year: 'numeric' }); };
+		const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+		function timeText(v) {
+			if (v.after && v.before) return v.after === v.before ? dayText(v.after) : t('mail.search.ki.timeBoth', { after: dayText(v.after), before: dayText(v.before) });
+			return v.after ? t('mail.search.ki.timeAfter', { day: dayText(v.after) }) : t('mail.search.ki.timeBefore', { day: dayText(v.before) });
+		}
+		/** The receivers by name; the one at home and one without a name in words — nobody is left out. */
+		const kiNames = (w) => w.names.map((n) => n || t(n === null ? 'mail.search.ki.home' : 'mail.search.ki.other')).join(t('mail.search.ki.or'));
+
+		function kiWho() {
+			const w = MA.who(ki.recipients);
+			if (w.kind === 'home') return t('mail.search.ki.onlyHome');
+			if (w.kind === 'unknown') return t('mail.search.ki.only');
+			return t('mail.search.ki.onlyNamed', { who: kiNames(w) });
+		}
+
+		/** The card below the field: the filters as chips, who got the sentence; or that the AI works, or why it could not. */
+		function kiCard() {
+			if (kiBusy && kiBusy === searchIn.value.trim()) return el('div', { class: 'ml-find is-busy ml-ki-busy', role: 'status' }, [el('span', { class: 'ml-grow', text: t('mail.search.ki.working') })]);
+			if (kiNote) return el('div', { class: 'ml-banner is-info ml-ki-note', role: 'status' }, [icon('alert', 15), el('span', { class: 'ml-grow', text: t(kiNote) })]);
+			if (!ki) return null;
+			const box = el('div', { class: 'ml-ki-chips' });
+			for (const c of MA.chips(ki.filters)) {
+				const label = { words: 'mail.search.ki.words', from: 'mail.search.ki.from', time: 'mail.search.ki.time' }[c.kind];
+				const text = c.kind === 'time' ? timeText(c.value) : label ? upright(listText(c.value)) : t(`mail.filter.${c.kind}`);
+				const open = () => { ki.edit = ki.edit === c.id ? null : c.id; renderList(); focusEdit(); };
+				// Entf on a chip takes the chip away, never a mail
+				const gone = (e) => { if (e.key !== 'Delete' || e.repeat) return; e.preventDefault(); e.stopPropagation(); kiChange(c.id); searchIn.focus(); };
+				box.append(el('span', { class: `ml-ki-chip${ki.edit === c.id ? ' on' : ''}`, on: { keydown: gone } }, [
+					label ? el('button', { type: 'button', class: 'ml-ki-val', title: t('mail.search.ki.change'), 'aria-expanded': ki.edit === c.id ? 'true' : 'false', on: { click: open } }, [el('span', { class: 'ml-ki-kind', text: t(label) }), el('span', { text })])
+						: el('span', { class: 'ml-ki-val', text }),
+					el('button', { type: 'button', class: 'ml-ki-x', title: t('mail.search.ki.remove', { what: text }), 'aria-label': t('mail.search.ki.remove', { what: text }), on: { click: () => kiChange(c.id) } }, [icon('close', 12)]),
+				]));
+			}
+			const more = MA.missing(ki.filters);
+			if (more.length) {
+				box.append(el('button', { type: 'button', class: 'ml-ki-add', 'aria-haspopup': 'menu', text: t('mail.search.ki.add'), on: { click: (e) => {
+					const r = e.currentTarget.getBoundingClientRect();
+					popMenu(r.left, r.bottom + 4, more.map((k) => [{ words: 'mail.search.ki.words', from: 'mail.search.ki.from', time: 'mail.search.ki.time' }[k] || `mail.filter.${k}`, { words: 'search', from: 'person', time: 'clock', attachments: 'clip', unread: 'mail', flagged: 'flag' }[k], () => {
+						if (!ki) return;
+						if (k === 'words' || k === 'from' || k === 'time') { ki.edit = k === 'words' ? 'words:new' : k; renderList(); focusEdit(); } else kiChange(k, true);
+					}]));
+				} } }));
+			}
+			return el('div', { class: 'ml-ki-card', role: 'group', 'aria-label': t('mail.search.ki.title') }, [
+				el('div', { class: 'ml-ki-h' }, [icon('spark', 14), el('span', { class: 'ml-grow', text: t('mail.search.ki.title') }), el('button', { type: 'button', class: 'ml-ki-reset', text: t('mail.search.ki.reset'), on: { click: () => { endKi(); searchIn.focus(); } } })]),
+				box,
+				ki.edit ? kiEdit(ki.edit) : null,
+				ki.relaxed ? el('p', { class: 'ml-note', text: t('mail.search.ki.relaxed', { from: upright(listText(ki.relaxed)) }) }) : null,
+				el('p', { class: 'ml-note', text: kiWho() }),
+			]);
+		}
+
+		function focusEdit() { const i = listCol.querySelector('.ml-ki-edit input'); if (i) { i.focus(); if (i.type === 'text') i.select(); } }
+
+		// ── „Antwort aus den Treffern“: a question, answered by the AI from mails the person ticks ──
+
+		// { question, picks: [{ m, on, ok }], state: 'form' | 'busy' | 'done', note: text key | null, result, seq }
+		let ask = null;
+		let askSeq = 0;
+		const ASK_SHOWN = 10;
+		const askMax = () => (has('aiSearch') && S.me && S.me.aiSearch ? S.me.aiSearch.answerMax : 0);
+		const receivers = () => (S.me && S.me.aiSearch ? S.me.aiSearch.recipients : null);
+
+		/** The button above the hits: a new question, or back to the one that is there. */
+		function askButton() {
+			if (!askMax() || !find.state.settled || find.state.error || !S.items.length) return null;
+			return el('div', { class: 'ml-ask-row' }, [el('button', { type: 'button', class: 'btn btn-sec btn-sm ml-ask-go', on: { click: () => openAsk() } }, [icon('spark', 14), el('span', { text: t(ask && !ask.stale && ask.state !== 'form' ? 'mail.search.ask.back' : 'mail.search.ask.open') })])]);
+		}
+
+		async function openAsk() {
+			if (S.compose && S.pane === 'compose' && !(await leaveCompose())) return;
+			// the words have changed since: a question about the hits of now
+			if (ask && ask.stale) ask = null;
+			if (!ask) {
+				const allowed = new Set(S.me.aiSearch.accounts);
+				let n = 0;
+				// the first hits, without advertising and newsletters (Sonstige); nothing of an account the AI may not read
+				const picks = S.items.slice(0, ASK_SHOWN).map((m) => { const ok = allowed.has(m.accountId); const on = ok && m.tab !== 'other' && n < askMax(); if (on) n++; return { m, ok, on }; });
+				const q = searchIn.value.trim();
+				ask = { question: q.includes('?') ? q.slice(0, 300) : '', picks, state: 'form', note: null, result: null, seq: 0 };
+			}
+			S.pane = 'ask';
+			renderPane();
+			const input = pane.querySelector('.ml-ask-in');
+			if (input) input.focus();
+		}
+
+		function endAsk() {
+			ask = null;
+			if (S.pane === 'ask') { S.pane = S.read ? 'read' : 'empty'; renderPane(); }
+		}
+
+		const askReason = (r) => {
+			const d = (r && r.detail) || {};
+			if (r && r.code === 'recipients_changed') return 'mail.search.ask.changed';
+			if (r && r.code === 'ai_unavailable' && d.reason === 'budget') return 'mail.search.ask.budget';
+			if (r && r.code === 'rate_limited') return 'mail.search.ask.hour';
+			if (r && r.code === 'busy') return 'mail.search.ask.busy';
+			if (r && r.code === 'ai_off') return 'mail.search.ask.off';
+			if (r && r.code === 'not_found') return 'mail.search.ask.gone';
+			if (r && r.code === 'unreachable') return 'mail.search.ask.noText';
+			return 'mail.search.ask.down';
+		};
+
+		/** Sends the ticked mails — only from the button that says so, with the receivers shown above it. */
+		async function sendAsk() {
+			const A = ask;
+			const picks = A.picks.filter((p) => p.on);
+			if (A.state !== 'form' || !picks.length || [...A.question.trim()].length < 3) return;
+			const seq = A.seq = ++askSeq;
+			Object.assign(A, { state: 'busy', note: null, result: null, sent: picks.map((p) => p.m) });
+			renderPane();
+			const r = await call(api.answerFromMails({ question: A.question.trim(), ids: picks.map((p) => p.m.id), to: A.to }));
+			if (ask !== A || A.seq !== seq) return;
+			if (r && r.ok) Object.assign(A, { state: 'done', result: r });
+			else {
+				Object.assign(A, { state: 'form', note: askReason(r) });
+				// another provider, a switch turned: what the form says must be true again
+				if (r && (r.code === 'recipients_changed' || r.code === 'ai_off')) await loadMe();
+				if (ask !== A) return;
+				if (!askMax()) { endAsk(); renderList(); return; }
+				const allowed = new Set(S.me.aiSearch.accounts);
+				for (const p of A.picks) { p.ok = allowed.has(p.m.accountId); p.on = p.on && p.ok; }
+			}
+			if (S.pane === 'ask') renderPane();
+			renderList();
+		}
+
+		const mailsN = (n, key) => t(`${key}.${n === 1 ? 'one' : 'other'}`, { count: n });
+
+		function renderAsk() {
+			const A = ask;
+			// what stands on the page is what sendAsk tells the server: another receiver gets nothing
+			A.to = receivers();
+			const w = MA.who(A.to);
+			const who = w.kind === 'named' ? kiNames(w) : '';
+			const box = el('div', { class: 'ml-ask' }, [el('div', { class: 'ml-ask-head' }, [
+				el('button', { type: 'button', class: 'ml-ib', title: t('mail.search.ask.close'), 'aria-label': t('mail.search.ask.close'), on: { click: () => { S.pane = S.read ? 'read' : 'empty'; renderPane(); searchIn.focus(); } } }, [icon('back', 18)]),
+				el('h2', { class: 'ml-read-subj', text: t('mail.search.ask.open') }),
+			])]);
+			pane.append(box);
+			if (A.state === 'done') {
+				box.append(el('div', { class: 'ml-ask-q' }, [el('p', { class: 'ml-ask-said', text: A.question }), el('button', { type: 'button', class: 'btn btn-sec', text: t('mail.search.ask.again'), on: { click: () => { A.state = 'form'; A.note = null; renderPane(); const i = pane.querySelector('.ml-ask-in'); if (i) { i.focus(); i.select(); } } } })]));
+				renderAnswer(box, A);
+				return;
+			}
+			const busy = A.state === 'busy';
+			const input = el('input', { type: 'text', class: 'ml-input ml-ask-in', maxlength: '300', value: A.question, placeholder: t('mail.search.ask.placeholder'), 'aria-label': t('mail.search.ask.question'), disabled: busy || null });
+			const go = el('button', { type: 'button', class: 'btn btn-pri ml-ask-send', on: { click: () => sendAsk() } });
+			const count = () => A.picks.filter((p) => p.on).length;
+			const list = el('div', { class: 'ml-ask-list', role: 'group', 'aria-label': t('mail.search.ask.which') });
+			const follow = () => {
+				const n = count();
+				go.textContent = n ? mailsN(n, w.kind === 'home' ? 'mail.search.ask.goHome' : 'mail.search.ask.go') : t('mail.search.ask.goNone');
+				go.disabled = busy || !n || [...A.question.trim()].length < 3;
+				for (const [i, c] of [...list.querySelectorAll('.ml-ask-pick')].entries()) { const p = A.picks[i]; c.disabled = busy || !p.ok || (!p.on && n >= askMax()); }
+			};
+			input.addEventListener('input', () => { A.question = input.value; follow(); });
+			for (const p of A.picks) {
+				const c = el('input', { type: 'checkbox', class: 'ml-check ml-ask-pick' });
+				c.checked = p.on;
+				c.addEventListener('change', () => { p.on = c.checked; follow(); });
+				list.append(el('label', { class: `ml-ask-mail${p.ok ? '' : ' is-off'}` }, [c, el('span', { class: 'ml-ask-tx' }, [el('span', { text: upright(MS.senderName(p.m.from, t)) }), el('span', { class: 'ml-sub', text: p.ok ? upright(p.m.subject) || t('mail.noSubject') : t('mail.search.ask.excluded') })]), el('span', { class: 'ml-sub', text: MS.timeLabel(p.m.date, Date.now(), lang(), t) })]));
+			}
+			box.append(...[
+				input,
+				A.note ? el('div', { class: 'ml-banner is-warn', role: 'alert' }, [icon('alert', 15), el('span', { class: 'ml-grow', text: t(A.note) })]) : null,
+				el('div', { class: 'ml-card' }, [
+					el('div', { class: 'ml-ask-h', text: t(w.kind === 'home' ? 'mail.search.ask.whichHome' : 'mail.search.ask.which') }),
+					list,
+					el('div', { class: 'ml-ask-warn' }, [icon('shield', 17), el('span', { text: w.kind === 'home' ? t('mail.search.ask.warnHome') : w.kind === 'named' ? t('mail.search.ask.warnNamed', { who }) : t('mail.search.ask.warn') })]),
+					busy ? el('div', { class: 'ml-find is-busy' }, [el('span', { class: 'ml-grow', text: mailsN(count(), 'mail.search.ask.working') })]) : null,
+					el('div', { class: 'ml-ask-act' }, [go]),
+				]),
+			].filter(Boolean));
+			follow();
+		}
+
+		/** The answer: plain text, each sentence with the place in its mail; only the mails can be clicked. */
+		function renderAnswer(box, A) {
+			const r = A.result;
+			const home = MA.who(r.recipients).kind === 'home';
+			const sources = new Set((r.answer || []).map((s) => s.source));
+			// A mail may bring the AI to prove a false sentence with a true quote. So each sentence has its quote, whose it is and from
+			// when right below it: always in view, as a whole — never folded, cut or only on hover.
+			// anyone can call themselves „Deine Bank“: the address stands beside the name
+			const whose = (f) => { const name = upright(MS.senderName(f, t)); const mail = upright(f && f.email); return mail && mail !== name ? `${name} (${mail})` : name; };
+			const proven = (s) => {
+				const m = A.sent.find((x) => x.id === s.source);
+				return el('li', { class: 'ml-ask-claim' }, [
+					el('p', { class: 'ml-ai-sum', text: upright(s.text) }),
+					el('button', { type: 'button', class: 'ml-ask-src', title: t('mail.search.ask.openMail'), on: { click: () => openMessage(s.source) } }, [
+						el('q', { class: 'ml-ask-quote', text: upright(s.quote) }),
+						el('span', { class: 'ml-sub ml-ask-by', text: m ? t('mail.search.ask.by', { name: whose(m.from), date: dayText(dayOf(m.date)) }) : '' }),
+						el('span', { class: 'ml-sub ml-ask-by', text: (m && upright(m.subject)) || t('mail.noSubject') }),
+					]),
+				]);
+			};
+			box.append(el('div', { class: 'ml-card ml-ai' }, [
+				el('div', { class: 'ml-ai-h' }, [icon('spark', 14), el('span', { text: t('mail.search.ask.answer') })]),
+				r.answer ? el('ul', { class: 'ml-ask-claims' }, r.answer.map(proven)) : el('p', { class: 'ml-ai-sum', text: t('mail.search.ask.none') }),
+				r.answer && r.dropped ? el('p', { class: 'ml-note', text: t('mail.search.ask.dropped') }) : null,
+				el('p', { class: 'ml-note ml-ask-careful', text: t(r.answer ? 'mail.search.ask.careful' : 'mail.search.ask.noneHint') }),
+			]));
+			box.append(el('p', { class: 'ml-note', text: `${mailsN(r.sent, home ? 'mail.search.ask.sentHome' : 'mail.search.ask.sent')}${r.answer ? ` ${t('mail.search.ask.used', { count: sources.size })}` : ''}` }));
+		}
+
+		/** One chip's form: words (one of them is enough) or the two days. Enter takes it, Esc leaves it. */
+		function kiEdit(id) {
+			const now = MA.chips(ki.filters).find((c) => c.id === id);
+			let take;
+			const fields = [];
+			if (id === 'time') {
+				const day = (v, key) => el('label', { class: 'ml-ki-day' }, [el('span', { class: 'ml-sub', text: t(key) }), el('input', { type: 'date', class: 'ml-input', value: v || '' })]);
+				fields.push(day(now && now.value.after, 'mail.search.ki.first'), day(now && now.value.before, 'mail.search.ki.last'));
+				take = () => { const [a, b] = fields.map((f) => f.lastChild.value || null); kiChange(id, a || b ? { after: a, before: b } : null); };
+			} else {
+				fields.push(el('input', { type: 'text', class: 'ml-input', maxlength: '400', spellcheck: 'false', value: now ? listText(now.value) : '', placeholder: t('mail.search.ki.wordsHint'), 'aria-label': t(id === 'from' ? 'mail.search.ki.from' : 'mail.search.ki.words') }));
+				take = () => kiChange(id, MA.parts(fields[0].value));
+			}
+			const leave = () => { ki.edit = null; renderList(); searchIn.focus(); };
+			return el('div', { class: 'ml-ki-edit', 'data-id': id, on: { keydown: (e) => {
+				if (e.key === 'Enter') { e.preventDefault(); take(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); leave(); }
+			} } }, [...fields, el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('mail.search.ki.take'), on: { click: () => take() } })]);
+		}
 
 		/** A text of a row as a span; in the search with its words marked — text nodes, never HTML. */
 		function rowText(cls, text) {
 			if (S.view.kind !== 'search' || !has('searchLive')) return el('span', { class: cls, text });
 			// a direction of its own (.ml-find-tx), without marks that turn the order around: a mail cannot rearrange the row
 			const node = el('span', { class: `${cls} ml-find-tx` });
-			for (const p of MF.marks(String(text || '').replace(TURNED, ''), S.view.q)) node.append(p.hit ? el('mark', { class: 'ml-hit', text: p.text }) : document.createTextNode(p.text));
+			for (const p of MF.marks(upright(text), ki ? MA.terms(ki.filters) : S.view.q)) node.append(p.hit ? el('mark', { class: 'ml-hit', text: p.text }) : document.createTextNode(p.text));
 			return node;
 		}
 
@@ -1179,7 +1498,7 @@
 		});
 		searchIn.addEventListener('keydown', (e) => {
 			if (has('searchLive')) {
-				if (e.key === 'Enter') typed(true);
+				if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && has('aiSearch')) { e.preventDefault(); askKi(); } else if (e.key === 'Enter') { if (!ki) typed(true); }
 				else if (e.key === 'Escape' && (searchIn.value || S.view.kind === 'search')) {
 					e.preventDefault();
 					searchIn.value = '';
@@ -1219,6 +1538,9 @@
 			S.newAbove = fresh.pending;
 			S.shownIds = ids;
 			for (const id of ids) S.seenIds.add(id);
+			const oldEdit = listCol.querySelector('.ml-ki-edit');
+			const oldEditId = oldEdit && oldEdit.dataset.id;
+			const oldEditFocus = oldEdit && oldEdit.contains(document.activeElement) ? document.activeElement : null;
 			for (const n of [...listCol.childNodes]) if (n !== headEl && n !== searchRow) n.remove();
 			const v = S.view;
 			const live = v.kind === 'search' && has('searchLive') ? find.state : null;
@@ -1241,6 +1563,13 @@
 			if (lineMode()) { if (searchRow.parentNode !== headEl) headEl.append(searchRow); searchRow.before(headKids[0]); searchRow.after(...headKids.slice(1)); }
 			else { if (searchRow.parentNode !== listCol) headEl.after(searchRow); headEl.append(...headKids); }
 			if (typing && document.activeElement !== searchIn) searchIn.focus();
+			kiButton();
+			const card = live ? kiCard() : null;
+			// a form being filled in keeps its text while the list is drawn again
+			const editing = card && oldEdit && card.querySelector('.ml-ki-edit');
+			if (editing && ki && ki.edit === oldEditId) editing.replaceWith(oldEdit);
+			if (card) listCol.append(card);
+			if (oldEditFocus && oldEdit && oldEdit.isConnected) oldEditFocus.focus();
 			const accounts = (S.me && S.me.accounts) || [];
 			const openBox = (box) => () => { if (!live) { go({ kind: 'box', box, folderId: null }); return; } v.box = box; refind(); };
 			if (((v.kind === 'box' && !v.folderId) || live) && accounts.length > 1) {
@@ -1256,7 +1585,8 @@
 				tabs.append(tabBtn('relevant', t('mail.tab.relevant')), tabBtn('other', S.counts ? t('mail.tab.otherCount', { count: S.counts.other }) : t('mail.tab.other')));
 				listCol.append(tabs);
 			}
-			if (v.kind === 'box' || live) {
+			// with the filters of a sentence they are chips of the card
+			if (v.kind === 'box' || (live && !ki)) {
 				const f = el('div', { class: 'ml-filters', role: 'group', 'aria-label': t('mail.filter.label') });
 				for (const k of ['unread', 'flagged', 'attachments']) {
 					// switched on: the green of the account chip and a tick, so it does not hang on the colour alone
@@ -1278,6 +1608,8 @@
 					live.error ? el('button', { type: 'button', class: 'btn btn-sec btn-xs', text: t('mail.retry'), on: { click: () => find.retry() } }) : null,
 				]));
 			} else if (v.kind === 'search' && S.remote) listCol.append(el('div', { class: 'ml-note', text: t('mail.search.remote') }));
+			const askRow = live ? askButton() : null;
+			if (askRow) listCol.append(askRow);
 			listCol.classList.toggle('is-selecting', !!S.sel);
 			if (S.sel) listCol.append(selBar(head.title));
 			if (lineMode()) {
@@ -2091,6 +2423,7 @@
 			pane.hidden = false;
 			if (S.pane === 'compose' && S.compose) { renderCompose(); return; }
 			if (S.pane === 'sender' && S.sender) { renderSender(); return; }
+			if (S.pane === 'ask' && ask) { renderAsk(); return; }
 			if (S.pane !== 'read' || !S.read) {
 				pane.append(el('div', { class: 'ml-empty ml-pane-empty' }, [icon('mail', 34, '1.6'), el('p', { class: 'ml-p', text: t('mail.pickOne') })]));
 				return;
