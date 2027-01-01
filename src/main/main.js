@@ -780,9 +780,15 @@ async function applyClientPolicy({ startup = false } = {}) {
       connectTunnel().catch(() => {});
     }
   }
-  broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
-  updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+  broadcastState(tunnelStatus());
+  updateTray(trayState);
   mainWindow?.webContents.send('policy:changed', clientPolicy.getState());
+}
+
+/** What the window shows when something else changed: a connection being made is not „disconnected“. */
+function tunnelStatus() {
+  if (flow?.busy && !flow.up) return flow.reconnecting ? 'reconnecting' : 'connecting';
+  return tunnelState.connected ? 'connected' : 'disconnected';
 }
 
 // ── Tunnel Functions (stubs -- delegate to core services) ─────
@@ -914,6 +920,8 @@ async function prepareConnect(run) {
       steps.done('config-write');
     }
   }
+  // a first setup, or another server that does not answer yet: nothing to connect with
+  if (!fsSync.existsSync(WG_CONFIG_FILE)) throw Object.assign(new Error('No WireGuard configuration'), { code: 'no_config' });
 }
 
 function tunnelConnected() {
@@ -997,7 +1005,10 @@ function connectFailed(err, { aborted }) {
   }
   log.error('Tunnel connection failed:', err.message);
   if (steps) log.info(steps.summary('Connect steps (failed)'));
-  const message = err.code === 'no_handshake' ? t('error.noHandshake') : err.code === 'kill_switch' ? t('ui.killswitch.onFailedOpen') : err.message;
+  const message = err.code === 'no_handshake' ? t('notify.noHandshake')
+    : err.code === 'no_config' ? t('notify.noConfig')
+      : err.code === 'kill_switch' ? t(killSwitchSvc.enabled ? 'ui.killswitch.onFailedBlocking' : 'ui.killswitch.onFailedOpen')
+        : err.message;
   broadcastState('error', message);
   notify(message, { title: t('notify.connectionError'), collapseKey: 'tunnel' });
 }
@@ -1102,7 +1113,7 @@ function notifyKillSwitch(key) {
 async function toggleKillSwitch(enabled) {
   const ks = await switchKillSwitch({ enabled: enabled === true, killSwitch: killSwitchSvc, store, log, enable: () => killSwitchSvc.enable(WG_CONFIG_FILE) });
   if (ks.notice) notifyKillSwitch(ks.notice);
-  broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
+  broadcastState(tunnelStatus());
   updateTray(trayState);
 }
 
@@ -1115,7 +1126,7 @@ async function toggleRdpAllow(enabled) {
     if (enabled) await rdpAllowSvc.enable(WG_CONFIG_FILE);
     else await rdpAllowSvc.disable();
   }
-  broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
+  broadcastState(tunnelStatus());
 }
 
 // Toast of a ready update. A click on it (or "Jetzt installieren") runs the
@@ -1671,13 +1682,13 @@ function initializeServices() {
   // Forward RDP events to renderer
   rdpManager.on('session-start', (data) => {
     mainWindow?.webContents.send('rdp:session-start', data);
-    updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+    updateTray(trayState);
   });
 
   rdpManager.on('session-end', (data) => {
     mainWindow?.webContents.send('rdp:session-end', data);
     rdpManager.refreshServices();
-    updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+    updateTray(trayState);
   });
 
   rdpManager.on('session-error', (data) => {
@@ -1795,7 +1806,7 @@ function registerIpcHandlers() {
     setLocale,
     getLocale,
     onLocaleChanged: (locale) => {
-      updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+      updateTray(trayState);
       mainWindow?.webContents.send('locale:changed', locale);
     },
     checkSystemDns,
@@ -2040,7 +2051,7 @@ app.on('ready', () => {
     updater.start((release) => {
       pendingUpdate = release;
       log.info(`Update ready: v${release.version}${release.mandatory ? ' (mandatory)' : ''}`);
-      updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+      updateTray(trayState);
       if (mainWindow) {
         mainWindow.webContents.send('update:ready', release);
       }
@@ -2054,7 +2065,7 @@ app.on('ready', () => {
         // there is an update, but it cannot be loaded: no silent end in the log
         if (policy.problem) notify(t(`update.installError.${policy.problem}`), { title: t('update.installFailed'), collapseKey: 'update', force: true });
         if (mainWindow) mainWindow.webContents.send('update:policy', policy);
-        updateTray(tunnelState.connected ? 'connected' : 'disconnected');
+        updateTray(trayState);
         if (policy.mandatory && pendingUpdate) {
           notifyMandatoryUpdate({ version: policy.version, minVersion: policy.minVersion });
         }
