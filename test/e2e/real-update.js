@@ -205,6 +205,20 @@ async function run() {
     await window.gatecontrol.tunnel.disconnect();
   });
   must(visible(), `${A} shows its window, its VPN is off`);
+  // the packed app opens something: a process of its own asks the desktop (core utils/desktop-open.js)
+  await needDesktop();
+  const took = await until('a page of the Windows settings opens from the app', () => second.page.evaluate(async () => {
+    const start = performance.now();
+    return await window.gatecontrol.shell.openExternal('ms-settings:notifications') === true && performance.now() - start;
+  }), 90000);
+  const again = [];
+  for (let n = 0; n < 3; n++) again.push(await second.page.evaluate(async () => { const s = performance.now(); await window.gatecontrol.shell.openExternal('ms-settings:notifications'); return performance.now() - s; }));
+  must(Math.max(took, ...again) < 5000, `a page of the Windows settings opens from the app, in ${[took, ...again].map(Math.round).join(', ')} ms`);
+  await until('the process for it has ended', () => processes().every((p) => !/node\.mojom\.NodeService/.test(p.line)), 15000);
+  for (const f of ['', 'resources', path.join('resources', 'app.asar')]) {
+    const sddl = ps('(Get-Acl -LiteralPath $env:GC_FILE).Sddl', { GC_FILE: path.join(path.dirname(EXE), f) });
+    must(!/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(sddl), `nobody else can change ${f || 'the folder of the app'}`);
+  }
   const manifest = fs.readFileSync(path.join(ROOT, 'dist-b', 'update-manifest.json'), 'utf8');
   const signature = fs.readFileSync(path.join(ROOT, 'dist-b', 'update-manifest.json.sig'), 'utf8').trim();
   const offer = JSON.parse(manifest);

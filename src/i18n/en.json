@@ -137,6 +137,11 @@
     "reconnectFailed": "Reconnect failed — please reconnect manually"
   },
   "ui": {
+    "open": {
+      "title": "Opening did not work",
+      "failed": "Windows did not open it. Try again.",
+      "desktop": "The Windows desktop does not answer yet, for example shortly after signing in. Wait a moment, then try again."
+    },
     "start": {
       "failed": "GateControl could not start",
       "crashed": "GateControl ended because of an error",

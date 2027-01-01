@@ -426,6 +426,8 @@
 ; leert ihn beim Beenden, hier geht weg, was ein Absturz uebrig liess. In dem
 ; Ordner kann ausser der App niemand etwas anlegen, auch keine Verknuepfung.
 !define GC_VAULT_DIR "GateControl Pro Tresor"
+; Geoeffnete Kopien, wenn die App unter einem anderen Windows-Konto lief, ebenso
+!define GC_OPENED_DIR "GateControl Pro Dateien"
 
 !macro GC_REMOVE_OWN_FOLDERS NAME CONTENT
   Push $0
@@ -544,6 +546,7 @@
     ; Update bleibt er: Der neue Installer laeuft gerade daraus.
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_UPDATE_DIR}" "foreach ($$f in $$d.GetFiles()) { if ('.exe','.part' -contains $$f.Extension) { try { $$f.Delete() } catch { } } }"
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_VAULT_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
+    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_OPENED_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
 
     ; URL-Protokoll der Knoepfe in Windows-Benachrichtigungen. Die App
     ; registriert es selbst (setAsDefaultProtocolClient, HKCU); bei einem
