@@ -102,9 +102,15 @@ describe('folders in words', () => {
     const rows = SS.knownRows(st, t);
     assert.deepEqual(rows.map((r) => [r.key, r.label, !!r.folder]), [['documents', 'drive.sync.known.documents', true], ['music', 'drive.sync.known.music', false]]);
     assert.deepEqual(SS.otherFolders(st).map((f) => f.id), [b.id]);
-    assert.deepEqual(SS.confirms(st), [{ id: b.id, name: 'Documents', count: 600, total: 900, mode: 'sync', from: 'pc' }]);
+    assert.deepEqual(SS.confirms(st), [{ id: b.id, name: 'Documents', count: 600, total: 900, mode: 'sync', from: 'pc', also: 0 }]);
     const fromDrive = { folders: [{ ...b, confirm: { count: 30, total: 40, from: 'drive' } }] };
     assert.equal(SS.confirms(fromDrive)[0].from, 'drive');
+    // deleted on both sides: both are named, the answer is for both
+    const ask = (confirm, mode = 'sync') => SS.askText(SS.confirms({ folders: [{ ...b, mode, confirm }] })[0], ctx.t);
+    assert.deepEqual(ask({ count: 11, total: 14, from: 'drive', also: 3 }), { title: 'drive.sync.ask.titleBoth(name=Documents,pc=3,drive=11,total=14)', text: 'drive.sync.ask.textBoth', both: true });
+    assert.deepEqual(ask({ count: 12, total: 14, from: 'pc', also: 1 }).title, 'drive.sync.ask.titleBoth(name=Documents,pc=12,drive=1,total=14)');
+    assert.deepEqual(ask({ count: 1, total: 14, from: 'pc' }, 'backup'), { title: 'drive.sync.ask.titleOne(name=Documents,count=1,total=14)', text: 'drive.sync.ask.textBackupOne', both: false });
+    assert.deepEqual(ask({ count: 20, total: 30, from: 'drive' }), { title: 'drive.sync.ask.titleDrive(name=Documents,count=20,total=30)', text: 'drive.sync.ask.textDrive', both: false });
   });
 
   it('options, labels, the add check and error texts', () => {

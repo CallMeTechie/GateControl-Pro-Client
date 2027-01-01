@@ -245,7 +245,18 @@
 	/** The folders waiting for an answer about a mass delete → [{ id, name, count, total }] */
 	function confirms(st) {
 		const folders = st && Array.isArray(st.folders) ? st.folders : [];
-		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc' }));
+		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc', also: num(f.confirm.also) }));
+	}
+
+	/** The question to one of them → { title, text, both }: both: it names the files deleted on either side, the answer is for all. */
+	function askText(c, t) {
+		if (c.also > 0) {
+			const pc = c.from === 'pc' ? c.count : c.also;
+			return { title: t('drive.sync.ask.titleBoth', { name: c.name, pc, drive: c.count + c.also - pc, total: c.total }), text: t('drive.sync.ask.textBoth'), both: true };
+		}
+		const one = c.count === 1 ? 'One' : '';
+		const text = c.from === 'drive' ? 'textDrive' : c.mode === 'backup' ? 'textBackup' : 'textSync';
+		return { title: t(`drive.sync.ask.${c.from === 'drive' ? 'titleDrive' : 'title'}${one}`, { name: c.name, count: c.count, total: c.total }), text: t(`drive.sync.ask.${text}${one}`), both: false };
 	}
 
 	/** The folders where many files changed in an unusual way → [{ id, name, count, sample, why }] */
@@ -293,6 +304,7 @@
 		knownRows,
 		otherFolders,
 		confirms,
+		askText,
 		suspects,
 		addCheck,
 		errorText,

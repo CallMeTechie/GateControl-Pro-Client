@@ -179,14 +179,15 @@
 				]));
 			}
 			for (const c of SS.confirms(st)) {
+				const q = SS.askText(c, t);
 				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert' }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
-						el('div', { class: 'dsv-ask-h', text: t(`drive.sync.ask.${c.from === 'drive' ? 'titleDrive' : 'title'}${c.count === 1 ? 'One' : ''}`, { name: c.name, count: c.count, total: c.total }) }),
-						el('div', { class: 'dv-p', text: t(`drive.sync.ask.${c.from === 'drive' ? 'textDrive' : c.mode === 'backup' ? 'textBackup' : 'textSync'}${c.count === 1 ? 'One' : ''}`) }),
+						el('div', { class: 'dsv-ask-h', text: q.title }),
+						el('div', { class: 'dv-p', text: q.text }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => call(() => api.deletes(c.id, 'restore')) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => call(() => api.deletes(c.id, 'apply')) } }),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => call(() => api.deletes(c.id, 'restore', q.both)) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => call(() => api.deletes(c.id, 'apply', q.both)) } }),
 				]));
 			}
 		}

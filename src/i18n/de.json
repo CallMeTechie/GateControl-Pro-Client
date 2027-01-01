@@ -2125,6 +2125,8 @@
         "pickTargetHere": "Diesen Ordner nehmen"
       },
       "ask": {
+        "titleBoth": "„{{name}}“: {{pc}} von {{total}} Dateien auf diesem PC gelöscht, {{drive}} im Drive.",
+        "textBoth": "Sollen sie auch auf der jeweils anderen Seite gelöscht werden? Im Drive und unter Windows landen sie im Papierkorb. Oder holst du alle zurück?",
         "titleOne": "In „{{name}}“ wurde 1 von {{total}} Dateien gelöscht.",
         "titleDriveOne": "Im Drive wurde 1 von {{total}} Dateien aus „{{name}}“ gelöscht.",
         "textBackupOne": "Soll sie auch im Drive als gelöscht gelten (sie bleibt dort noch 30 Tage)? Oder holst du sie aus dem Drive zurück?",
