@@ -4056,7 +4056,22 @@
       "title": "Search",
       "placeholder": "Search mails",
       "none": "Nothing found",
-      "remote": "Older mails were searched at the provider too."
+      "remote": "Older mails were searched at the provider too.",
+      "hits": "Results: {{count}}",
+      "going": "Searching …",
+      "goingLong": "Nothing found yet, still searching …",
+      "noneLive": "Nothing found. Try fewer words.",
+      "text": "Still searching the texts of the mails",
+      "far": "Still asking the mail provider for older mail",
+      "partial": "Not every mail provider answered. Older mail may be missing.",
+      "farLimited": "Older mail at the mail provider can be searched again in a few minutes.",
+      "slow": "The connection is slow, still searching.",
+      "offline": "No connection. Searching needs a connection.",
+      "limited": "Too many requests in a short time. Wait a moment.",
+      "failed": "The search did not work.",
+      "partText": "In the text of the mail",
+      "farDone": "Also searched at the mail provider",
+      "partFar": "Found at the mail provider"
     },
     "role": {
       "inbox": "Inbox",
