@@ -179,7 +179,7 @@ test('Drive is put back to an older backup: many files are asked about, and noth
   await page.locator('[data-key="run-all"]').click();
   const ask = (name) => page.locator('.dsv-ask', { hasText: `„${name}“` });
   await expect(ask('Projekte')).toContainText('12 Dateien von diesem PC fehlen dort', { timeout: 20000 });
-  await expect(ask('Projekte')).toContainText('1 Datei gibt es in zwei Fassungen, beide bleiben. 1 Datei, die hier fehlt, kommt aus dem Drive zurück. Gelöscht wird nichts.');
+  await expect(ask('Projekte')).toContainText('1 Datei gibt es in zwei Fassungen, beide bleiben. 1 Datei, die hier fehlt, kommt aus dem Drive zurück, auch wenn du sie inzwischen gelöscht hast. Gelöscht wird nichts.');
   await expect(ask('Bilder')).toContainText('die ältere bleibt im Verlauf. Gelöscht wird nichts.', { timeout: 20000 });
   expect(live(/^neu\d+\.txt$/)).toBe(0);
   if (process.env.GC_SHOT) { await page.waitForTimeout(1200); await page.screenshot({ path: process.env.GC_SHOT }); }

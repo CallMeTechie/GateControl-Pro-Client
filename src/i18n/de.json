@@ -2305,8 +2305,8 @@
           "other": "{{count}} Dateien sind dort älter. Die Fassungen von diesem PC werden gesichert, die älteren bleiben im Verlauf."
         },
         "down": {
-          "one": "1 Datei, die hier fehlt, kommt aus dem Drive zurück.",
-          "other": "{{count}} Dateien, die hier fehlen, kommen aus dem Drive zurück."
+          "one": "1 Datei, die hier fehlt, kommt aus dem Drive zurück, auch wenn du sie inzwischen gelöscht hast.",
+          "other": "{{count}} Dateien, die hier fehlen, kommen aus dem Drive zurück, auch wenn du sie inzwischen gelöscht hast."
         },
         "safe": "Gelöscht wird nichts.",
         "go": "Abgleichen",

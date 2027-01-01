@@ -2305,8 +2305,8 @@
           "other": "{{count}} files are older there. The versions from this PC are backed up, the older ones stay in the history."
         },
         "down": {
-          "one": "1 file that is missing here comes back from Drive.",
-          "other": "{{count}} files that are missing here come back from Drive."
+          "one": "1 file that is missing here comes back from Drive, even if you have deleted it since.",
+          "other": "{{count}} files that are missing here come back from Drive, even if you have deleted them since."
         },
         "safe": "Nothing is deleted.",
         "go": "Sync",
