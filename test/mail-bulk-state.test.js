@@ -68,9 +68,11 @@ describe('mail-bulk-state', () => {
     const g = MB.facts([1, 3], items, { folders, me: me() });
     assert.deepEqual([g.mixed, g.accountId], [true, null]);
     const h = MB.facts([2, 4], items, { folders, me: me() });
+    assert.deepEqual([f.trashed, h.trashed.length], [[], 1]);
     assert.deepEqual([h.inTrash, h.allTrash, h.anyUnread], [true, false, false]);
     // "Alle" in the trash of account 1: the ids not loaded are in the trash too
     const k = MB.facts([4, 99, 98], items, { view: { kind: 'box', box: 1, folderId: 13 }, folders, me: me() });
+    assert.equal(k.trashed.length, k.count, 'not loaded, but of the trash folder in view');
     assert.deepEqual([k.unknown, k.accountId, k.allTrash, k.anyUnread], [2, 1, true, true]);
     // "Alle" of all inboxes: any account → moving is not possible
     assert.equal(MB.facts([1, 99], items, { view: { kind: 'box', box: 'all' }, folders, me: me() }).mixed, true);

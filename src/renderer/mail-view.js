@@ -415,6 +415,7 @@
 			undo: null,             // { outboxId, draftId, until, sendAt, timer }
 			compose: null,
 			area: 'mail',           // 'mail' | 'calendar' | 'contacts' (Phase 2)
+			acting: new Map(),      // mail → the change under way on it (doAct)
 			sel: null,              // Mail 1.13: the mails ticked { ids: Set, anchor, all: { total, truncated } | null, focus? } (MB)
 			drag: null,             // mails dragged onto a folder of the menu { ids, items, accountId, mixed, folderIds }
 			note: null,             // the note after an action with "Rückgängig" { timer }
@@ -602,8 +603,30 @@
 			} else if (e.key === 'Escape' && V.view.reading === 'off' && S.pane === 'read' && !S.sel && !document.querySelector('.ml-scrim, .ml-menu-layer')) {
 				e.preventDefault();
 				backToList();
+			} else if (S.sel && ofList(e.target)) {
+				// Entf and Esc for the ticked mails also while nothing has the keyboard or a button of the list's head: ticking with
+				// the mouse or a bar that was drawn again leaves it outside the rows
+				const k = MB.keyAction(e);
+				if (k === 'delete') { e.preventDefault(); if (!e.repeat) runBar('delete'); } else if (k === 'clear') { e.preventDefault(); clearSel(); }
 			}
 		});
+
+		/**
+		 * Does a key pressed at `n` mean the list? Only while the list is in view and nothing is in front of it (a dialog, a menu, the
+		 * request of a remote session), and never where keys write — nor in the reading pane or while a mail is written.
+		 */
+		function ofList(n) {
+			if (!listCol.getClientRects().length) return false;
+			if ([...document.querySelectorAll('.scrim, .ml-scrim, .ml-menu-layer, dialog[open], [role="dialog"], [role="alertdialog"]')].some((x) => x.getClientRects().length)) return false;
+			if (n && n !== document.body && n !== document.documentElement && !listCol.contains(n)) return false;
+			return !(n && n.closest && n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+		}
+
+		/** The list gets the keyboard (ticked with the mouse: Umschalt+arrows, Strg+A and Entf go on from there). */
+		function focusList() {
+			const rows = listCol.querySelector('.ml-rows');
+			if (rows) rows.focus({ preventScroll: true });
+		}
 
 		/** "Lesebereich aus": back from the mail to the list (also Esc). */
 		function backToList() {
@@ -1039,6 +1062,8 @@
 			const oldRows = listCol.querySelector('.ml-rows');
 			// the list had the keyboard (arrows, Strg+A, Esc): it keeps it when drawn again
 			const hadFocus = !!(oldRows && oldRows.contains(document.activeElement));
+			// a filter switched by the keyboard keeps it too
+			const filterFocus = listCol.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
 			const reset = !oldRows || S.resetScroll;
 			const keepScroll = reset ? 0 : oldRows.scrollTop;
 			S.resetScroll = false;
@@ -1082,7 +1107,8 @@
 			if (v.kind === 'box') {
 				const f = el('div', { class: 'ml-filters', role: 'group', 'aria-label': t('mail.filter.label') });
 				for (const k of ['unread', 'flagged', 'attachments']) {
-					f.append(el('button', { type: 'button', class: `ml-filter${S.filter[k] ? ' on' : ''}`, 'aria-pressed': S.filter[k] ? 'true' : 'false', text: t(`mail.filter.${k}`), on: { click: () => { S.filter[k] = !S.filter[k]; loadList(); } } }));
+					// switched on: the green of the account chip and a tick, so it does not hang on the colour alone
+					f.append(el('button', { type: 'button', class: `ml-filter${S.filter[k] ? ' on' : ''}`, 'data-filter': k, 'aria-pressed': S.filter[k] ? 'true' : 'false', on: { click: () => { S.filter[k] = !S.filter[k]; loadList(); } } }, [S.filter[k] ? icon('check', 12, '3') : null, el('span', { text: t(`mail.filter.${k}`) })]));
 				}
 				listCol.append(f);
 			}
@@ -1119,6 +1145,8 @@
 			}
 			listCol.append(rows);
 			if (hadFocus) rows.focus({ preventScroll: true });
+			const filterBtn = filterFocus && listCol.querySelector(`.ml-filter[data-filter="${filterFocus}"]`);
+			if (filterBtn) filterBtn.focus({ preventScroll: true });
 			const kept = !fresh.toTop && anchor && rows.querySelector(`.ml-row[data-id="${anchor.id}"]`);
 			if (kept) rows.scrollTop = kept.getBoundingClientRect().top - rows.getBoundingClientRect().top - anchor.off;
 			else if (keepScroll && !fresh.toTop) rows.scrollTop = keepScroll;
@@ -1211,7 +1239,8 @@
 			const k = MB.keyAction(e);
 			if (k === 'all') { e.preventDefault(); S.sel = MB.selectLoaded(S.items); renderList(); return; }
 			if (k === 'clear' && S.sel) { e.preventDefault(); clearSel(); return; }
-			if (k === 'delete' && S.sel) { e.preventDefault(); runBar('delete'); return; }
+			// held down or pressed again meanwhile: once (runBar)
+			if (k === 'delete' && S.sel) { e.preventDefault(); if (!e.repeat) runBar('delete'); return; }
 			if (k === 'extendUp' || k === 'extendDown') {
 				e.preventDefault();
 				S.sel = MB.extend(S.sel, S.items.map((m) => m.id), k === 'extendUp' ? 'up' : 'down', { current: S.selectedId, focus: S.sel && S.sel.focus });
@@ -1227,7 +1256,7 @@
 				if (next) openMessage(next.id);
 			} else if (e.key === 'Delete' && i >= 0) {
 				e.preventDefault();
-				runAction('delete', [S.items[i]]);
+				if (!e.repeat) runAction('delete', [S.items[i]]);
 			}
 		}
 
@@ -1317,13 +1346,28 @@
 		 * Sonstige. The list follows, then the note with "Rückgängig" (the server's tokens, Mail 1.13 `undo`; read, flag
 		 * and the tab by the opposite call).
 		 */
-		async function doAct(kind, { ids, items = [], flags = null, tab = null, folder = null }) {
-			if (!ids || !ids.length) return false;
+		async function doAct(kind, o) {
+			if (!o.ids || !o.ids.length) return false;
+			// one change per mail at a time: pressed again before the server has answered, a second call would name it again
+			const before = o.ids.map((id) => S.acting.get(id)).filter(Boolean);
+			const ids = o.ids.filter((id) => !S.acting.has(id));
+			if (!ids.length) {
+				if (before.some((k) => k !== kind)) toast(t('mail.bulk.still'), 'error');
+				return false;
+			}
+			for (const id of ids) S.acting.set(id, kind);
+			try { return await change(kind, { ...o, ids, items: (o.items || []).filter((m) => ids.includes(m.id)) }); } finally { for (const id of ids) S.acting.delete(id); }
+		}
+
+		async function change(kind, { ids, items = [], flags = null, tab = null, folder = null }) {
 			const threads = MB.threadsFor(S.view, S.me);
 			const f = MB.facts(ids, items.length ? items : S.items, { view: S.view, folders: S.folders, me: S.me });
+			let purge = [];
 			if (kind === 'delete') {
 				const ask = MB.confirmKind(f, S.me && S.me.settings);
 				if (ask && !(await askDelete(ask, ids.length))) return false;
+				// for good only what the person saw in the trash and was asked about
+				if (ask === 'purge') purge = f.trashed;
 			}
 			const before = f.items.map((m) => ({ ...m }));
 			if (flags) {
@@ -1343,7 +1387,7 @@
 				return true;
 			}
 			const act = kind === 'toOther' || kind === 'toRelevant' ? 'tab' : kind;
-			const r = await call(api.act(act, ids, { folderId: folder ? folder.id : undefined, tab: tab || undefined, threads }));
+			const r = await call(api.act(act, ids, { folderId: folder ? folder.id : undefined, tab: tab || undefined, threads, purge }));
 			if (!r || !r.ok) { toast(errText(r), 'error'); return false; }
 			const notDone = new Set(r.partial ? r.partial.ids : []);
 			const touched = [...new Set([...(r.ids || []), ...ids])].filter((id) => !notDone.has(id));
@@ -1471,11 +1515,12 @@
 			const r = MB.toggle(S.sel, id, { current: S.pane === 'read' ? S.selectedId : null, ids: S.items.map((x) => x.id) });
 			S.sel = r && r.ids.size ? { ...r, focus: id } : null;
 			renderList();
+			focusList();
 		}
 
 		/** "Alle N auswählen": every mail of the list on the server (Mail 1.13 `bulkAll`), else the loaded ones. */
 		async function selectEvery() {
-			if (!has('bulkAll') || S.view.kind !== 'box') { S.sel = MB.selectLoaded(S.items); renderList(); return; }
+			if (!has('bulkAll') || S.view.kind !== 'box') { S.sel = MB.selectLoaded(S.items); renderList(); focusList(); return; }
 			const q = MS.listQuery(S.view, S.folders, S.tab, S.filter);
 			delete q.limit;
 			S.selLoading = true;
@@ -1485,6 +1530,7 @@
 			if (!r || !r.ok) { toast(errText(r), 'error'); renderList(); return; }
 			S.sel = MB.selectAll(r, S.items);
 			renderList();
+			focusList();
 		}
 
 		/** The bar of the ticked mails (mockup 1 / portal): the count, "Alle N auswählen", the actions, "Auswahl aufheben". */
@@ -1497,7 +1543,7 @@
 			head.append(
 				el('button', {
 					type: 'button', class: `ml-selbar-cb is-${state}`, role: 'checkbox', 'aria-checked': state === 'all' ? 'true' : 'mixed', title: t(allLoaded ? 'mail.bulk.none' : 'mail.bulk.allLoaded'), 'aria-label': t(allLoaded ? 'mail.bulk.none' : 'mail.bulk.allLoaded'),
-					on: { click: () => { if (allLoaded) clearSel(); else { S.sel = MB.selectLoaded(S.items); renderList(); } } },
+					on: { click: () => { if (allLoaded) clearSel(); else { S.sel = MB.selectLoaded(S.items); renderList(); } focusList(); } },
 				}, [el('span', { class: 'ml-cb' }, [icon(state === 'all' ? 'check' : 'minus', 13, '3')])]),
 				el('span', { class: 'ml-selbar-n', text: t('mail.bulk.count', { count: f.count }) }),
 			);
@@ -1525,7 +1571,13 @@
 
 		/** A button of the bar (or of the selection's menu) on all ticked mails. */
 		async function runBar(id) {
-			if (!S.sel || !S.sel.ids.size) return;
+			// one action on the ticked mails at a time: a second one would name the same mails again
+			if (!S.sel || !S.sel.ids.size || S.barBusy) return;
+			S.barBusy = true;
+			try { await barAction(id); } finally { S.barBusy = false; }
+		}
+
+		async function barAction(id) {
 			const c = MB.barCall(id);
 			if (!c) return;
 			const ids = [...S.sel.ids];
