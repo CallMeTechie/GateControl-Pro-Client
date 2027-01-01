@@ -1551,6 +1551,7 @@ function initializeServices() {
     // e2e runs: a fake host and a recorded mstsc instead of the real ones (test/e2e/support/rdp-host-fake.js)
     ...(e2e && e2e.rdpHost ? e2e.rdpHost : {}),
   });
+  if (!e2e) rdpManager.removeLeftovers();
   store.onDidChange('app.theme', () => rdpManager?.setTheme(resolvedAppTheme()));
   require('electron').nativeTheme.on('updated', () => rdpManager?.setTheme(resolvedAppTheme()));
 

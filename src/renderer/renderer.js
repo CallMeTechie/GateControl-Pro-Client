@@ -2012,7 +2012,7 @@ function showRdpView(view) {
 	dialog.hidden = false;
 }
 
-function closeRdpDialog() { showRdpView(null); }
+function closeRdpDialog() { rdpSavedOpts = null; showRdpView(null); }
 
 document.addEventListener('keydown', (e) => {
 	if (e.key === 'Escape' && !$('#rdp-dialog').hidden) closeRdpDialog();
@@ -2032,6 +2032,11 @@ async function startRdpConnect(svc, opts = {}) {
 
 		if (result && result.needsPassword) {
 			showPasswordPrompt(svc);
+			return;
+		}
+
+		if (result && result.savedCredential) {
+			showSavedPrompt(svc, result.savedCredential, opts);
 			return;
 		}
 
@@ -2079,6 +2084,29 @@ $('#rdp-password-submit').addEventListener('click', () => {
 $('#rdp-password-input').addEventListener('keydown', (e) => {
 	if (e.key === 'Enter') $('#rdp-password-submit').click();
 });
+
+// ── A password is saved in Windows already: which one? ───
+let rdpSavedOpts = null;
+function showSavedPrompt(svc, saved, opts) {
+	rdpSavedOpts = { ...opts, seen: saved.seen };
+	const users = (saved.users || []).map((u) => u || '–').join(', ');
+	const ours = saved.typed ? t('rdp.savedTyped') : t('rdp.savedReplace');
+	const text = saved.gateway ? 'rdp.savedGateway' : 'rdp.savedText';
+	$('#rdp-saved-title').textContent = GCTargetLabel.rdpLabel(svc);
+	$('#rdp-saved-text').textContent = t(text, { user: users });
+	$('#rdp-saved-note').textContent = t(saved.gateway ? 'rdp.savedNoteGateway' : 'rdp.savedNote', { choice: ours, user: saved.ours || '–' });
+	$('#rdp-saved-replace').textContent = ours;
+	showRdpView('saved');
+	$('#rdp-saved-keep').focus();
+}
+function answerSaved(saved) {
+	const opts = rdpSavedOpts;
+	rdpSavedOpts = null; // may hold the password typed a moment ago
+	if (opts && currentRdpRoute) startRdpConnect(currentRdpRoute, { ...opts, saved });
+}
+$('#rdp-saved-keep').addEventListener('click', () => answerSaved('keep'));
+$('#rdp-saved-replace').addEventListener('click', () => answerSaved('replace'));
+$('#rdp-saved-cancel').addEventListener('click', closeRdpDialog);
 
 // ── Maintenance Warning ─────────────────────────────────
 function showMaintenanceWarning(svc, windowText) {
