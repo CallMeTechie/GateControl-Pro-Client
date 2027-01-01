@@ -1431,7 +1431,7 @@ function initializeServices() {
     driveGuard = g && typeof g === 'object' ? { locked: g.locked === true } : null;
     driveOnDemand?.guard(g && g.locked === true, !!(g && g.decided === 'undo')).catch((err) => log.warn(`gc-drive-sync guard: ${err.code || err.message}`));
   });
-  store.onDidChange('server', () => { driveOnDemand?.serverChanged().catch(() => {}); });
+  store.onDidChange('server', () => { driveOnDemand?.serverChanged().catch(() => {}); terminal?.serverChanged(); });
 
   // Vault: shown while the server lists the plugin. Keys and decrypted entries
   // stay in this process while unlocked; the offline copy is ciphertext only;
