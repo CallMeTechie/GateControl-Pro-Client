@@ -24,10 +24,15 @@ env:
 
 jobs:
   playwright:
-    name: Playwright (electron .)
+    name: Playwright (electron .) ${{ matrix.part }}/4
     runs-on: windows-latest
-    # the suite runs ~28 min on windows-latest (276 cases, Nov 2026); leave room
-    timeout-minutes: 45
+    # the whole suite runs ~45 min on windows-latest (375 cases, Jan 2027): four parts next to each other.
+    # Playwright splits by spec file; the number of parts is in the name above and in --shard below.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -45,18 +50,19 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Credential Manager of Windows
+        if: matrix.part == 1
         shell: bash
         run: node --test test/rdp-saved.test.js
 
       - name: Run e2e suite
         shell: bash
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.part }}/4
 
       - name: Upload traces, screenshots and logs
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.part }}
           path: |
             test/e2e/test-results/
             test/e2e/playwright-report/

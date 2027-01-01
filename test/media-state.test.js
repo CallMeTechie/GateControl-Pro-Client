@@ -280,6 +280,8 @@ describe('error texts', () => {
     assert.equal(MS.errorText('smb_conflict', t), 'media.error.smb_conflict');
     assert.equal(MS.errorText('timeout', t), 'media.error.offline');
     assert.equal(MS.errorText('weird', t), 'media.error.failed');
+    assert.equal(MS.errorText('disk_full', t), 'media.error.disk_full');
+    assert.equal(MS.errorText('file_access', t), 'media.error.file_access');
   });
 
   it('the card on the overview is on unless switched off', () => {

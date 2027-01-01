@@ -821,7 +821,7 @@ function createMessenger({ emit = () => {}, features = null, familie = false, pi
       if (c === 'arrival' && d === 'stop') { log.arrivalStops.push(m.id); m.arrival.state = 'stopped'; changed(m, 'arrival.update'); return out(), true; }
       if (c === 'action') {
         log.actionOps.push({ id: m.id, op: d, body });
-        if (m.kind === 'card') { m.card.lastRun = { by: ME, at: iso(Date.now()), ok: true }; changed(m, 'action.update'); return out({ result: { ok: true, message: 'Tür geöffnet', state: null, error: null } }), true; }
+        if (m.kind === 'card') { m.card.lastRun = { by: ME, at: iso(Date.now()), ok: true }; changed(m, 'action.update'); return out({ result: log.underWay ? { ok: true, pending: true, message: null, state: null, error: null } : { ok: true, message: 'Tür geöffnet', state: null, error: null } }), true; }
         const ac = m.action;
         if (ac.state !== 'open') return json(409, { ok: false, code: 'closed' }), true;
         if (d === 'deny') { ac.state = 'denied'; changed(m, 'action.update'); return out({ result: null }), true; }

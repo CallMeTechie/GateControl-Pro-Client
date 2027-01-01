@@ -31,7 +31,7 @@
 		'expired', 'signed_out', 'no_protect', 'too_many', 'smb_conflict', 'cert_untrusted', 'cert_changed', 'no_lan_route', 'no_vlc', 'failed',
 		// Medien-Plugin (W2): the sources from the server, the network rule
 		'vpn_required', 'no_mapping', 'admin_user', 'user_disabled', 'not_configured', 'no_access', 'rate_limited', 'code_invalid', 'device_mismatch',
-		'plugin_unavailable', 'license_required', 'jellyfin_unreachable'];
+		'plugin_unavailable', 'license_required', 'jellyfin_unreachable', 'disk_full', 'file_access'];
 	// Chromium (Electron on Windows) decodes these sounds itself; everything else Jellyfin converts (core utils/media-jellyfin.js)
 	const DECODED_AUDIO = ['aac', 'mp3', 'opus', 'flac', 'vorbis'];
 	const CODEC_LABELS = {

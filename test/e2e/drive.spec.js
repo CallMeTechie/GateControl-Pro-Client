@@ -201,6 +201,7 @@ test.describe('drive', () => {
     const laptop = testInfo.outputPath('Laptop');
     fs.mkdirSync(laptop, { recursive: true });
     fs.writeFileSync(path.join(laptop, 'Notiz.txt'), 'vom PC');
+    d.srv.mutate.file(10, 'Plan: neu.txt', 'ein Name, den Windows nicht nimmt');
     await answerOpenDialogs([laptop]);
     await sv.locator('.dsv-card-head .btn-pri').click();
     const dlg = page.locator('.dv-dlg').first();
@@ -223,6 +224,12 @@ test.describe('drive', () => {
     await expect(synced.locator('.dsv-state-tx')).toHaveText(/^(Aktuell|Up to date)/, { timeout: 30000 });
     await expect.poll(() => fs.existsSync(path.join(laptop, 'Brief.pdf'))).toBe(true);
     expect(named('Notiz.txt', d.srv.state.nodes.get(10))).toBeTruthy();
+    await expect(synced.locator('.dsv-detail')).toHaveText(/1 (Eintrag ausgelassen|item left out).*Plan: neu\.txt/);
+    // renamed in Drive to what Windows does not take: the PC keeps it, the page says it is not in step any more
+    d.srv.mutate.place(named('Notiz.txt', d.srv.state.nodes.get(10)).id, { name: 'Was?.txt' });
+    await synced.locator('.dsv-act').nth(1).click();
+    await expect(synced.locator('.dsv-detail.is-warn')).toHaveText(/Notiz\.txt.*Was\?\.txt/, { timeout: 30000 });
+    expect(fs.existsSync(path.join(laptop, 'Notiz.txt'))).toBe(true);
     await synced.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath('drive-sync-more.png') });
 
@@ -231,7 +238,7 @@ test.describe('drive', () => {
     await page.locator('.dv-dlg .btn-danger').click();
     await expect(sv.locator('.dsv-row[data-folder]', { hasText: 'Laptop' })).toHaveCount(0);
     expect(fs.existsSync(path.join(laptop, 'Notiz.txt'))).toBe(true);
-    expect(named('Notiz.txt', d.srv.state.nodes.get(10))).toBeTruthy();
+    expect(named('Was?.txt', d.srv.state.nodes.get(10))).toBeTruthy();
   });
 
   test('a person without a seat sees why', async ({ launchApp, mock }) => {

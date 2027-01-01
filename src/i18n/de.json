@@ -1987,6 +1987,12 @@
       "vaultDelete": "Den Tresor selbst löschst du über „Tresor löschen …“."
     },
     "sync": {
+      "quoted": "„{{name}}“",
+      "apart": "Wird nicht mehr abgeglichen, weil der neue Name auf der anderen Seite nicht geht: {{list}}. Benenne um, dann läuft es weiter.",
+      "apartMore": "Wird nicht mehr abgeglichen, weil der neue Name auf der anderen Seite nicht geht: {{list}} und {{n}} weitere. Benenne um, dann läuft es weiter.",
+      "apartItem": "hier „{{pc}}“, in Drive „{{drive}}“",
+      "skippedNames": "Name nicht erlaubt: {{names}}",
+      "skippedNamesMore": "Name nicht erlaubt: {{names}} und {{n}} weitere",
       "title": "Ordner sichern",
       "intro": "Ordner dieses PCs liegen im Drive: nur gesichert oder mit deinen anderen Geräten abgeglichen. Das läuft auch weiter, wenn das Fenster geschlossen ist.",
       "pauseAll": "Alle pausieren",
@@ -2009,6 +2015,8 @@
         "date": "am {{date}}"
       },
       "reason": {
+        "file_access": "Datei auf diesem PC nicht lesbar oder gesperrt",
+        "file": "hat nicht geklappt ({{code}})",
         "all": "alles pausiert",
         "folder": "pausiert",
         "offline": "Server nicht erreichbar",
@@ -2039,6 +2047,7 @@
         "syncDesc": "In beide Richtungen mit einem Drive-Ordner deiner Wahl. Jede Datei liegt vollständig auf jedem Gerät; Konflikte bleiben als „(Konflikt …)“-Kopie daneben."
       },
       "state": {
+        "confirmFew": "Dateien gelöscht – bitte entscheiden",
         "running": "Läuft · {{done}} von {{total}} Dateien",
         "checking": "Wird geprüft …",
         "paused": "Pausiert",
@@ -2116,6 +2125,13 @@
         "pickTargetHere": "Diesen Ordner nehmen"
       },
       "ask": {
+        "titleBoth": "„{{name}}“: {{pc}} von {{total}} Dateien auf diesem PC gelöscht, {{drive}} im Drive.",
+        "textBoth": "Sollen sie auch auf der jeweils anderen Seite gelöscht werden? Im Drive und unter Windows landen sie im Papierkorb. Oder holst du alle zurück?",
+        "titleOne": "In „{{name}}“ wurde 1 von {{total}} Dateien gelöscht.",
+        "titleDriveOne": "Im Drive wurde 1 von {{total}} Dateien aus „{{name}}“ gelöscht.",
+        "textBackupOne": "Soll sie auch im Drive als gelöscht gelten (sie bleibt dort noch 30 Tage)? Oder holst du sie aus dem Drive zurück?",
+        "textSyncOne": "Soll sie auch im Drive und auf deinen anderen Geräten gelöscht werden (Papierkorb)? Oder holst du sie aus dem Drive zurück?",
+        "textDriveOne": "Soll sie auch auf diesem PC gelöscht werden (Windows-Papierkorb)? Oder stellst du sie im Drive wieder her?",
         "title": "In „{{name}}“ wurden {{count}} von {{total}} Dateien gelöscht.",
         "textBackup": "Sollen sie auch im Drive als gelöscht gelten (sie bleiben dort noch 30 Tage)? Oder holst du sie aus dem Drive zurück?",
         "textSync": "Sollen sie auch im Drive und auf deinen anderen Geräten gelöscht werden (Papierkorb)? Oder holst du sie aus dem Drive zurück?",
@@ -6487,6 +6503,8 @@
       "all": "Alle in Medien"
     },
     "error": {
+      "disk_full": "Auf diesem PC ist kein Speicherplatz mehr frei.",
+      "file_access": "Die Datei auf diesem PC ließ sich nicht lesen oder schreiben.",
       "invalid": "Die Adresse stimmt so nicht.",
       "offline": "Nicht erreichbar. Ist die NAS an und im selben Netz?",
       "unauthorized": "Benutzer oder Passwort stimmen nicht.",

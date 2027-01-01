@@ -551,6 +551,12 @@ test.describe('chats – Messenger 1.4.0', () => {
     await page.locator('#page-chats .cv-overlay').last().locator('.btn-pri').click();
     await expect.poll(() => ms.log.actionOps.at(-1)).toMatchObject({ id: card.id, op: 'run', body: { actionId: 'door.open', plugin: 'gatecontrol-door' } });
     await expect(c.locator('.cv-card-last')).toBeVisible();
+    await expect(page.locator('#toasts .toast-success', { hasText: 'Tür geöffnet' })).toHaveCount(1);
+    // only accepted so far: said, but not as done
+    ms.log.underWay = true;
+    await c.locator('.btn[data-action="door.open"]').click();
+    await page.locator('#page-chats .cv-overlay').last().locator('.btn-pri').click();
+    await expect(page.locator('#toasts .toast-info')).toContainText(/Unterwegs|Under way/);
     await expect(c.locator('.cv-card-link')).toHaveAttribute('data-route', 'plg-gatecontrol-door');
     await expect(c.locator('.cv-card-link')).toHaveText('Live-Bild');
     // without the VPN there is no portal: the page says so instead of opening nothing
