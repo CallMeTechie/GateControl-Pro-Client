@@ -426,7 +426,7 @@ describe('main.js notification wiring', () => {
     assert.match(fn, /if \(!flow\?\.up \|\| configCheckRunning\) return;/);
     assert.match(fn, /apiClient\.checkConfigUpdate\(\)/);
     // „Namen im VPN“: the zones come with every answer — without a new config only the DNS rules are brought in step
-    assert.match(fn, /if \(apiClient\.internalDns !== undefined\) rememberInternalDns\(\);\s*if \(!config\) \{\s*if \(dnsPolicy && flow\.up\) await syncPeerDnsRules\(\);\s*return;/);
+    assert.match(fn, /if \(apiClient\.internalDns !== undefined\) rememberInternalDns\(\);\s*if \(!config\) \{\s*if \(peerZones && flow\.up\) await syncPeerDnsRules\(\);\s*return;/);
     assert.match(fn, /validateWgConfig\(config\)/);
     assert.match(fn, /if \(flow\.up\) await restartTunnel\(\);/);
   });
@@ -446,16 +446,17 @@ describe('main.js notification wiring', () => {
   });
 
   it('DNS rules for device names: one per zone on connect, all removed on disconnect', () => {
-    const sync = MAIN_JS.slice(index('async function syncPeerDnsRules('), index('async function syncPeerDnsRules(') + 500);
-    assert.match(sync, /DnsPolicy\.rulesFor\(\{\s*internalDns: store\.get\('tunnel\.internalDns'\),/);
-    assert.match(sync, /if \(!flow\.up\) return;\s*await dnsPolicy\.sync\(rules, \{ force \}\);/);
+    const sync = MAIN_JS.slice(index('async function syncPeerDnsRules('), index('async function syncPeerDnsRules(') + 250);
+    assert.match(sync, /const r = await system\.names\.update\(\{ force \}\);\s*if \(r\.ok\) peerZones = r\.zones;/);
+    const made = MAIN_JS.slice(index('system = createSystem('), index('system = createSystem(') + 600);
+    assert.match(made, /const wgConfig = await wgService\.readConfig\(WG_CONFIG_FILE\);[^;]*return flow\.up \? \{ internalDns: store\.get\('tunnel\.internalDns'\), wgConfig \} : null;/);
     assert.match(MAIN_JS, /syncPeerDnsRules\(\{ force: true \}\)\.catch/);
     const down = MAIN_JS.slice(index('async function takeTunnelDown()'), index('async function takeTunnelDown()') + 1000);
-    assert.match(down, /\['names', \(\) => dnsPolicy\?\.removeAll\(\)\]/);
-    assert.ok(down.indexOf('dnsPolicy?.removeAll()') < down.indexOf('wgService.disconnect()'));
+    assert.match(down, /if \(!peerZones\) return;\s*await system\.names\.clear\(\);/);
+    assert.ok(down.indexOf('system.names.clear()') < down.indexOf('wgService.disconnect()'));
     // Remote Desktop asks the same rules which name of the target it may use
-    assert.match(MAIN_JS, /hasDnsRuleFor: \(name\) => !!\(dnsPolicy && dnsPolicy\.coversName\(name\)\),/);
-    assert.ok(!/DnsPolicy\.ruleFor\(|dnsPolicy\.add\(/.test(MAIN_JS));
+    assert.match(MAIN_JS, /hasDnsRuleFor: \(name\) => dnsRules\.covers\(name, peerZones \|\| \[\]\),/);
+    assert.ok(!/DnsPolicy|ruleFor\(/.test(MAIN_JS));
   });
 
   it('portal:open passes { next } and push actions their target to the portal opener', () => {

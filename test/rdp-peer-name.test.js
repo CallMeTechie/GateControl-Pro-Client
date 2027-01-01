@@ -9,7 +9,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { pickPeerFqdn } = require('../src/services/rdp/rdp-peer-name');
 const RdpConfigBuilder = require('../src/services/rdp/rdp-config-builder');
-const DnsPolicy = require('@gatecontrol/client-core/src/services/dns-policy');
+const { createSystem } = require('@gatecontrol/client-core/src/system');
+const { covers: coversZone } = require('@gatecontrol/client-core/src/utils/dns-rules');
 
 const route = (extra = {}) => ({
   host: '10.8.0.5', port: 3389,
@@ -50,19 +51,19 @@ describe('pickPeerFqdn', () => {
   });
 
   it('with the rules of the core: only names of a zone with an installed rule', async () => {
-    const policy = new DnsPolicy({ info() {}, warn() {}, debug() {} });
-    policy._runPs = async () => ({ err: null });
-    const covers = (name) => policy.coversName(name);
+    let internalDns;
+    let zones = [];
+    const { names } = createSystem({ edition: 'pro', source: { names: () => ({ internalDns }) }, parts: { names: { execFile: (f, a, o, done) => done(null, '', '') } } });
+    const update = async (now, force) => { internalDns = now; ({ zones } = await names.update({ force })); };
+    const covers = (name) => coversZone(name, zones);
 
     assert.equal(pickPeerFqdn(route(), covers), 'laptop-buero.gc.internal');
-    await policy.sync(DnsPolicy.rulesFor({
-      internalDns: { domain: 'gc.internal', server: '10.8.0.1', domains: ['vpn.example.com', 'gc.internal'], primary: 'vpn.example.com' },
-    }), { force: true });
+    await update({ domain: 'gc.internal', server: '10.8.0.1', domains: ['vpn.example.com', 'gc.internal'], primary: 'vpn.example.com' }, true);
     assert.equal(pickPeerFqdn(route(), covers), 'laptop-buero.vpn.example.com');
     // not a DNS name: never into the .rdp file or the credential target
     assert.equal(pickPeerFqdn(route({ peer_fqdn_primary: 'x\r\nfull address:s:evil.vpn.example.com' }), covers), 'laptop-buero.gc.internal');
     // the admin went back to the old zone alone
-    await policy.sync(DnsPolicy.rulesFor({ internalDns: { domain: 'gc.internal', server: '10.8.0.1', domains: ['gc.internal'], primary: 'gc.internal' } }));
+    await update({ domain: 'gc.internal', server: '10.8.0.1', domains: ['gc.internal'], primary: 'gc.internal' }, false);
     assert.equal(pickPeerFqdn(route({ peer_fqdn_primary: 'laptop-buero.gc.internal' }), covers), 'laptop-buero.gc.internal');
     assert.equal(pickPeerFqdn(route(), covers), 'laptop-buero.gc.internal');
   });
