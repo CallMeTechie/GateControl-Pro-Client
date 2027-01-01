@@ -260,6 +260,7 @@ const crypto = require('crypto');
 const fsSync = require('fs');
 const { execFile: _execFile } = require('child_process');
 const { systemExe, isInstalled } = require('@gatecontrol/client-core/src/utils/windows-paths');
+const { noUserFiles } = require('./no-user-files');
 const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
 const { promisify: _promisify } = require('util');
 const execFileAsync = _promisify(_execFile);
@@ -1523,6 +1524,16 @@ function initializeServices() {
       getMainWindow: () => mainWindow,
       showMain: () => { showWindow(); mainWindow?.webContents.send('navigate', 'rdp'); },
       getTheme: () => resolvedAppTheme(),
+      // „Dateien“ (core RemoteFiles): this app runs as administrator, so the files of the PC are read and saved by
+      // gc-files-helper.exe with the rights of the person signed in (core files-helper/); in e2e a stand-in
+      dialog, session: require('electron').session,
+      // (only the installed app starts it: the exe of the portable one could be changed by the person)
+      userFiles: core.UserFiles && !e2e && app.isPackaged && !isInstalled() ? noUserFiles() : core.UserFiles && (e2e || process.platform === 'win32') ? new core.UserFiles({ log, ...(e2e ? e2e.userFiles() : {
+        exe: app.isPackaged ? path.join(process.resourcesPath, 'files-helper', 'gc-files-helper.exe') : path.join(__dirname, '..', '..', 'native', 'files-helper', 'gc-files-helper.exe'),
+      }) }) : null,
+      startDir: () => require('@gatecontrol/client-core/src/utils/user-folders').dialogPath('documents'),
+      fileTexts: () => (getLocale() === 'en' ? require('../i18n/remote-files.en.json') : require('../i18n/remote-files.de.json')),
+      locale: () => (getLocale() === 'en' ? 'en' : 'de'),
     }) : null;
   } catch (err) {
     log.warn('SSH terminal not available:', err.message);

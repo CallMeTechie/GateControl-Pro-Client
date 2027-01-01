@@ -80,7 +80,8 @@
     },
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/@gatecontrol/client-core/files-helper/**"
     ],
     "asarUnpack": [
       "node_modules/unpdf/**/*"
@@ -105,6 +106,13 @@
         "to": "drive-sync/",
         "filter": [
           "gc-drive-sync.exe"
+        ]
+      },
+      {
+        "from": "native/files-helper/",
+        "to": "files-helper/",
+        "filter": [
+          "gc-files-helper.exe"
         ]
       },
       {
