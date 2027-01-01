@@ -4103,9 +4103,10 @@
         "answer": "Answer of the AI",
         "none": "These mails do not say.",
         "noneHint": "It may be in an attachment or in another mail. The AI does not read attachments.",
-        "careful": "The AI can be wrong. Check what matters in the mails.",
+        "careful": "The AI can be wrong. Compare the sentences with the quotes and check what matters in the mails.",
         "dropped": "Part of the answer could not be found in the mails and was left out.",
-        "sources": "What the answer rests on",
+        "openMail": "Open the mail",
+        "by": "{{name}}, {{date}}",
         "sent": {
           "one": "{{count}} mail went to the AI.",
           "other": "{{count}} mails went to the AI."

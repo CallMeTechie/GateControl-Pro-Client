@@ -4103,9 +4103,10 @@
         "answer": "Antwort der KI",
         "none": "Das steht nicht in diesen Mails.",
         "noneHint": "Vielleicht steht es in einem Anhang oder in einer anderen Mail. Anhänge liest die KI nicht.",
-        "careful": "Die KI kann sich irren. Prüfe wichtige Angaben in den Mails.",
+        "careful": "Die KI kann sich irren. Vergleiche die Sätze mit den Zitaten und prüfe wichtige Angaben in den Mails.",
         "dropped": "Ein Teil der Antwort ließ sich in den Mails nicht belegen und fehlt deshalb.",
-        "sources": "Darauf stützt sich die Antwort",
+        "openMail": "Mail öffnen",
+        "by": "{{name}}, {{date}}",
         "sent": {
           "one": "{{count}} Mail ging an die KI.",
           "other": "{{count}} Mails gingen an die KI."

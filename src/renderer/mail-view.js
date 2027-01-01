@@ -1223,6 +1223,7 @@
 
 		const listText = (l) => l.join(', ');
 		const dayText = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString(lang() === 'en' ? 'en-GB' : 'de-DE', { day: 'numeric', month: 'long', year: 'numeric' }); };
+		const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 		function timeText(v) {
 			if (v.after && v.before) return v.after === v.before ? dayText(v.after) : t('mail.search.ki.timeBoth', { after: dayText(v.after), before: dayText(v.before) });
 			return v.after ? t('mail.search.ki.timeAfter', { day: dayText(v.after) }) : t('mail.search.ki.timeBefore', { day: dayText(v.before) });
@@ -1396,32 +1397,31 @@
 			follow();
 		}
 
-		/** The answer: plain text with the number of its mail; only the mails can be clicked. */
+		/** The answer: plain text, each sentence with the place in its mail; only the mails can be clicked. */
 		function renderAnswer(box, A) {
 			const r = A.result;
 			const home = MA.who(r.recipients).kind === 'home';
-			const sources = [];
-			const no = (id) => { let i = sources.findIndex((s) => s.id === id); if (i < 0) { sources.push({ id, m: A.sent.find((m) => m.id === id), quotes: [] }); i = sources.length - 1; } return i; };
-			const text = el('p', { class: 'ml-ai-sum' });
-			for (const s of r.answer || []) {
-				const i = no(s.source);
-				if (!sources[i].quotes.includes(s.quote)) sources[i].quotes.push(s.quote);
-				text.append(document.createTextNode(s.text), el('sup', { class: 'ml-ask-no', text: String(i + 1) }), document.createTextNode(' '));
-			}
+			const sources = new Set((r.answer || []).map((s) => s.source));
+			// A mail may bring the AI to prove a false sentence with a true quote. So each sentence has its quote, whose it is and from
+			// when right below it: always in view, as a whole — never folded, cut or only on hover.
+			const proven = (s) => {
+				const m = A.sent.find((x) => x.id === s.source);
+				return el('li', { class: 'ml-ask-claim' }, [
+					el('p', { class: 'ml-ai-sum', text: s.text }),
+					el('button', { type: 'button', class: 'ml-ask-src', title: t('mail.search.ask.openMail'), on: { click: () => openMessage(s.source) } }, [
+						el('q', { class: 'ml-ask-quote', text: s.quote }),
+						el('span', { class: 'ml-sub ml-ask-by', text: m ? t('mail.search.ask.by', { name: MS.senderName(m.from, t), date: dayText(dayOf(m.date)) }) : '' }),
+						el('span', { class: 'ml-sub ml-ask-by', text: (m && m.subject) || t('mail.noSubject') }),
+					]),
+				]);
+			};
 			box.append(el('div', { class: 'ml-card ml-ai' }, [
 				el('div', { class: 'ml-ai-h' }, [icon('spark', 14), el('span', { text: t('mail.search.ask.answer') })]),
-				r.answer ? text : el('p', { class: 'ml-ai-sum', text: t('mail.search.ask.none') }),
+				r.answer ? el('ul', { class: 'ml-ask-claims' }, r.answer.map(proven)) : el('p', { class: 'ml-ai-sum', text: t('mail.search.ask.none') }),
 				r.answer && r.dropped ? el('p', { class: 'ml-note', text: t('mail.search.ask.dropped') }) : null,
-				el('p', { class: 'ml-note', text: t(r.answer ? 'mail.search.ask.careful' : 'mail.search.ask.noneHint') }),
+				el('p', { class: 'ml-note ml-ask-careful', text: t(r.answer ? 'mail.search.ask.careful' : 'mail.search.ask.noneHint') }),
 			]));
-			if (sources.length) {
-				box.append(el('div', { class: 'ml-card' }, [el('div', { class: 'ml-ask-h', text: t('mail.search.ask.sources') }), ...sources.map((s, i) => el('button', { type: 'button', class: 'ml-ask-src', on: { click: () => openMessage(s.id) } }, [
-					el('span', { class: 'ml-ask-nr', 'aria-hidden': 'true', text: String(i + 1) }),
-					el('span', { class: 'ml-ask-tx' }, [el('span', { text: (s.m && s.m.subject) || t('mail.noSubject') }), ...s.quotes.map((q) => el('span', { class: 'ml-sub', text: `${s.m ? MS.senderName(s.m.from, t) : ''}: „${q}“` }))]),
-					el('span', { class: 'ml-sub', text: s.m ? MS.timeLabel(s.m.date, Date.now(), lang(), t) : '' }),
-				]))]));
-			}
-			box.append(el('p', { class: 'ml-note', text: `${mailsN(r.sent, home ? 'mail.search.ask.sentHome' : 'mail.search.ask.sent')}${r.answer ? ` ${t('mail.search.ask.used', { count: sources.length })}` : ''}` }));
+			box.append(el('p', { class: 'ml-note', text: `${mailsN(r.sent, home ? 'mail.search.ask.sentHome' : 'mail.search.ask.sent')}${r.answer ? ` ${t('mail.search.ask.used', { count: sources.size })}` : ''}` }));
 		}
 
 		/** One chip's form: words (one of them is enough) or the two days. Enter takes it, Esc leaves it. */

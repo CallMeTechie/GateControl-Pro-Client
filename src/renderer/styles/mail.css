@@ -929,8 +929,11 @@
 .ml .ml-ask-src:hover { border-color: var(--line2); }
 .ml .ml-ask-src:focus-visible, .ml-ask-mail:focus-within { outline: 2px solid var(--info); outline-offset: 1px; }
 .ml-ask-tx { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ml-ask-nr { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 6px; background: var(--acc-bg); color: var(--acc-t); font-size: 12px; font-weight: 700; }
-.ml-ask-no { padding-left: 2px; font-size: 11px; font-weight: 700; color: var(--acc-t); }
+/* each sentence with its quote, always in view and as a whole */
+.ml-ask-claims { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.ml-ask-claim { display: flex; flex-direction: column; gap: 6px; }
+.ml .ml-ask-claim .ml-ask-src { flex-direction: column; align-items: stretch; gap: 3px; border-left: 3px solid var(--acc); }
+.ml-ask-quote, .ml-ask-by { overflow-wrap: anywhere; unicode-bidi: isolate; }
 .ml-ask-warn { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--info-bg); font-size: 13px; line-height: 1.5; }
 .ml-ask-warn svg { flex-shrink: 0; margin-top: 1px; color: var(--info); }
 .ml-ask-act { display: flex; justify-content: flex-end; }
