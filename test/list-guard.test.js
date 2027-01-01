@@ -130,6 +130,11 @@ describe('list guard', () => {
       'vault-view.js': ['vault-urls', 'vault-apps', 'vault-custom', 'vault-tags'],
       'renderer.js': ['split-routes', 'rdp-sessions'],
     };
-    for (const [f, names] of Object.entries(lists)) for (const n of names) assert.match(read(f), new RegExp(`(data-del'?: |dataset\\.del = )(a === 'again' \\? null : )?['\`]${n.replace(/[${}]/g, '\\$&')}['\`]`), `${f}: ${n}`);
+    // how a list is named there: an attribute, a template, or the dataset of an element
+    const marks = (n) => [`'data-del': '${n}'`, `'data-del': \`${n}\``, `'data-del': a === 'again' ? null : '${n}'`, `dataset.del = '${n}'`];
+    for (const [f, names] of Object.entries(lists)) {
+      const src = read(f);
+      for (const n of names) assert.ok(marks(n).some((m) => src.includes(m)), `${f}: ${n}`);
+    }
   });
 });
