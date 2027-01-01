@@ -26,7 +26,7 @@ function fakes(status = 'ready') {
   const sent = [];
   const win = { webContents: { send: (c, p) => sent.push([c, p]) }, isDestroyed: () => false, flashFrame: () => {} };
   let shown = 0;
-  const rh = setupRemoteHost({ core: {}, host, apiClient: {}, log: { warn() {}, info() {} }, store, rdpAllow: rdp, configPath: 'wg.conf', getMainWindow: () => win, showWindow: () => { shown++; } });
+  const rh = setupRemoteHost({ core: {}, host, apiClient: {}, log: { warn() {}, info() {} }, store, remoteDesktop: { allow: rdp }, getMainWindow: () => win, showWindow: () => { shown++; } });
   return { host, rdp, store, sent, rh, shown: () => shown };
 }
 

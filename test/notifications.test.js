@@ -448,7 +448,7 @@ describe('main.js notification wiring', () => {
   it('DNS rules for device names: one per zone on connect, all removed on disconnect', () => {
     const sync = MAIN_JS.slice(index('async function syncPeerDnsRules('), index('async function syncPeerDnsRules(') + 250);
     assert.match(sync, /const r = await system\.names\.update\(\{ force \}\);\s*if \(r\.ok\) peerZones = r\.zones;/);
-    const made = MAIN_JS.slice(index('system = createSystem('), index('system = createSystem(') + 600);
+    const made = MAIN_JS.slice(index('system = createSystem('), index('system = createSystem(') + 1200);
     assert.match(made, /const wgConfig = await wgService\.readConfig\(WG_CONFIG_FILE\);[^;]*return flow\.up \? \{ internalDns: store\.get\('tunnel\.internalDns'\), wgConfig \} : null;/);
     assert.match(MAIN_JS, /syncPeerDnsRules\(\{ force: true \}\)\.catch/);
     const down = MAIN_JS.slice(index('async function takeTunnelDown()'), index('async function takeTunnelDown()') + 1000);

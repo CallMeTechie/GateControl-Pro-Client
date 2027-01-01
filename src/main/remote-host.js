@@ -24,13 +24,12 @@
 
 /**
  * @param {object} o
- * @param {object} o.core - { RemoteHost, RemoteHostApi, RdpSessionFirewall, WindowsRdpInfo } (core)
+ * @param {object} o.core - { RemoteHost, RemoteHostApi } (core)
  * @param {object} o.apiClient
  * @param {object} o.log
  * @param {object} o.store
  * @param {object} [o.notificationCenter]
- * @param {object} o.rdpAllow - core RdpAllow (the old way)
- * @param {string} o.configPath - WireGuard config (rdp-allow.js needs the VPN subnet)
+ * @param {object} o.remoteDesktop - core services/remote-desktop-control.js: { allow (the old way), sessions, windows }
  * @param {() => object|null} o.getMainWindow
  * @param {Function} [o.showWindow]
  * @param {string} [o.appVersion]
@@ -38,14 +37,14 @@
  * @param {object} [o.electron] - { BrowserWindow, desktopCapturer, screen, session, powerMonitor } for "Bildschirm teilen"
  * @param {object} [o.bar] - the bar at the top (./screen-bar.js setupScreenBar), or null
  */
-function setupRemoteHost({ core, apiClient, log, store, notificationCenter = null, rdpAllow, configPath, getMainWindow, showWindow = () => {}, appVersion = null, host = null,
+function setupRemoteHost({ core, apiClient, log, store, notificationCenter = null, remoteDesktop, getMainWindow, showWindow = () => {}, appVersion = null, host = null,
   electron = null, bar = null }) {
   const api = host ? null : new core.RemoteHostApi({ apiClient, log });
   const screenShare = host ? null : createScreenShare({ core, api, apiClient, electron, log, appVersion });
   const rh = host || new core.RemoteHost({
     api,
-    firewall: new core.RdpSessionFirewall({ log }),
-    info: new core.WindowsRdpInfo({ log }),
+    firewall: remoteDesktop.sessions,
+    info: remoteDesktop.windows,
     notificationCenter,
     screenShare,
     log,
@@ -63,8 +62,8 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
     if (on === legacy) return;
     legacy = on;
     try {
-      if (on) await rdpAllow.enable(configPath);
-      else await rdpAllow.disable();
+      if (on) await remoteDesktop.allow.enable();
+      else await remoteDesktop.allow.disable();
     } catch (err) {
       log.warn('RDP allow (old way) failed:', err.message);
     }
@@ -116,10 +115,10 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
     const s = await rh.start(wanted, screenWanted);
     if (wanted && s.status === 'unavailable') {
       legacy = true;
-      await rdpAllow.reconcile({ wanted: true, configPath }).catch((err) => log.warn('RDP allow reconcile failed:', err.message));
+      await remoteDesktop.allow.reconcile({ wanted: true }).catch((err) => log.warn('RDP allow reconcile failed:', err.message));
     } else {
       // no rule for the whole VPN while the PC is registered (an orphan of an older version goes)
-      await rdpAllow.reconcile({ wanted: false, configPath }).catch((err) => log.warn('RDP allow reconcile failed:', err.message));
+      await remoteDesktop.allow.reconcile({ wanted: false }).catch((err) => log.warn('RDP allow reconcile failed:', err.message));
     }
     return status();
   }
