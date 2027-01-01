@@ -118,7 +118,7 @@ test('Notizen: what waits goes on only when the person says it is theirs; a clic
     e.notes.answerLeft = (yes) => e.answered.push(yes);
   });
   for (const [answer, expected] of [[2, []], [1, [false]], [0, [false, true]]]) {
-    await app.evaluate(() => globalThis.__gcE2E.notes.emit('ask', { count: 2, was: 'Max Muster', now: 'Jenny Muster' }));
+    await app.evaluate(() => globalThis.__gcE2E.notes.emit('ask', { count: 2, was: 'Max Muster', now: 'Jenny Muster', why: 'name' }));
     await app.evaluate((_e, a) => { globalThis.__gcE2E.dialogAnswers.push(a); }, answer);
     expect(await app.evaluate(() => globalThis.__gcE2E.clickToast('2 Änderungen an Einkaufslisten oder Terminen warten'))).toBe(true);
     await expect.poll(answers).toEqual(expected);
@@ -127,5 +127,43 @@ test('Notizen: what waits goes on only when the person says it is theirs; a clic
   expect(d).toHaveLength(3);
   // Enter, Esc and closing it: later
   expect([d[0].buttons[d[0].defaultId], d[0].buttons[d[0].cancelId]]).toEqual(['Später', 'Später']);
-  expect(d[0].detail).toBe('Gespeichert wurde es für Max Muster. Angemeldet ist jetzt Jenny Muster.');
+  expect(d[0].detail).toBe('Gespeichert wurde es für Max Muster. Angemeldet ist jetzt Jenny Muster.\n\n„Nicht senden“ löscht sie von diesem Gerät.');
+});
+
+test('Ordner sichern: its folder in Drive was moved to another area: it stands still and asks with its name', async ({ launchApp, mock }, ti) => {
+  const d = await mock.setDrive();
+  const { app, page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await german(page);
+  await page.locator('#nav-drive').click();
+  await page.locator('#page-drive .dv-tool[data-view="sync"]').click();
+  const p = ti.outputPath('Projekte');
+  fs.mkdirSync(p);
+  fs.writeFileSync(path.join(p, 'Angebot.txt'), 'eins');
+  await page.evaluate((x) => window.gatecontrol.drive.sync.add({ path: x, mode: 'backup' }), p);
+  const row = page.locator('.dsv-row[data-folder]', { hasText: 'Projekte' });
+  const state = row.locator('.dsv-state-tx');
+  const ask = page.locator('.dsv-ask');
+  await expect(state).toHaveText(/^Aktuell/, { timeout: 30000 });
+  const nodes = d.srv.state.nodes;
+  const folder = [...nodes.values()].find((n) => n.name === 'Projekte' && n.isDir);
+  const into = (n, areaId) => { n.areaId = areaId; for (const c of nodes.values()) if (c.parentId === n.id) into(c, areaId); };
+  folder.parentId = 2;
+  into(folder, 'family:1');
+  fs.writeFileSync(path.join(p, 'Neu.txt'), 'zwei');
+  await row.locator('.dsv-act').nth(1).click();
+  await expect(ask.locator('.dsv-ask-h')).toHaveText('„Projekte“ liegt jetzt in „Familie Muster“', { timeout: 30000 });
+  await expect(state).toContainText('liegt in Drive jetzt in einem anderen Bereich');
+  await page.waitForTimeout(900);
+  await ask.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: ti.outputPath('anderer-bereich.png') });
+  await expect.poll(async () => (await toasts(app)).filter((x) => /liegt in Drive jetzt in „Familie Muster“/.test(x)).length).toBe(1);
+  const sent = () => [...nodes.values()].some((n) => n.name === 'Neu.txt');
+  expect(sent()).toBe(false);
+  await ask.locator('button').click();
+  await expect(ask).toHaveCount(0, { timeout: 20000 });
+  await expect(state).toHaveText(/^Aktuell/, { timeout: 30000 });
+  expect(sent()).toBe(true);
+  await expect(row.locator('.dsv-target-tx')).toHaveText('Familie Muster › Projekte');
+  await state.scrollIntoViewIfNeeded();
 });

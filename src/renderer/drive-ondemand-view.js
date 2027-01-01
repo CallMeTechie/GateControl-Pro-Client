@@ -122,7 +122,8 @@
 		function renderCard() {
 			clear(card);
 			const s = st || { state: 'disabled', enabled: false, supported: true };
-			const sum = OS.summary(s, { t });
+			// with a Windows folder in Drive it cannot be switched off: the card does not suggest it
+			const sum = OS.summary(s, { t, relocated: !!(known && Array.isArray(known.folders) && known.folders.some((k) => k && k.inDrive === true)) });
 			const on = sum.on;
 			const sw = el('button', {
 				type: 'button', class: `sw${on ? ' on' : ''}`, role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-labelledby': 'dod-h', 'data-key': 'od-switch',

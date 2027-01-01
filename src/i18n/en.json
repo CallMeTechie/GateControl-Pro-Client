@@ -148,6 +148,9 @@
       "ask": "{{what}}. It is not certain that this belongs to the new sign-in. Click here.",
       "question": "{{what}}. Is this yours?",
       "names": "It was stored for {{was}}. {{now}} is signed in now.",
+      "installation": "The server was set up anew or restored from an older backup.",
+      "dropped": "“Do not send” deletes them from this device.",
+      "askDrive": "{{what}}. It is not certain that this belongs to the new sign-in. Click here. If you quit GateControl before, they are not uploaded any more.",
       "unknown": "It is not known for whom it was stored.",
       "send": "Keep sending",
       "drop": "Do not send",
@@ -2065,11 +2068,17 @@
         "other_server": "“{{name}}” belongs to another server and has not been backed up since the change.",
         "other_person": "“{{name}}” belongs to another person. {{person}} is signed in now. The folder is not backed up.",
         "other_person_unknown": "“{{name}}” belongs to another person and is not backed up.",
+        "moved_area": "“{{name}}” lies in “{{area}}” in Drive now. It is only backed up again once you confirm it in Drive under “Back up folders”.",
         "unsure": "It is not certain that “{{name}}” belongs to the new sign-in. Confirm it in Drive under “Back up folders”."
+      },
+      "moved": {
+        "title": "“{{name}}” lies in “{{area}}” now",
+        "text": "The folder was moved to another area in Drive. Everyone there sees the files. Continue backing up?"
       },
       "again": {
         "title": "Continue backing up “{{name}}”?",
         "text": "The folder has stood still since this PC got a new sign-in. If it is your backup, it continues there. Files that are the same are not uploaded again, nothing is deleted.",
+        "textServer": "The server was set up anew or restored from an older backup. If it is your backup, it continues there. Files that are the same are not uploaded again, nothing is deleted.",
         "go": "Continue backup",
         "other": "This folder does not exist in Drive for your sign-in. Remove it here and add it again."
       },
@@ -2096,6 +2105,7 @@
         "other_person": "belongs to another person, {{person}} is signed in",
         "other_person_unknown": "belongs to another person",
         "unsure": "not certain that it belongs to the new sign-in",
+        "moved_area": "lies in another area of Drive now",
         "other_server": "belongs to another server",
         "folder_missing": "folder not found on this PC",
         "target_gone": "the Drive folder no longer exists",
@@ -2348,6 +2358,7 @@
       },
       "stands": {
         "other_account": "Nothing is uploaded or removed. Switch the folder off and on again here, then it starts anew with the current sign-in. The files stay on this PC.",
+        "relocated": "Nothing is uploaded or removed. You can go on using loaded files. Switching off only works once no Windows folder lies in Drive any more.",
         "server_reset": "Nothing is uploaded or removed. Switch the folder off and on again here, then it uploads the files of this PC again, even those that had been deleted in Drive."
       },
       "told": {

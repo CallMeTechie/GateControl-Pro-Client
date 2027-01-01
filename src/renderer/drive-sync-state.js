@@ -27,7 +27,7 @@
 	const RATES = [0, 128, 256, 512, 1024, 2048, 5120, 10240, 25600];
 	// "Dateien größer als … auslassen": bytes, 0 = keine Grenze
 	const SIZES = [1 * GB, 2 * GB, 5 * GB, 10 * GB, 20 * GB, 50 * GB, 0];
-	const REASONS = ['all', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'other_person', 'unsure', 'folder_missing', 'target_gone',
+	const REASONS = ['all', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'other_person', 'unsure', 'moved_area', 'folder_missing', 'target_gone',
 		'no_seat', 'not_licensed', 'forbidden', 'quota', 'disk_full', 'file_access', 'some_failed', 'no_area', 'exists', 'too_many_files', 'mass_delete', 'guard_locked', 'suspect'];
 
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
@@ -278,10 +278,10 @@
 		return { title: t(`drive.sync.ask.${c.from === 'drive' ? 'titleDrive' : 'title'}${one}`, { name: c.name, count: c.count, total: c.total }), text: t(`drive.sync.ask.${text}${one}`), both: false };
 	}
 
-	/** Folders of an earlier access nobody knows the person of: "Weiter sichern" → [{ id, name }] */
+	/** Folders that stand still until the person says "Weiter sichern": a new access, or (area) its folder in Drive lies in another area now → [{ id, name, why, area, areaId }] */
 	function unsure(st) {
 		const folders = st && Array.isArray(st.folders) ? st.folders : [];
-		return folders.filter((f) => f.canContinue === true).map((f) => ({ id: f.id, name: str(f.name) }));
+		return folders.filter((f) => f.canContinue === true).map((f) => ({ id: f.id, name: str(f.name), why: str(f.why), area: f.moved ? str(f.moved.area) : '', areaId: f.moved ? f.moved.areaId : null }));
 	}
 
 	/** The folders where many files changed in an unusual way → [{ id, name, count, sample, why }] */

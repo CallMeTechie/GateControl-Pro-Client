@@ -148,6 +148,9 @@
       "ask": "{{what}}. Nicht sicher ist, ob das zum neuen Zugang gehört. Klicke hier.",
       "question": "{{what}}. Gehört das zu dir?",
       "names": "Gespeichert wurde es für {{was}}. Angemeldet ist jetzt {{now}}.",
+      "installation": "Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt.",
+      "dropped": "„Nicht senden“ löscht sie von diesem Gerät.",
+      "askDrive": "{{what}}. Nicht sicher ist, ob das zum neuen Zugang gehört. Klicke hier. Beendest du GateControl vorher, werden sie nicht mehr hochgeladen.",
       "unknown": "Für wen es gespeichert wurde, ist nicht bekannt.",
       "send": "Weiter senden",
       "drop": "Nicht senden",
@@ -2065,11 +2068,17 @@
         "other_server": "„{{name}}“ gehört zu einem anderen Server und wird seit dem Wechsel nicht gesichert.",
         "other_person": "„{{name}}“ gehört einer anderen Person. Angemeldet ist jetzt {{person}}. Der Ordner wird nicht gesichert.",
         "other_person_unknown": "„{{name}}“ gehört einer anderen Person und wird nicht gesichert.",
+        "moved_area": "„{{name}}“ liegt in Drive jetzt in „{{area}}“. Der Ordner wird erst weiter gesichert, wenn du es in Drive unter „Ordner sichern“ bestätigst.",
         "unsure": "Bei „{{name}}“ ist nicht sicher, ob der Ordner zum neuen Zugang gehört. Bestätige es in Drive unter „Ordner sichern“."
+      },
+      "moved": {
+        "title": "„{{name}}“ liegt jetzt in „{{area}}“",
+        "text": "Der Ordner wurde in Drive in einen anderen Bereich verschoben. Alle dort sehen die Dateien. Weiter sichern?"
       },
       "again": {
         "title": "„{{name}}“ weiter sichern?",
         "text": "Der Ordner steht still, seit dieser PC einen neuen Zugang hat. Ist es deine Sicherung, geht es dort weiter. Gleiche Dateien werden nicht noch einmal hochgeladen, gelöscht wird nichts.",
+        "textServer": "Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt. Ist es deine Sicherung, geht es dort weiter. Gleiche Dateien werden nicht noch einmal hochgeladen, gelöscht wird nichts.",
         "go": "Weiter sichern",
         "other": "In Drive gibt es diesen Ordner für deinen Zugang nicht. Entferne ihn hier und füge ihn neu hinzu."
       },
@@ -2096,6 +2105,7 @@
         "other_person": "gehört einer anderen Person, angemeldet ist {{person}}",
         "other_person_unknown": "gehört einer anderen Person",
         "unsure": "nicht sicher, ob er zum neuen Zugang gehört",
+        "moved_area": "liegt in Drive jetzt in einem anderen Bereich",
         "other_server": "gehört zu einem anderen Server",
         "folder_missing": "Ordner auf dem PC nicht gefunden",
         "target_gone": "Drive-Ordner gibt es nicht mehr",
@@ -2348,6 +2358,7 @@
       },
       "stands": {
         "other_account": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann beginnt er mit dem jetzigen Zugang neu. Die Dateien bleiben auf diesem PC.",
+        "relocated": "Nichts wird hochgeladen oder entfernt. Geladene Dateien kannst du weiter benutzen. Ausschalten geht erst, wenn kein Windows-Ordner mehr im Drive liegt.",
         "server_reset": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann lädt er die Dateien dieses PCs neu hoch, auch solche, die in Drive schon gelöscht waren."
       },
       "told": {

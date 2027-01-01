@@ -830,10 +830,10 @@ async function applyClientPolicy({ startup = false } = {}) {
  * Something waits, and whether it belongs to the person of now is not certain (core 'ask'): a notification, and a click on it
  * asks. "Später": it goes on waiting and is asked again after the next start.
  */
-function askUnsent(kind, { count, was, now }, answer) {
+function askUnsent(kind, { count, was, now, why }, answer) {
   const what = t(`ui.unsent.wait.${kind}${count === 1 ? 'One' : ''}`, { n: count });
   let open = false;
-  notify(t('ui.unsent.ask', { what }), {
+  notify(t(kind === 'drive' ? 'ui.unsent.askDrive' : 'ui.unsent.ask', { what }), {
     title: t('ui.unsent.askTitle'), collapseKey: `unsent-ask-${kind}`, force: true,
     onClick: async () => {
       if (open) return;
@@ -844,7 +844,7 @@ function askUnsent(kind, { count, was, now }, answer) {
           type: 'question', noLink: true, defaultId: 2, cancelId: 2,
           buttons: [t('ui.unsent.send'), t('ui.unsent.drop'), t('ui.unsent.later')],
           message: t('ui.unsent.question', { what }),
-          detail: t(was && now ? 'ui.unsent.names' : 'ui.unsent.unknown', { was, now }),
+          detail: [t({ installation: 'ui.unsent.installation', name: 'ui.unsent.names' }[why] || 'ui.unsent.unknown', { was, now }), ...(kind === 'notes' ? [t('ui.unsent.dropped')] : [])].join('\n\n'),
         });
         if (response !== 2) await answer(response === 0);
       } catch (err) { log.warn(`What waited could not be settled: ${err.message}`); } finally { open = false; }
@@ -1663,7 +1663,7 @@ function initializeServices() {
   const driveSyncTrayKey = (st) => (st && st.folders && st.folders.length ? (st.paused ? 'resume' : 'pause') : '');
   if (driveSync) driveSyncTray = driveSyncTrayKey(driveSync.status());
   // A folder stands still since another access was set up: said once, the page says it for as long as it lasts
-  driveSync?.on('stopped', ({ reason, name, person }) => notify(t(`drive.sync.stopped.${reason === 'other_person' && !person ? 'other_person_unknown' : reason}`, { name, person }), {
+  driveSync?.on('stopped', ({ reason, name, person, area }) => notify(t(`drive.sync.stopped.${reason === 'other_person' && !person ? 'other_person_unknown' : reason}`, { name, person, area }), {
     title: t('drive.sync.stopped.title'), force: true, onClick: () => { showWindow(); mainWindow?.webContents.send('navigate', 'drive'); },
   }));
   driveSync?.on('change', (st) => {

@@ -63,7 +63,7 @@
 	 * The state of the whole → { cls, text, detail, on, busy }
 	 * cls: 'off' | 'ok' | 'run' | 'pause' | 'warn' | 'err' | 'ask'
 	 */
-	function summary(s, { t }) {
+	function summary(s, { t, relocated = false }) {
 		const st = s || {};
 		const out = { cls: 'off', text: '', detail: [], on: st.enabled === true, busy: !!st.busy };
 		if (st.supported === false && st.state !== 'disabled') {
@@ -100,7 +100,7 @@
 					out.cls = 'err';
 					const e = errs[errs.length - 1];
 					out.text = st.state === 'unconfigured' ? t('drive.od.state.unconfigured') : t('drive.od.state.error', { reason: reasonText(e && e.code, t) });
-					if (e && STANDS.includes(e.code)) out.detail.push(t(`drive.od.stands.${e.code}`));
+					if (e && STANDS.includes(e.code)) out.detail.push(t(`drive.od.stands.${relocated ? 'relocated' : e.code}`));
 					break;
 				}
 				case 'idle': out.cls = 'ok'; out.text = t('drive.od.state.idle'); break;
