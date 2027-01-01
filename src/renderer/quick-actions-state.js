@@ -312,6 +312,16 @@
 		return t(`home.qa.error.${reason}`, { name: title });
 	}
 
+	/**
+	 * What to say after a run that worked → { text, type } or null: the plugin's own sentence; „unterwegs“ while it is only
+	 * under way (GateControl ≥ 1.391.0); „erledigt“ for a button. A toggle shows its new state, so nothing is said.
+	 */
+	function successToast(a, res, title, t) {
+		if (res.message) return { text: t('home.qa.error.message', { name: title, message: res.message }), type: 'info' };
+		if (res.pending === true) return { text: t('home.qa.pending', { name: title }), type: 'info' };
+		return isToggle(a) ? null : { text: t('home.qa.done', { name: title }), type: 'success' };
+	}
+
 	/** After a refusal the list is asked again (the plugin's state changed under us). */
 	const reloadAfter = (res) => !!res && (res.reason === 'control_disabled' || res.reason === 'gone' || res.reason === 'state_unknown');
 
@@ -356,7 +366,7 @@
 		resolve, isPinned, pinDevice, setHidden, syncPins,
 		pickGroups, matches, highlight, movePin, orderPins, pickShape,
 		formatNumber, valueText, decimals, controlText, snap, isTemperature, readingText,
-		target, needsConfirm, confirmLabel, currentLook, displayIcon, optionGlyph, tone, failureText, reloadAfter,
+		target, needsConfirm, confirmLabel, currentLook, displayIcon, optionGlyph, tone, failureText, successToast, reloadAfter,
 		choicePerRow, buttonsPerRow,
 		positionText, timelineView,
 	};

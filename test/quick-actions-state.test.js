@@ -220,6 +220,18 @@ describe('quick-actions-state – running', () => {
     assert.equal(QS.reloadAfter({ reason: 'gone' }), true);
     assert.equal(QS.reloadAfter({ reason: 'busy' }), false);
   });
+
+  it('the text after a run that worked: under way is not done', () => {
+    const button = { kind: 'button' };
+    const toggle = { kind: 'toggle' };
+    const say = (a, res) => QS.successToast(a, { ok: true, ...res }, 'Auto', t);
+    assert.deepEqual(say(button, { pending: true }), { text: 'home.qa.pending(Auto)', type: 'info' });
+    assert.deepEqual(say(toggle, { pending: true }), { text: 'home.qa.pending(Auto)', type: 'info' });
+    assert.deepEqual(say(button, { pending: true, message: 'Auto wird verriegelt' }), { text: 'home.qa.error.message(Auto,Auto wird verriegelt)', type: 'info' });
+    // a server before 1.391.0 never says so: as before
+    assert.deepEqual(say(button, {}), { text: 'home.qa.done(Auto)', type: 'success' });
+    assert.equal(say(toggle, {}), null);
+  });
 });
 
 describe('quick actions – wiring, texts, safety', () => {
