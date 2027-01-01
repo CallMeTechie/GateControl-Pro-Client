@@ -319,7 +319,7 @@ function install({ app, env }) {
   dialog.showMessageBox = async (...args) => {
     if (!state.dialogAnswers.length) return realShowMessageBox(...args);
     const opts = args[args.length - 1] || {};
-    state.dialogs.push({ message: opts.message, detail: opts.detail, buttons: opts.buttons });
+    state.dialogs.push({ message: opts.message, detail: opts.detail, buttons: opts.buttons, defaultId: opts.defaultId, cancelId: opts.cancelId });
     record('dialog.messageBox', { message: opts.message });
     return { response: state.dialogAnswers.shift(), checkboxChecked: false };
   };

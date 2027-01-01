@@ -1399,8 +1399,8 @@ function initializeServices() {
 
   apiClient = new ApiClientPro(serverUrl, apiKey, log, peerId, {
     clientVersion: require('../../package.json').version,
-    clientType: 'pro',
     scopeUrl: store.get('server.scopeUrl', '') || null,
+    clientType: 'pro',
   });
 
   // The server only became https: both addresses are kept together, for what is stored with the first one it is the same server.

@@ -125,5 +125,7 @@ test('Notizen: what waits goes on only when the person says it is theirs; a clic
   }
   const d = await app.evaluate(() => globalThis.__gcE2E.dialogs);
   expect(d).toHaveLength(3);
+  // Enter, Esc and closing it: later
+  expect([d[0].buttons[d[0].defaultId], d[0].buttons[d[0].cancelId]]).toEqual(['Später', 'Später']);
   expect(d[0].detail).toBe('Gespeichert wurde es für Max Muster. Angemeldet ist jetzt Jenny Muster.');
 });
