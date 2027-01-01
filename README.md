@@ -136,6 +136,16 @@ Welche Builds ein Client angeboten bekommt, legt der GateControl-Server fest (Ei
 - Kanal, Mindestversion und `mandatory` sind **nicht** signiert und dienen nur der Anzeige. Signatur, Produkt, Version (strikt neuer – kein Downgrade), Größe und SHA-256 werden immer geprüft; der Server kann so weder unsignierte Builds noch ältere Versionen ausrollen.
 - Ein Pflicht-Update wird **nicht automatisch** installiert: Der Installer beendet die App und trennt den VPN-Tunnel (Kill-Switch wird vorher gelöst). Das soll nicht ohne Zutun mitten in einer Sitzung passieren – der Nutzer startet die Installation über Banner, Karte oder Tray.
 
+## Kill-Switch
+
+Blockiert mit der Windows-Firewall alles außerhalb des VPN-Tunnels. Frei bleiben der GateControl-Server, das Heimnetz und DHCP.
+
+**Einstellung und Wirkung sind zweierlei.** Die Einstellung sagt, was die Person will. Ob die Firewall gerade sperrt, steht in der Statusleiste. Beim Trennen, Neuverbinden, Aktualisieren und Beenden hebt die App die Sperre auf, die Einstellung bleibt. Gelingt das Aus- oder Einschalten nicht ganz, sagt eine Mitteilung, ob noch gesperrt wird.
+
+**Pro und Community gleichzeitig:** Beide Apps nutzen dieselbe Grundeinstellung der Windows-Firewall. Schaltet die eine ihren Kill-Switch aus, sperrt auch der andere nicht mehr, bis er erneut eingeschaltet wird.
+
+**Eigene Sperre für ausgehende Verbindungen:** Wer sie in der Windows-Firewall selbst eingerichtet hat, bekommt sie nach dem Ausschalten zurück. Ausnahme: Sind beim Einschalten noch Kill-Switch-Regeln der anderen App da, hält GateControl die Sperre für deren Rest und lässt ausgehende Verbindungen danach zu.
+
 ## Client-Richtlinien vom Server
 
 Der Administrator kann auf dem Server (Einstellungen → Client-Richtlinien, pro Peer-Gruppe oder pro Peer) festlegen, was der Client erzwingt. Der Client lädt die Richtlinie über `GET /api/v1/client/policy`, speichert die zuletzt bekannte verschlüsselt im Config-Store und wendet sie auch offline an. Ist der Server nicht erreichbar, bleibt die letzte bekannte Richtlinie aktiv; wurde nie eine geladen, gibt es keine Einschränkung.
