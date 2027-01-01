@@ -10,6 +10,9 @@
 .ml { display: flex; flex-grow: 1; min-width: 0; min-height: 0; height: 100%; color: var(--text); }
 .ml[hidden] { display: none; }
 .ml button, .ml-dlg button { font: inherit; color: inherit; }
+/* … but the green and the red buttons keep the colour of their text */
+.ml .btn-pri { color: var(--acc-on); }
+.ml .btn-danger { color: var(--err); }
 .ml-grow { flex-grow: 1; min-width: 0; }
 .ml-p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
 .ml-sub { font-size: 12px; color: var(--muted); }
@@ -92,9 +95,11 @@
 .ml-tabs { display: flex; padding: 0 16px; border-bottom: 1px solid var(--line); }
 .ml-tab { flex: 1; min-height: 38px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .ml-tab.on { color: var(--acc-t); border-bottom-color: var(--acc); }
-.ml-filters { display: flex; gap: 6px; padding: 8px 16px; }
-.ml-filter { height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; }
-.ml-filter.on { background: var(--panel2); color: var(--text); border-color: var(--line2); }
+.ml-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; }
+.ml .ml-filter { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.ml .ml-filter:hover { border-color: var(--faint); color: var(--text); }
+.ml .ml-filter.on { background: var(--acc-bg); border-color: var(--acc); color: var(--acc-t); font-weight: 600; }
+.ml .ml-filter.on:hover { border-color: var(--acc-t); color: var(--acc-t); }
 .ml-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 16px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 12.5px; }
 .ml-banner[hidden] { display: none; }
 .ml-banner > .ml-grow { flex: 1 1 180px; }

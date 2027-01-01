@@ -5153,6 +5153,7 @@
           "other": "{{count}} mails moved to Relevant"
         }
       },
+      "still": "One moment: these mails are being changed.",
       "partial": {
         "one": "{{count}} mail was not changed – please try again.",
         "other": "{{count}} mails were not changed – please try again."
