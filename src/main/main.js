@@ -260,6 +260,7 @@ const crypto = require('crypto');
 const fsSync = require('fs');
 const { execFile: _execFile } = require('child_process');
 const { systemExe, isInstalled } = require('@gatecontrol/client-core/src/utils/windows-paths');
+const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
 const { promisify: _promisify } = require('util');
 const execFileAsync = _promisify(_execFile);
 // what the tray shows for an RDP session (its name, the address only without one; same as the window)
@@ -795,6 +796,7 @@ function broadcastState(status, error = null) {
     txSpeed: tunnelState.txSpeed || 0,
     connectedSince: tunnelState.connectedSince,
     killSwitch: store.get('tunnel.killSwitch', false),
+    blocking: killSwitchSvc?.enabled === true, // the kill switch blocks now
     rdpAllow: store.get('tunnel.rdpAllow', false),
   };
   mainWindow?.webContents.send('tunnel-state', state);
@@ -1022,7 +1024,8 @@ async function disconnectTunnel() {
     await wgService.disconnect();
 
     if (killSwitchSvc.enabled || store.get('tunnel.killSwitch', false)) {
-      await killSwitchSvc.disable();
+      const ks = await liftKillSwitch({ killSwitch: killSwitchSvc, log });
+      if (ks.notice) notifyKillSwitch(ks.notice);
     }
 
     tunnelState.connected = false;
@@ -1049,13 +1052,16 @@ async function disconnectTunnel() {
   }
 }
 
+function notifyKillSwitch(key) {
+  notify(`${t('killswitch.label')}: ${t(key)}`, { force: true });
+}
+
+/** The person turns it on or off (window, tray): src/main/killswitch-setting.js. */
 async function toggleKillSwitch(enabled) {
-  if (enabled) {
-    await killSwitchSvc.enable(WG_CONFIG_FILE);
-  } else {
-    await killSwitchSvc.disable();
-  }
-  store.set('tunnel.killSwitch', enabled);
+  const ks = await switchKillSwitch({ enabled: enabled === true, killSwitch: killSwitchSvc, store, log, enable: () => killSwitchSvc.enable(WG_CONFIG_FILE) });
+  if (ks.notice) notifyKillSwitch(ks.notice);
+  broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
+  updateTray(trayState);
 }
 
 async function toggleRdpAllow(enabled) {
@@ -1738,16 +1744,7 @@ function registerIpcHandlers() {
     log,
     connectTunnel,
     disconnectTunnel,
-    toggleKillSwitch: async (enabled) => {
-      try {
-        await toggleKillSwitch(enabled === true);
-      } catch (err) {
-        log.error('Kill-switch failed:', err.message);
-        notify(`Kill-Switch: ${err.message}`, { force: true });
-      }
-      // UI auf den tatsächlichen Zustand zurücksetzen (auch nach Fehler)
-      broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
-    },
+    toggleKillSwitch,
     toggleRdpAllow: async (enabled) => {
       try {
         await toggleRdpAllow(enabled === true);
