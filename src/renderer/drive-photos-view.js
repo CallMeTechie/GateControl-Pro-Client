@@ -4,7 +4,8 @@
  * Drive 1.7 'photos' / 'albums' / 'frame': the pictures and videos of every
  * area one can read (or of one area) as a timeline by month, newest first
  * (Drive 1.18: "Vor einem Jahr" is on the overview, drive-overview-view.js); a
- * month can be jumped to. A photo opens large (arrows for the next one) with
+ * month can be jumped to. A photo opens large (arrows for the next one, across the months, the next page loaded before
+ * the last photo) with
  * "Öffnen", "Speichern unter …", "Im Ordner zeigen" and "Im Portal öffnen".
  * "Auswählen" picks several photos (Shift for a range, "Alle" / "Keine" per
  * month) to add them to an album and — Drive 1.12 — to download them as a
@@ -34,6 +35,8 @@
 	const PPS = root.GCDrivePlacesPeopleState;
 	const SCAN = root.GCScanState;
 	const fail = (err) => ({ ok: false, code: (err && err.code) || 'failed', error: err && err.message });
+	// the large view asks for the next page this many photos before the last one (as the Android app)
+	const AHEAD = 5;
 	let uid = 0;
 	const nextId = (p) => `${p}-${++uid}`;
 
@@ -260,18 +263,21 @@
 			return !bad;
 		}
 
-		let loadingMore = false;
-		async function loadMore() {
-			if (loadingMore || P.loading || !P.shown) return;
+		let loadingMore = null;
+		/** The next page of the timeline, the hits or the album; asked again while it runs: the same one. */
+		function loadMore() {
+			if (!loadingMore) loadingMore = loadPage().finally(() => { loadingMore = null; });
+			return loadingMore;
+		}
+		async function loadPage() {
+			if (P.loading || !P.shown) return;
 			const inAlbum = P.tab === 'albums' && P.album;
 			const cursor = inAlbum ? P.album.next : P.tab === 'timeline' ? P.next : null;
 			if (!cursor) return;
-			loadingMore = true;
 			const seq = P.seq;
 			const r = inAlbum
 				? await Promise.resolve(api.album(P.album.album.id, { before: cursor, limit: PS.PAGE })).catch(fail)
 				: await Promise.resolve(api.photos({ area: P.area || null, before: cursor, limit: PS.PAGE, ...(P.query ? { q: P.query } : {}), ...(PS.mediaOf(P.media, o.getMe()) ? { media: P.media } : {}) })).catch(fail);
-			loadingMore = false;
 			if (seq !== P.seq) return;
 			if (!r || !r.ok) { toast(err(r), 'error'); return; }
 			if (inAlbum) { P.album.items = PS.mergePage(P.album.items, r); P.album.next = r.next; } else { P.items = PS.mergePage(P.items, r); P.next = r.next; }
@@ -412,9 +418,15 @@
 			].filter(Boolean));
 		}
 
-		function onTile(e, p, list, i) {
+		/**
+		 * `whole`: what the tile's grid is a part of (a month of the timeline, a day of a place) — { all() → every photo loaded
+		 * so far in the order shown, next() → is there more on the server?, more() → Promise, loads it }.
+		 */
+		function onTile(e, p, whole) {
+			const list = whole.all();
+			const i = list.indexOf(p);
 			// a place / person shows its photos to look at (the selection is the timeline's)
-			if (pp && pp.hasOpen()) { lightbox(list, i); return; }
+			if (pp && pp.hasOpen()) { lightbox(list, i, whole); return; }
 			if (P.selecting || e.ctrlKey || e.metaKey || e.shiftKey) {
 				P.selecting = true;
 				P.sel = e.shiftKey && P.last !== null ? PS.selectRange(P.sel, list, P.last, p.id) : PS.toggle(P.sel, p.id);
@@ -423,18 +435,18 @@
 				checkSelFrame();
 				return;
 			}
-			lightbox(list, i);
+			lightbox(list, i, whole);
 		}
 
 		// ── Render ───────────────────────────────────────
-		function tile(p, list, i) {
+		function tile(p, whole) {
 			const on = P.sel.has(p.id);
 			const box = el('span', { class: `dpv-img dv-k-${p.kind === 'video' ? 'video' : 'image'}` }, [icon(p.kind === 'video' ? 'video' : 'image', 22, '1.6')]);
 			picture(box, p);
 			const b = el('button', {
 				type: 'button', role: 'listitem', class: `dpv-tile${on ? ' is-sel' : ''}${P.selecting ? ' is-selecting' : ''}`, 'data-id': String(p.id),
 				'aria-pressed': P.selecting ? (on ? 'true' : 'false') : null, title: [p.name, PS.photoWhen(p, locale()), p.kind === 'video' && PS.durationText(p.durationMs) ? t('drive.photos.duration', { d: PS.durationText(p.durationMs) }) : ''].filter(Boolean).join(' · '),
-				on: { click: (e) => onTile(e, p, list, i) },
+				on: { click: (e) => onTile(e, p, whole) },
 			}, [
 				box,
 				// Drive 1.25: a video's length next to its play mark, where the phone sent it
@@ -456,9 +468,9 @@
 			return el('span', { class: 'dpv-scan', 'data-tone': c.tone, title: c.title, 'aria-label': c.text }, [icon('shield', 12)]);
 		}
 
-		function grid(list) {
+		function grid(list, whole) {
 			const g = el('div', { class: 'dpv-grid', role: 'list' });
-			list.forEach((p) => g.appendChild(tile(p, list, list.indexOf(p))));
+			list.forEach((p) => g.appendChild(tile(p, whole)));
 			return g;
 		}
 
@@ -561,7 +573,7 @@
 			const labels = !!KS() && meFeats().includes('photoSearch');
 			body.appendChild(el('div', { class: 'dpv-month-h dpv-hits' }, [el('span', { class: 'dpv-month-name', text: DSPlural('drive.photos.count', n) }), labels ? el('span', { class: 'dpv-month-n', text: t('drive.ki.photos.source') }) : null]));
 			if (!P.items.length) body.appendChild(el('div', { class: 'dv-empty' }, [icon('image', 28, '1.6'), el('span', { text: t(ppOn() ? 'drive.pp.search.none' : 'drive.ki.photos.none') })]));
-			else body.appendChild(grid(P.items));
+			else body.appendChild(grid(P.items, { all: () => P.items, next: () => !!P.next, more: loadMore }));
 			moreFoot(P.next);
 			if (ppOn()) body.appendChild(el('p', { class: 'dv-ki-note dpv-search-note', text: t('drive.pp.sug.tip') }));
 			if (labels) body.appendChild(el('p', { class: 'dv-ki-note dpv-search-note', text: t('drive.ki.photos.note') }));
@@ -573,7 +585,9 @@
 				body.appendChild(el('div', { class: 'dv-empty' }, [icon('image', 28, '1.6'), el('span', { text: t('drive.photos.empty') })]));
 				return;
 			}
-			for (const g of PS.groupByMonth(P.items, P.months, locale(), t)) {
+			const byMonth = () => PS.groupByMonth(P.items, P.months, locale(), t);
+			const whole = { all: () => PS.inOrder(byMonth()), next: () => !!P.next, more: loadMore };
+			for (const g of byMonth()) {
 				// Drive 1.12: "Alle" / "Keine" of a month while selecting
 				const mst = P.selecting && BS ? BS.monthState(P.sel, g.items) : null;
 				const monthSel = mst ? el('button', {
@@ -583,7 +597,7 @@
 				}) : null;
 				body.appendChild(el('section', { class: 'dpv-month', 'data-month': g.key }, [
 					el('div', { class: 'dpv-month-h' }, [el('span', { class: 'dpv-month-name', text: g.label }), el('span', { class: 'dpv-month-n', text: DSPlural('drive.photos.count', g.count) }), monthSel]),
-					grid(g.items),
+					grid(g.items, whole),
 				]));
 			}
 			moreFoot(P.next);
@@ -655,7 +669,8 @@
 				body.appendChild(el('div', { class: 'dv-empty' }, [icon('image', 28, '1.6'), el('span', { text: t('drive.photos.album.empty') })]));
 				return;
 			}
-			body.appendChild(grid(P.album.items));
+			const album = P.album;
+			body.appendChild(grid(album.items, { all: () => album.items, next: () => !!album.next, more: loadMore }));
 			moreFoot(P.album.next);
 		}
 
@@ -672,8 +687,33 @@
 				el('button', { type: 'button', class: 'btn btn-danger', text: q.confirm, on: { click: () => { dlg.close(null); go(); } } }),
 			);
 		};
-		function lightbox(list, start) {
+		/** `whole` (onTile): then it goes on beyond `list`, as far as there are photos. */
+		function lightbox(list, start, whole = null) {
 			let i = start;
+			let closed = false;
+			let waiting = false; // „weiter“ on the last photo loaded: on as soon as the next page is there
+			const more = () => !!whole && whole.next();
+			/** The photos loaded meanwhile (also by scrolling underneath); the photo shown stays. */
+			const grow = () => {
+				const all = whole ? whole.all() : list;
+				const at = all.findIndex((x) => x.id === list[i].id);
+				if (at >= 0) { list = all; i = at; }
+			};
+			let loading = false;
+			let stuck = false;   // nothing came: asked again only by „weiter“ on the last photo
+			const load = async () => {
+				if (loading) return;
+				loading = true;
+				const had = list.length;
+				await whole.more();
+				loading = false;
+				if (closed) return;
+				const go1 = waiting;
+				waiting = false;
+				grow();
+				stuck = list.length <= had;
+				if (go1 && i < list.length - 1) go(1); else place();
+			};
 			let cur = null;      // the stage's picture or video (drive-viewer.js)
 			const typing = (e) => e.target && /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(e.target.tagName || '');
 			const onKey = (e) => {
@@ -686,7 +726,7 @@
 			};
 			const dlg = openDialog({
 				title: '', host, wide: true, closeLabel: t('drive.close'),
-				onClose: () => { document.removeEventListener('keydown', onKey); if (cur) cur.destroy(); cur = null; },
+				onClose: () => { closed = true; document.removeEventListener('keydown', onKey); if (cur) cur.destroy(); cur = null; },
 			});
 			dlg.box.classList.add('dpv-light');
 			const stage = el('div', { class: 'dpv-stage' });
@@ -697,10 +737,24 @@
 			dlg.body.append(el('div', { class: 'dpv-stage-wrap' }, [prev, stage, next]), el('div', { class: 'dvw-bar' }, [meta, tools]));
 			document.addEventListener('keydown', onKey);
 			function go(d) {
+				grow();
 				const j = i + d;
-				if (j < 0 || j >= list.length) return;
+				if (j < 0) return;
+				if (j >= list.length) {
+					if (more() && !waiting) { waiting = true; load(); }
+					return;
+				}
+				waiting = false;
 				i = j;
 				show();
+			}
+			/** Where the photo is among those loaded: its number, and whether it goes on. */
+			function place() {
+				const p = list[i];
+				meta.textContent = [list.length > 1 || more() ? `${i + 1} / ${list.length}${more() ? '+' : ''}` : '', PS.photoWhen(p, locale()), pp ? pp.placeText(p) : '', p.kind === 'video' ? t('drive.photos.video') : '',
+					p.size && o.formatBytes ? o.formatBytes(p.size, locale()) : '', p.mime || ''].filter(Boolean).join(' · ');
+				prev.disabled = i === 0;
+				next.disabled = i >= list.length - 1 && !more();
 			}
 			function full() {
 				if (!viewer) return;
@@ -735,10 +789,8 @@
 				}
 				if (viewer && !blocked) tools.append(el('button', { type: 'button', class: 'dv-ib', 'aria-label': t('drive.viewer.fullscreen'), title: t('drive.viewer.fullscreen'), on: { click: full } }, [icon('expand', 16)]));
 				// the details: where in the list, when, where, size and type
-				meta.textContent = [list.length > 1 ? `${i + 1} / ${list.length}` : '', PS.photoWhen(p, locale()), pp ? pp.placeText(p) : '', p.kind === 'video' ? t('drive.photos.video') : '',
-					p.size && o.formatBytes ? o.formatBytes(p.size, locale()) : '', p.mime || ''].filter(Boolean).join(' · ');
-				prev.disabled = i === 0;
-				next.disabled = i >= list.length - 1;
+				place();
+				if (i >= list.length - AHEAD && more() && !stuck) load();
 				clear(dlg.foot);
 				const me = o.getMe();
 				const c = SCAN ? SCAN.chip(p.scan, t) : null;
@@ -964,8 +1016,8 @@
 		// Drive 1.16: places and people (drive-places-people-view.js)
 		const pp = root.GCDrivePlacesPeopleView && PPS ? root.GCDrivePlacesPeopleView.create({
 			api, t, getLocale: o.getLocale, toast, host, ui: o.ui, getMe: o.getMe, errorText: err,
-			previewUrl, picture, grid,
-			render: () => { if (P.shown) render(); },
+			previewUrl, picture, grid, inOrder: PS.inOrder,
+			render: (keep = false) => { if (P.shown) { if (keep) keepScroll(render); else render(); } },
 			search: (q) => { qInput.value = q; search(q); },
 			resetInput: () => { qInput.value = P.query; },
 			openSettings: typeof o.openSettings === 'function' ? o.openSettings : null,

@@ -416,7 +416,7 @@
 						x.center = pl && Number.isFinite(pl.lat) ? { lat: pl.lat, lon: pl.lon } : g ? { lat: g.geo.lat, lon: g.geo.lon } : null;
 					}
 				}
-				o.render();
+				o.render(more);
 				return;
 			}
 			const who = x.with ? [x.id, x.with] : x.id;
@@ -433,7 +433,7 @@
 			if (!r || !r.ok) { if (more) toast(err(r), 'error'); else x.error = r; o.render(); return; }
 			x.items = more ? x.items.concat(r.items.filter((p) => !x.items.some((q) => q.id === p.id))) : r.items;
 			x.next = r.next;
-			o.render();
+			o.render(more);
 		}
 
 		function back() {
@@ -443,6 +443,8 @@
 
 		const backBtn = (label) => el('button', { type: 'button', class: 'btn btn-ghost btn-sm dpp-back', on: { click: () => back() } }, [icon('back', 14), el('span', { text: label })]);
 		const moreBtn = (next) => (next ? el('div', { class: 'dpv-more' }, [el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('drive.photos.more'), on: { click: () => loadOpen({ more: true }) } })]) : null);
+		/** For the large view: all photos of the place or person in the order shown, and the next page. */
+		const wholeOf = (x, groups) => ({ all: () => o.inOrder(groups()), next: () => S.open === x && !!x.next, more: () => loadOpen({ more: true }) });
 		const loadingEl = () => el('div', { class: 'dv-empty', text: t('drive.loading') });
 		const errorEl = (r, retry) => el('div', { class: 'dv-empty' }, [icon('alert', 26, '1.6'), el('span', { text: err(r) }), el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('drive.retry'), on: { click: retry } })]);
 
@@ -481,10 +483,11 @@
 				body.appendChild(chips);
 			}
 			if (!x.items.length) { body.appendChild(el('div', { class: 'dv-empty' }, [icon('image', 28, '1.6'), el('span', { text: t('drive.pp.place.empty') })])); return; }
+			const whole = wholeOf(x, () => PPS.byDay(x.items, { locale: locale(), t }));
 			for (const g of PPS.byDay(x.items, { locale: locale(), t })) {
 				body.appendChild(el('section', { class: 'dpv-month', 'data-day': g.key }, [
 					el('div', { class: 'dpv-month-h' }, [el('span', { class: 'dpv-month-name', text: g.label }), el('span', { class: 'dpv-month-n', text: g.sub })]),
-					o.grid(g.items),
+					o.grid(g.items, whole),
 				]));
 			}
 			const m = moreBtn(x.next);
@@ -625,10 +628,11 @@
 			}
 			if (x.loading) { body.appendChild(loadingEl()); return; }
 			if (!x.items.length) { body.appendChild(el('div', { class: 'dv-empty' }, [icon('image', 28, '1.6'), el('span', { text: t('drive.pp.person.empty') })])); return; }
+			const whole = wholeOf(x, () => PPS.byYear(x.items, t));
 			for (const g of PPS.byYear(x.items, t)) {
 				body.appendChild(el('section', { class: 'dpv-month', 'data-year': g.key }, [
 					el('div', { class: 'dpv-month-h' }, [el('span', { class: 'dpv-month-name', text: g.label }), el('span', { class: 'dpv-month-n', text: t(`drive.pp.photos.${g.items.length === 1 ? 'one' : 'other'}`, { count: PPS.fmt(g.items.length, locale()) }) })]),
-					o.grid(g.items),
+					o.grid(g.items, whole),
 				]));
 			}
 			const m = moreBtn(x.next);

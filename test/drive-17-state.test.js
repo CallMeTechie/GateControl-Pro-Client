@@ -135,6 +135,10 @@ describe('Fotos (drive-photos-state.js)', () => {
     assert.deepEqual([...sel], [2]);
     const items = [1, 2, 3, 4, 5].map((id) => p(id, id));
     assert.deepEqual([...PS.selectRange(new Set([2]), items, 2, 4)].sort(), [2, 3, 4]);
+    // over the months, in the order of the page (photos without a time last)
+    const shown = PS.inOrder(PS.groupByMonth([{ id: 1, takenAt: Date.UTC(2026, 9, 15) }, { id: 2 }, { id: 3, takenAt: Date.UTC(2026, 8, 15) }], [], 'de', (k) => k));
+    assert.deepEqual(shown.map((p) => p.id), [1, 3, 2]);
+    assert.deepEqual([...PS.selectRange(new Set(), shown, 1, 3)].sort(), [1, 3]);
     assert.deepEqual([...PS.selectRange(new Set(), items, 9, 4)], [4]);
     assert.deepEqual(PS.chunks(Array.from({ length: 1201 }, (_, i) => i)).map((c) => c.length), [500, 500, 201]);
   });

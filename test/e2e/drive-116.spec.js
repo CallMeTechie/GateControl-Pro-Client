@@ -87,6 +87,15 @@ test.describe('drive 1.16: places and people', () => {
     await expect(pv.locator('.dpp-place-tx .dpp-sub')).toContainText(/2 Fotos · 2 Tage|2 photos · 2 days/);
     await expect(pv.locator('.dpv-month[data-day]')).toHaveCount(2);
     await expect(pv.locator('.dpv-month[data-day] .dpv-month-n').first()).toHaveText(/Altona · 1/);
+    // the large view goes on to the next day and back
+    await pv.locator('.dpv-month[data-day] .dpv-tile').first().click();
+    const light = page.locator('.dv-dlg.dpv-light');
+    await expect(light.locator('.dv-dlg-h')).toHaveText('Altona.jpg');
+    await page.keyboard.press('ArrowRight');
+    await expect(light.locator('.dv-dlg-h')).toHaveText('Pauli.jpg');
+    await page.keyboard.press('ArrowLeft');
+    await expect(light.locator('.dv-dlg-h')).toHaveText('Altona.jpg');
+    await page.keyboard.press('Escape');
     await expect(pv.locator('.dpp-pchip')).toHaveCount(2);
     await pv.locator('.dpp-pchip', { hasText: 'Mama' }).click();
     await expect(pv.locator('.dpv-tile')).toHaveCount(1);

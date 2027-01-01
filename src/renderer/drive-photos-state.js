@@ -103,6 +103,11 @@
 		return out;
 	}
 
+	/** The photos of the groups shown (months, days, years), one after the other as on the page. */
+	function inOrder(groups) {
+		return (Array.isArray(groups) ? groups : []).flatMap((g) => g.items);
+	}
+
 	/** Adds a page to the photos loaded so far (no doubles, newest first stays as the server sent it). */
 	function mergePage(have, page) {
 		const seen = new Set((Array.isArray(have) ? have : []).map((p) => p.id));
@@ -286,7 +291,7 @@
 
 	return {
 		PAGE, features, mediaChoices, mediaOf, durationText,
-		monthKey, monthLabel, monthStart, groupByMonth, mergePage, memoriesView, photoWhen, areaChoices,
+		monthKey, monthLabel, monthStart, groupByMonth, inOrder, mergePage, memoriesView, photoWhen, areaChoices,
 		albumView, editableAlbums, albumAreas, albumNameError, frameSwitch,
 		framePhotosOn, frameChoice, frameMerge, frameToast, FRAME_REASONS,
 		toggle, selectRange, chunks, limiter,
