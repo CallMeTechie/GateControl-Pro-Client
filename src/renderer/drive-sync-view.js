@@ -76,6 +76,7 @@
 		// "GateControl Drive im Explorer" (Dateien bei Bedarf)
 		const od = o.onDemandApi && root.GCDriveOnDemandView ? root.GCDriveOnDemandView.mount({
 			api: o.onDemandApi, t, getLocale: o.getLocale, toast, host, ui: o.ui,
+			onRender: () => lockAsks(),
 			onKnown: () => { if (shown && st) keepFocus(renderKnown); },
 		}) : null;
 		// Drive 1.11: the settings are in the Drive settings; a line leads there
@@ -146,6 +147,7 @@
 				renderKnown();
 				renderMore();
 			});
+			lockAsks();
 			if (!moved) settingsNow();
 		}
 
@@ -164,17 +166,27 @@
 			].filter(Boolean));
 		}
 
-		const shownAsks = new Map(); // folder id → { c, at: when it took the place of another question, else null }
+		// The questions, here and in the card "Im Explorer" below: when one goes or comes, the others move under the pointer
+		const lock = SS.askLock(now);
+		const askButtons = () => [...wrap.querySelectorAll('.dsv-ask button')];
+		let lockTimer = null;
 
-		/** The answer to the question as it was shown; it asks something else by now: that is shown instead. */
+		function lockAsks() {
+			const left = lock.seen([...wrap.querySelectorAll('.dsv-ask')].map((x) => x.textContent).join('\n'));
+			clearTimeout(lockTimer);
+			// aria-disabled, not disabled: the focus stays where it is
+			for (const b of askButtons()) { if (left) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled'); }
+			if (left) lockTimer = setTimeout(lockAsks, left);
+		}
+		wrap.addEventListener('click', (e) => {
+			if (lock.locked() && e.target.closest('.dsv-ask button')) { e.preventDefault(); e.stopPropagation(); }
+		}, true);
+
+		/** The answer to the question as it was shown; it is about other files by now: that one is shown instead. */
 		async function answer(c, decision, both) {
-			const before = shownAsks.get(c.id);
-			const since = before && before.at !== null ? now() - before.at : null;
-			let fresh = null;
-			try { fresh = await api.status(); } catch { /* as it was shown */ }
-			if (fresh && fresh.folders) apply(fresh);
-			if (!SS.mayAnswer(c, fresh && fresh.folders ? fresh : st, since)) return;
-			await call(() => (both ? api.deletes(c.id, decision, true) : api.deletes(c.id, decision)));
+			const r = await Promise.resolve(api.deletes(c.id, decision, both, c.sum)).catch(fail);
+			if (r && r.code === 'changed') apply(await Promise.resolve(api.status()).catch(fail));
+			else await call(() => r);
 		}
 
 		function renderAsks() {
@@ -193,8 +205,6 @@
 			}
 			for (const c of SS.confirms(st)) {
 				const q = SS.askText(c, t);
-				const was = shownAsks.get(c.id);
-				if (!was || !SS.sameQuestion(was.c, c)) shownAsks.set(c.id, { c, at: was ? now() : null });
 				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert' }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [

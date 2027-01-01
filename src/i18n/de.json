@@ -1992,6 +1992,10 @@
       "apartMore": "Wird nicht mehr abgeglichen, weil der neue Name auf der anderen Seite nicht geht: {{list}} und {{n}} weitere. Benenne um, dann läuft es weiter.",
       "apartItem": "hier „{{pc}}“, in Drive „{{drive}}“",
       "skippedNames": "Name nicht erlaubt: {{names}}",
+      "waits": {
+        "one": "1 Datei kommt zurück, sobald ihr Ordner auf beiden Seiten wieder gleich heißt",
+        "other": "{{count}} Dateien kommen zurück, sobald ihr Ordner auf beiden Seiten wieder gleich heißt"
+      },
       "skippedNamesMore": "Name nicht erlaubt: {{names}} und {{n}} weitere",
       "title": "Ordner sichern",
       "intro": "Ordner dieses PCs liegen im Drive: nur gesichert oder mit deinen anderen Geräten abgeglichen. Das läuft auch weiter, wenn das Fenster geschlossen ist.",

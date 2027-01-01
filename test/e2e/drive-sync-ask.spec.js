@@ -48,3 +48,53 @@ test('many files deleted in Drive: a click while the question changes does not a
   await expect(h).toHaveCount(0, { timeout: 20000 });
   await expect.poll(here).toBe(7);
 });
+
+test('two folders ask at the same time: a double click on the upper question does not answer the lower one', async ({ launchApp, mock }, ti) => {
+  const d = await mock.setDrive();
+  const { page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await page.evaluate(() => window.gatecontrol.locale.set('de'));
+  await page.reload();
+  await page.locator('#nav-drive').click();
+  await page.locator('#page-drive .dv-tool[data-view="sync"]').click();
+  const dirs = ['Alpha', 'Gamma'].map((name) => ti.outputPath(name));
+  const live = (k) => [...d.srv.state.nodes.values()].filter((n) => !n.deleted && n.name.startsWith(k) && n.name.endsWith('.txt'));
+  const row = (name) => page.locator('.dsv-row[data-folder]', { hasText: name });
+  for (const [i, dir] of dirs.entries()) {
+    fs.mkdirSync(dir);
+    for (let n = 0; n < 15; n++) fs.writeFileSync(path.join(dir, `k${i}-${n}.txt`), `x${i}${n}`);
+    await page.evaluate((x) => window.gatecontrol.drive.sync.add({ path: x, mode: 'backup' }), dir);
+    await expect.poll(() => live(`k${i}-`).length, { timeout: 30000 }).toBe(15);
+    await expect(row(path.basename(dir)).locator('.dsv-state-tx')).toHaveText(/^Aktuell/, { timeout: 30000 });
+  }
+  for (const [i, dir] of dirs.entries()) for (let n = 0; n < 12; n++) fs.unlinkSync(path.join(dir, `k${i}-${n}.txt`));
+  await page.locator('[data-key="run-all"]').click();
+  const asks = page.locator('.dsv-asks .dsv-ask');
+  await expect(asks).toHaveCount(2, { timeout: 20000 });
+  const upper = asks.first().locator('[data-key^="ask-apply-"]');
+  const lowerKey = await asks.last().locator('[data-key^="ask-apply-"]').getAttribute('data-key');
+  await expect(upper).not.toHaveAttribute('aria-disabled', 'true');
+  await upper.scrollIntoViewIfNeeded();
+  const b = await upper.boundingBox();
+  // the second click comes as soon as the lower question is in the place of the upper one
+  await page.evaluate(([x, y]) => {
+    window.hit = null;
+    const box = document.querySelector('.dsv-asks');
+    new MutationObserver(() => {
+      if (window.hit || box.querySelectorAll('.dsv-ask').length !== 1) return;
+      const at = document.elementFromPoint(x, y).closest('button');
+      window.hit = at ? at.getAttribute('data-key') : 'none';
+      if (at) at.click();
+    }).observe(box, { childList: true });
+  }, [b.x + b.width / 2, b.y + b.height / 2]);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await expect.poll(() => page.evaluate(() => window.hit), { timeout: 20000 }).toBe(lowerKey);
+  await page.waitForTimeout(2500);
+  await expect(asks).toHaveCount(1);
+  // (a backup leaves them in Drive for a while: they count as waiting)
+  const answered = () => page.evaluate(async () => (await window.gatecontrol.drive.sync.status()).folders.map((f) => f.pendingDeletes).sort((x, y) => x - y));
+  await expect.poll(answered).toEqual([0, 12]);
+  await page.locator(`[data-key="${lowerKey}"]`).click();
+  await expect(asks).toHaveCount(0, { timeout: 20000 });
+  await expect.poll(answered).toEqual([12, 12]);
+});

@@ -57,6 +57,7 @@ describe('folders in words', () => {
     assert.equal(SS.folderView(folder({ state: 'confirm', confirm: { count: 1, total: 14 } }), ctx).text, 'drive.sync.state.confirmFew');
     // in step until one side gave it a name the other does not take
     assert.equal(SS.folderView(folder({}), ctx).apart, null);
+    assert.ok(SS.folderView(folder({ waits: 3 }), ctx).detail.includes('drive.sync.waits.other(count=3)'));
     assert.equal(SS.folderView(folder({ apart: { count: 1, items: [{ pc: 'a.txt', drive: 'a?.txt' }] } }), ctx).apart, 'drive.sync.apart(list=drive.sync.apartItem(pc=a.txt,drive=a?.txt),n=0)');
     assert.match(SS.folderView(folder({ apart: { count: 7, items: [{ pc: 'a', drive: 'b' }] } }), ctx).apart, /^drive\.sync\.apartMore\(.*n=6\)$/);
     // the names that do not go to the other side
@@ -102,7 +103,7 @@ describe('folders in words', () => {
     const rows = SS.knownRows(st, t);
     assert.deepEqual(rows.map((r) => [r.key, r.label, !!r.folder]), [['documents', 'drive.sync.known.documents', true], ['music', 'drive.sync.known.music', false]]);
     assert.deepEqual(SS.otherFolders(st).map((f) => f.id), [b.id]);
-    assert.deepEqual(SS.confirms(st), [{ id: b.id, name: 'Documents', count: 600, total: 900, mode: 'sync', from: 'pc', also: 0 }]);
+    assert.deepEqual(SS.confirms(st), [{ id: b.id, name: 'Documents', count: 600, total: 900, mode: 'sync', from: 'pc', also: 0, sum: '' }]);
     const fromDrive = { folders: [{ ...b, confirm: { count: 30, total: 40, from: 'drive' } }] };
     assert.equal(SS.confirms(fromDrive)[0].from, 'drive');
     // deleted on both sides: both are named, the answer is for both
@@ -111,14 +112,18 @@ describe('folders in words', () => {
     assert.deepEqual(ask({ count: 12, total: 14, from: 'pc', also: 1 }).title, 'drive.sync.ask.titleBoth(name=Documents,pc=12,drive=1,total=14)');
     assert.deepEqual(ask({ count: 1, total: 14, from: 'pc' }, 'backup'), { title: 'drive.sync.ask.titleOne(name=Documents,count=1,total=14)', text: 'drive.sync.ask.textBackupOne', both: false });
     assert.deepEqual(ask({ count: 20, total: 30, from: 'drive' }), { title: 'drive.sync.ask.titleDrive(name=Documents,count=20,total=30)', text: 'drive.sync.ask.textDrive', both: false });
-    // the answer goes out only to the question that was shown
-    const at = (confirm) => ({ folders: [{ ...b, confirm }] });
-    const eleven = { count: 11, total: 14, from: 'drive' };
-    const shown = SS.confirms(at(eleven))[0];
-    assert.equal(SS.mayAnswer(shown, at(eleven)), true);
-    for (const other of [{ ...eleven, count: 12 }, { ...eleven, from: 'pc' }, { ...eleven, also: 2 }, null]) assert.equal(SS.mayAnswer(shown, at(other)), false);
-    assert.equal(SS.mayAnswer(shown, at(eleven), 200), false);
-    assert.equal(SS.mayAnswer(shown, at(eleven), 900), true);
+    // which files it is about goes back with the answer
+    assert.equal(SS.confirms({ folders: [{ ...b, confirm: { count: 11, total: 14, from: 'drive', sum: 'ab12' } }] })[0].sum, 'ab12');
+    // after every change of the questions no answer counts for a moment
+    let at = 1000;
+    const lock = SS.askLock(() => at);
+    assert.equal(lock.seen('a\nb'), 700);
+    at += 300;
+    assert.equal(lock.seen('a\nb'), 400);
+    assert.equal(lock.locked(), true);
+    at += 400;
+    assert.deepEqual([lock.seen('a\nb'), lock.locked()], [0, false]);
+    assert.deepEqual([lock.seen('b'), lock.locked()], [700, true]);
   });
 
   it('options, labels, the add check and error texts', () => {
@@ -169,7 +174,7 @@ describe('the page', () => {
     for (const k of SS.KNOWN) keys.add(`drive.sync.known.${k}`);
     for (const r of ['all', 'disk_full', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'folder_missing', 'target_gone', 'no_seat', 'not_licensed', 'forbidden', 'quota', 'some_failed', 'mass_delete', 'guard_locked', 'suspect', 'generic']) keys.add(`drive.sync.reason.${r}`);
     for (const e of ['overlap', 'folder_missing', 'not_a_folder', 'drive_root', 'too_many', 'target_taken', 'forbidden', 'no_home', 'no_network', 'invalid', 'offline', 'not_found', 'generic']) keys.add(`drive.sync.err.${e}`);
-    const plurals = ['drive.sync.state.failed', 'drive.sync.files', 'drive.sync.pendingDeletes', 'drive.sync.pendingDeletesAt', 'drive.sync.held', 'drive.sync.conflicts', 'drive.sync.skipped'];
+    const plurals = ['drive.sync.state.failed', 'drive.sync.files', 'drive.sync.pendingDeletes', 'drive.sync.pendingDeletesAt', 'drive.sync.held', 'drive.sync.conflicts', 'drive.sync.skipped', 'drive.sync.waits'];
     for (const p of plurals) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
     assert.ok(keys.size > 80, `only ${keys.size} keys found`);
     for (const k of keys) {
