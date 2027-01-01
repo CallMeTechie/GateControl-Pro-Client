@@ -224,7 +224,16 @@ test.describe('a new key of a vault', () => {
     };
     await open();
     await root.locator('.nz-banner.banner-warn button').click();
+    // a phone does not show its number for notes yet: nothing to tick, only „Später“
     await expect(dialog(page)).toContainText('Kims Handy');
+    await expect(dialog(page).locator('input')).toHaveCount(0);
+    await expect(dialog(page).locator('.vt-dlg-actions .btn')).toHaveText(['Später']);
+    await shots(page, 'notizen-handy');
+    await act(page, 0).click();
+    expect(v.keyVersion).toBe(1);
+    Object.assign(devs.get(did), { name: 'Büro-PC', platform: 'windows' });
+    await root.locator('.nz-banner.banner-warn button').click();
+    await expect(dialog(page)).toContainText('Büro-PC');
     await expect(act(page, 1)).toBeDisabled();
     await shots(page, 'notizen-geraete');
     await dialog(page).locator('input[type="checkbox"]').check();
