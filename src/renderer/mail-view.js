@@ -150,6 +150,8 @@
 	// the folders' roles in the narrow folder bar (icons only)
 	const ROLE_ICON = { inbox: 'inbox', drafts: 'draft', sent: 'send', archive: 'archive', junk: 'junk', trash: 'trash' };
 	const TONE = { err: ['var(--err-bg)', 'var(--err)'], info: ['var(--info-bg)', 'var(--info)'], acc: ['var(--acc-bg)', 'var(--acc-t)'], warn: ['var(--warn-bg)', 'var(--warn)'], pro: ['var(--pro-bg)', 'var(--pro)'], muted: ['var(--panel2)', 'var(--muted)'] };
+	// invisible marks that change the direction of writing
+	const TURNED = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 	const SAVE_DELAY_MS = 2500;
 	const LIST_RELOAD_MS = 800;
 
@@ -1137,8 +1139,9 @@
 		/** A text of a row as a span; in the search with its words marked — text nodes, never HTML. */
 		function rowText(cls, text) {
 			if (S.view.kind !== 'search' || !has('searchLive')) return el('span', { class: cls, text });
-			const node = el('span', { class: cls });
-			for (const p of MF.marks(text, S.view.q)) node.append(p.hit ? el('mark', { class: 'ml-hit', text: p.text }) : document.createTextNode(p.text));
+			// a direction of its own (.ml-find-tx), without marks that turn the order around: a mail cannot rearrange the row
+			const node = el('span', { class: `${cls} ml-find-tx` });
+			for (const p of MF.marks(String(text || '').replace(TURNED, ''), S.view.q)) node.append(p.hit ? el('mark', { class: 'ml-hit', text: p.text }) : document.createTextNode(p.text));
 			return node;
 		}
 

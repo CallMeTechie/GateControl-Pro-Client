@@ -891,3 +891,4 @@
 .ml-find.is-err svg { color: var(--warn); flex-shrink: 0; }
 .ml-find-part { padding: 12px 16px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .ml-find.is-busy::before { animation: none; } }
+.ml-find-tx { unicode-bidi: isolate; }
