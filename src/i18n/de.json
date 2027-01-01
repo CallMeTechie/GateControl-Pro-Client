@@ -153,6 +153,9 @@
       "quit": "Beendest du GateControl, bevor du antwortest, werden sie nicht mehr hochgeladen.",
       "hint": "Nicht sicher ist, ob das zum neuen Zugang gehört. Bis zu deiner Antwort geht nichts hinaus.",
       "view": "Ansehen",
+      "ok": "OK",
+      "failed": "Deine Antwort ist nicht angekommen",
+      "failedText": "Ohne Verbindung zum Server lässt sich nicht prüfen, wem es gehört. Es geht nichts hinaus, und die Frage bleibt auf der Übersicht stehen.",
       "dropped": "„Nicht senden“ löscht sie von diesem Gerät.",
       "askDrive": "{{what}}. Nicht sicher ist, ob das zum neuen Zugang gehört. Du kannst es auf der Übersicht ansehen. Beendest du GateControl vorher, werden sie nicht mehr hochgeladen.",
       "unknown": "Für wen es gespeichert wurde, ist nicht bekannt.",
@@ -5978,6 +5981,11 @@
     }
   },
   "remoteHost": {
+    "switchedOffTitle": "Fernzugriff ist aus",
+    "switchedOffBoth": "„Remote Desktop erlauben“ und „Bildschirm teilen“ sind aus, weil ein neuer Zugang eingerichtet wurde. Du kannst sie in den Einstellungen wieder einschalten.",
+    "switchedOffRdp": "„Remote Desktop erlauben“ ist aus, weil ein neuer Zugang eingerichtet wurde. Du kannst es in den Einstellungen wieder einschalten.",
+    "switchedOffScreen": "„Bildschirm teilen“ ist aus, weil ein neuer Zugang eingerichtet wurde. Du kannst es in den Einstellungen wieder einschalten.",
+    "stillOpen": "Port 3389 ließ sich nach einer Sitzung noch nicht schließen. GateControl versucht es weiter.",
     "enableRdp": "In Windows einschalten",
     "codeTitle": "Code für den Zugriff",
     "codeHint": "Gilt einmal, bis {{ time }}. Nach jeder Sitzung gibt es einen neuen.",

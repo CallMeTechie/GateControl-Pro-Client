@@ -153,6 +153,9 @@
       "quit": "If you quit GateControl before you answer, they are not uploaded any more.",
       "hint": "It is not certain that this belongs to the new sign-in. Nothing goes out until you answer.",
       "view": "View",
+      "ok": "OK",
+      "failed": "Your answer did not get through",
+      "failedText": "Without a connection to the server it cannot be checked whose it is. Nothing goes out, and the question stays on the overview.",
       "dropped": "“Do not send” deletes them from this device.",
       "askDrive": "{{what}}. It is not certain that this belongs to the new sign-in. You can look at it on the overview. If you quit GateControl before, they are not uploaded any more.",
       "unknown": "It is not known for whom it was stored.",
@@ -5978,6 +5981,11 @@
     }
   },
   "remoteHost": {
+    "switchedOffTitle": "Remote access is off",
+    "switchedOffBoth": "“Allow Remote Desktop” and “Share screen” are off because a new sign-in was set up. You can switch them on again in the settings.",
+    "switchedOffRdp": "“Allow Remote Desktop” is off because a new sign-in was set up. You can switch it on again in the settings.",
+    "switchedOffScreen": "“Share screen” is off because a new sign-in was set up. You can switch it on again in the settings.",
+    "stillOpen": "Port 3389 could not be closed after a session yet. GateControl keeps trying.",
     "enableRdp": "Switch on in Windows",
     "codeTitle": "Code for access",
     "codeHint": "Works once, until {{ time }}. There is a new one after every session.",

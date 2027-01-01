@@ -244,4 +244,67 @@ test.describe('Remotedesktop im GateControl-Fenster', () => {
     expect((await fake(app)).stored).toHaveLength(0);
     await app.evaluate(() => globalThis.__gcE2E.rdpHostFake.endMstsc());
   });
+
+  test('the app gets another sign-in: the window and the shared screen end, after a setup that failed they stay', async ({ launchApp, mock }) => {
+    const rdp = mock.setRdp({ routes: ROUTES });
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await openRemote(page, 7);
+    await page.locator('#rdp-connect').click();
+    await expect(page.locator('#rdp-show-window')).toBeVisible();
+    await expect.poll(() => rdp.sessions.filter((s) => s.op === 'start').length).toBe(1);
+    // a screen that is shared (its capture and the relay are not part of this)
+    await app.evaluate(() => {
+      const e = globalThis.__gcE2E;
+      e.shared = { busy: true, stops: [], status: () => null, stop: (why) => { e.shared.busy = false; e.shared.stops.push(why); } };
+      e.remoteHost.screenShare = e.shared;
+    });
+    const shared = () => app.evaluate(() => ({ busy: globalThis.__gcE2E.shared.busy, stops: globalThis.__gcE2E.shared.stops }));
+    const setup = () => page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+
+    expect((await setup()).success).toBe(false);
+    await expect(page.locator('#rdp-show-window')).toBeVisible();
+    expect((await fake(app)).children.map((c) => c.exited)).toEqual([false]);
+    expect(await shared()).toEqual({ busy: true, stops: [] });
+
+    mock.addToken('gc_another_token');
+    expect((await setup()).success).toBe(true);
+    await expect.poll(async () => (await fake(app)).children.map((c) => c.exited)).toEqual([true]);
+    await expect.poll(shared).toEqual({ busy: false, stops: ['switched_off'] });
+    await expect(page.locator('#rdp-show-window')).toHaveCount(0);
+    await expect(page.locator('#side-sessions-list')).not.toContainText('im Fenster');
+    // the access of now hears nothing of the session before
+    expect(rdp.sessions.filter((s) => s.op !== 'start')).toEqual([]);
+  });
+
+  test('„Remote Desktop erlauben“ and „Bildschirm teilen“ after another sign-in: on for the same person, off and said for another', async ({ launchApp, mock }) => {
+    mock.setPerson({ id: 2, name: 'Max Muster' });
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    // the firewall of this PC is not part of this
+    await app.evaluate(() => {
+      const e = globalThis.__gcE2E;
+      Object.assign(e.remoteHost.firewall, { closeAll: async () => 0, close: async () => {}, builtInOpen: async () => false });
+      e.remoteHost.info.detect = async () => ({ edition: 'pro', rdpAvailable: true, rdpEnabled: true, osUser: 'max' });
+    });
+    const on = () => page.evaluate(async () => [(await window.gatecontrol.remoteHost.status()).enabled, (await window.gatecontrol.tunnel.getStatus()).rdpAllow]);
+    const kept = () => app.evaluate(() => (globalThis.__gcE2E.remoteHost.store.get('remote.owner') || { owner: null }).owner?.name || null);
+    const toasts = () => app.evaluate(() => globalThis.__gcE2E.events.filter((e) => e.type === 'toast.show' && /^Fernzugriff ist aus/.test(e.text)).length);
+    const setup = (apiKey) => { mock.addToken(apiKey); return page.evaluate((o) => window.gatecontrol.server.setup(o), { url: mock.url, apiKey }); };
+    await page.evaluate(() => window.gatecontrol.rdpAllow.toggle(true));
+    await expect.poll(on).toEqual([true, true]);
+    await expect.poll(kept).toBe('Max Muster');
+
+    expect((await setup('gc_another_token')).success).toBe(true);
+    await expect.poll(() => app.evaluate(() => globalThis.__gcE2E.remoteHost.status().status)).toBe('ready');
+    expect([await on(), await toasts()]).toEqual([[true, true], 0]);
+
+    mock.setPerson({ id: 3, name: 'Kim Muster' });
+    expect((await setup('gc_third_token')).success).toBe(true);
+    await expect.poll(on).toEqual([false, false]);
+    await expect.poll(toasts).toBe(1);
+    await page.locator('#nav-settings').click();
+    await expect(page.locator('#rdp-allow-toggle')).toHaveAttribute('aria-checked', 'false');
+  });
 });

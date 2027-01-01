@@ -343,6 +343,9 @@ test('the app is set up with another server: every session ends, the window says
   const before = rt.calls.length;
   await term.channels['remote-term:open']({}, { deviceId: 2, recording: 'off' });
   term.serverChanged(); // another setting of the same server
+  store.set('server.url', 'https://other.example.com:443');
+  store.set('server.scopeUrl', 'https://other.example.com');
+  term.serverChanged(); // the same server, known by its address of before (it became https)
   assert.deepEqual(rt.calls.slice(before).map((c) => c[0]), ['open']);
   assert.equal((await call('term:ready')).moved, false);
 });
