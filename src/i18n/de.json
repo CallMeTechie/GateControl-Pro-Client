@@ -3777,7 +3777,7 @@
       "tooLarge": "Zu groß für die Ansicht (höchstens {{max}} MB werden im Speicher entschlüsselt). Du kannst die Datei bewusst mit einem anderen Programm öffnen oder speichern.",
       "openWith": "Mit anderem Programm öffnen",
       "openWithTitle": "Tresor verlassen?",
-      "openWithText": "Das andere Programm bekommt die Datei unverschlüsselt: GateControl legt dafür eine Kopie im Temp-Ordner an und löscht sie nach etwa einer Minute wieder (später, solange das Programm sie noch offen hat, spätestens beim Sperren). Was das Programm selbst davon behält (Verlauf, Vorschaubilder, Kopien), schützt der Tresor nicht mehr.",
+      "openWithText": "Das andere Programm bekommt die Datei unverschlüsselt: GateControl legt dafür eine Kopie an und löscht sie nach etwa einer Minute wieder (später, solange das Programm sie noch offen hat). Sie ist nur zum Ansehen: Änderungen darin gehen verloren. Zum Bearbeiten lade die Datei herunter. Was das Programm selbst davon behält (Verlauf, Vorschaubilder, Kopien), schützt der Tresor nicht mehr.",
       "openWithGo": "Trotzdem öffnen"
     },
     "mem": {
@@ -5171,6 +5171,9 @@
     }
   },
   "notes": {
+    "tresorCopy": "Diese Kopie ist nur zum Ansehen, Änderungen darin gehen verloren. Zum Bearbeiten nimm „Speichern unter“.",
+    "oldCopiesTitle": "Ältere Kopien von Anhängen",
+    "oldCopies": "Aus früheren Versionen liegen noch geöffnete Anhänge aus Notizen auf dem PC: {{n}}. GateControl kann nicht sicher sagen, ob sie aus einem Tresor stammen. Klicke hier, um den Ordner zu öffnen. Darin liegen auch gewöhnliche Anhänge, vielleicht mit deinen Änderungen: Sieh dir jede Datei an, bevor du sie löschst.",
     "title": "Notizen & Aufgaben",
     "details": "Details",
     "unavailable": "Notizen & Aufgaben ist gerade nicht erreichbar.",

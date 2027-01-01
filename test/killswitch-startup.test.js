@@ -40,7 +40,16 @@ describe('main.js kill-switch wiring', () => {
   });
 
   it('an error after the window ends the RDP sessions, before the block is lifted and it is said', () => {
-    assert.match(main, /async function endAfterError\(err\) \{[\s\S]*?rdpManager\?\.cleanupAll\(\)[\s\S]*?liftBlock\(\)[\s\S]*?dialog\.showErrorBox\(/);
+    assert.match(main, /async function endAfterError\(err\) \{[\s\S]*?stopVaultCopies\(\)[\s\S]*?rdpManager\?\.cleanupAll\(\)[\s\S]*?liftBlock\(\)[\s\S]*?dialog\.showErrorBox\(/);
+  });
+
+  it('the opened copies of vault files: a folder of their own, gone also when Windows ends the session', () => {
+    assert.equal(main.match(/^ {4}vaultDir,$/gm).length, 2, 'Drive and Notizen');
+    assert.match(main, /const vaultDir = process\.platform === 'win32' \?/);
+    assert.match(main, /mainWindow\.on\('session-end', \(\) => stopVaultCopies\(\)\)/);
+    // said only once, as soon as Notizen has started
+    assert.ok(main.indexOf("notes?.on('oldCopies'") > 0 && main.indexOf("notes?.on('oldCopies'") < main.indexOf('notes?.start()'));
+    assert.match(main, /function stopVaultCopies\(\) \{\s*for \(const service of \[drive, notes\]\) try \{ service\?\.stop\(\)/);
   });
 
   it('does not rely on an async will-quit handler (Electron does not await it)', () => {

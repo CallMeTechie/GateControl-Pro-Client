@@ -35,7 +35,7 @@ process.on('unhandledRejection', (reason) => {
 writeCrashLog('STARTUP', 'Process starting...');
 
 let app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, Notification, screen, shell, clipboard, safeStorage, powerMonitor, globalShortcut, protocol, powerSaveBlocker;
-let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
+let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, personDir, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
 let e2e = null; // E2E test hooks (unpackaged dev runs only, see e2e-guard.js)
 let setupRemoteHost; // ./remote-host.js (loaded with the other services)
 let setupTerminal; // ./terminal.js — Fernzugriff stage 3, the SSH terminal window with tabs
@@ -104,6 +104,7 @@ try {
   ({ loadUpdatePublicKey } = require('@gatecontrol/client-core/src/utils/update-public-key'));
   ({ reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake } = require('@gatecontrol/client-core/src/utils/tunnel-logic'));
   ({ networkAddresses } = require('@gatecontrol/client-core/src/utils/network-addresses'));
+  ({ personDir } = require('@gatecontrol/client-core/src/utils/admin-dir'));
   // "Im Ordner anzeigen" through explorer.exe (the elevated app's showItemInFolder can do nothing)
   ({ explorerShell } = require('@gatecontrol/client-core/src/utils/reveal'));
   // the folders of the person signed in, also when another Windows user runs the app (UAC with an admin account)
@@ -463,6 +464,9 @@ const RESOURCES_PATH = app.isPackaged
 
 const WG_CONFIG_DIR = path.join(app.getPath('userData'), 'wireguard');
 const WG_CONFIG_FILE = path.join(WG_CONFIG_DIR, 'gatecontrol0.conf');
+// What comes out of vaults for a moment (Drive, Notizen): only the app may change it, only the person signed in may read it.
+// The uninstaller removes it (build/installer.nsh GC_VAULT_DIR).
+const vaultDir = process.platform === 'win32' ? ({ make }) => personDir('GateControl Pro Tresor', { make }) : null;
 // The connect asks the server for the config at most this long while a local one is there.
 const CONFIG_FETCH_LOCAL_MS = 6000;
 
@@ -750,6 +754,8 @@ function createWindow() {
 
   // Vault auto-lock "immediately" (0): the window goes to the tray / taskbar.
   // Drive 1.11: "Beim Verlassen sperren" locks the Drive vaults the same way.
+  // Windows ends the session: before-quit does not come then
+  mainWindow.on('session-end', () => stopVaultCopies());
   mainWindow.on('hide', () => { vault?.windowHidden(); drive?.windowHidden?.(); notes?.windowHidden?.(); });
   mainWindow.on('minimize', () => { vault?.windowHidden(); drive?.windowHidden?.(); notes?.windowHidden?.(); });
 }
@@ -1420,6 +1426,7 @@ function initializeServices() {
     apiClient, log, store, shell, dialog,
     getMainWindow: () => mainWindow,
     tempDir: () => path.join(app.getPath('temp'), 'gatecontrol-drive'),
+    vaultDir,
     getLang: () => getLocale(),
     pushClient: notifications?.pushClient,
     // Drive 1.8 / 1.9: ein Klick auf eine Fristen- oder Tresor-Mitteilung öffnet die Drive-Seite
@@ -1471,6 +1478,7 @@ function initializeServices() {
     apiClient, log, store, shell, dialog,
     getMainWindow: () => mainWindow,
     tempDir: () => path.join(app.getPath('temp'), 'gatecontrol-notizen'),
+    vaultDir,
     getLang: () => getLocale(),
     pushClient: notifications?.pushClient,
     // ein Klick auf eine Erinnerung öffnet die Aufgabe, eine Tresor-Anfrage den Tresor
@@ -1482,6 +1490,11 @@ function initializeServices() {
     // erkannter Text auf Bildern für die Suche (Windows.Media.Ocr, wenn eine OCR-Sprache da ist)
     ocr: windowsOcr && typeof windowsOcr.createWindowsOcr === 'function' ? windowsOcr.createWindowsOcr({ log }) : null,
   }) : null;
+
+  // once: what versions before left of opened attachments and nobody can assign (core notes-old-copies.js)
+  notes?.on('oldCopies', ({ count, dir }) => {
+    notify(t('notes.oldCopies', { n: count }), { title: t('notes.oldCopiesTitle'), force: true, onClick: () => { shell.openPath(dir).catch(() => {}); } });
+  });
 
   // Meine Orte: the profile's places (GateControl ≥ 1.299); the push event `places` and a reconnect load the pages again.
   places = PlacesService ? new PlacesService({ apiClient, log, pushClient: notifications?.pushClient, getLang: () => getLocale() }) : null;
@@ -1645,7 +1658,7 @@ function initializeServices() {
     isMainVisible: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized(),
   }) : null;
   // E2E runs open the quick search without the global shortcut.
-  if (e2e) e2e.vaultQuick = vaultQuick;
+  if (e2e) Object.assign(e2e, { vaultQuick, notes });
 
   // GateDrop: shown while the server lists the plugin; receives into
   // Downloads\GateControl of the person signed in (or the folder chosen on
@@ -2014,6 +2027,11 @@ async function liftBlock() {
   return 'free';
 }
 
+/** Drive and Notizen end, and with them the opened copies of vault files go: also when the app ends without quitting. */
+function stopVaultCopies() {
+  for (const service of [drive, notes]) try { service?.stop(); } catch (err) { log.error('Ending a service failed:', err.message); }
+}
+
 /** An error nobody caught, with the window there: what it has blocked is lifted as when quitting, it is said, and the app ends. */
 async function endAfterError(err) {
   ending = true;
@@ -2022,6 +2040,7 @@ async function endAfterError(err) {
   log.error('The app ends because of an error:', err);
   let internet = 'unknown';
   const limit = new Promise((_resolve, reject) => { setTimeout(() => reject(new Error('no answer')), 15000); });
+  stopVaultCopies();
   // the RDP sessions first: the server hears of their end while the tunnel stands
   await Promise.race([
     (async () => rdpManager?.cleanupAll())().catch((e) => log.error('The RDP sessions could not be ended:', e.message)),

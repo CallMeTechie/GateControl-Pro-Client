@@ -291,6 +291,15 @@ New-Item -ItemType Directory -Path "$updBase 4" | Out-Null
 Set-Acl -Path "$updBase 4" -AclObject (Get-Acl "$updBase 2")
 foreach ($f in 'Setup.exe', 'notes.txt') { 'x' | Set-Content (Join-Path "$updBase 4" $f) }
 
+# What came out of vaults for a moment (Drive, Notizen; only Pro): a crash left something
+$vaultBase = Join-Path $env:ProgramFiles 'GateControl Pro Tresor'
+if ($Edition -eq 'pro') {
+  Push-Location (Join-Path $PSScriptRoot '..\..')
+  $vaultOwn = node -e "const d=require('@gatecontrol/client-core/src/utils/admin-dir').personDir(process.argv[1]);require('fs').mkdirSync(d+'/vault/ab',{recursive:true});require('fs').writeFileSync(d+'/vault/ab/x.txt','x');console.log(d)" 'GateControl Pro Tresor'
+  Pop-Location
+  Check (Test-Path (Join-Path $vaultOwn 'vault\ab\x.txt')) "a copy in the folder of the person ($vaultOwn)"
+}
+
 # ── Uninstall ────────────────────────────────────────────
 Write-Host "`n== Silent uninstall"
 $p = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
@@ -311,6 +320,7 @@ $left = @(GcRules | Where-Object { $n = $_.Name; -not ($rulesBefore | Where-Obje
 Check ($left.Count -eq 0) "all GateControl firewall rules removed: $(($left | ForEach-Object DisplayName) -join ', ')"
 Check ((OutboundPolicy) -eq $policyBefore) "outbound firewall policy unchanged after uninstall"
 Check (-not (Test-Path $protoKey)) "URL protocol $($cfg.Protocol):// removed by uninstall"
+if ($Edition -eq 'pro') { Check (-not (Test-Path $vaultBase)) "folder for what came out of vaults removed" }
 Check (-not (Test-Path "$updBase 2")) "folder for updates of the app removed"
 Check (Test-Path (Join-Path $updBase 'Setup.exe')) "a folder of the same name that is not of the app stays"
 Check ((Test-Path "$updBase 3") -and (Test-Path (Join-Path $elsewhere 'Setup.exe'))) "nothing removed behind a link"

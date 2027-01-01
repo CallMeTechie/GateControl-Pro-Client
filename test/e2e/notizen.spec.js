@@ -297,6 +297,36 @@ test.describe('notizen', () => {
     await expect(root.locator('.nz-it[data-view="tag:einkauf"]')).toBeVisible();
   });
 
+  test('an attachment of a Tresor: the page says that the copy is only for viewing; what versions before left is said once', async ({ launchApp, mock }) => {
+    const fs = require('fs');
+    const path = require('path');
+    await mock.setNotes();
+    const { app, page, dir } = await launchApp();
+    await useFakeConsent(app);
+    await setupWithApiKey(page, mock);
+    const root = await openNotes(page);
+    const file = path.join(dir, 'Beleg.txt');
+    fs.writeFileSync(file, 'GEHEIM');
+    const note = await page.evaluate(async () => {
+      const api = window.gatecontrol.notes;
+      await api.vaultUnlock();
+      const made = await api.createNotebook({ name: 'Geheim', area: 'private', vault: true });
+      const r = await api.createNote({ notebookId: made.notebook.id, vaultId: made.vault.id, title: 'Kfz', body: 'x' });
+      return { id: r.note.id, notebook: made.notebook.id, vault: made.vault.id };
+    });
+    await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, file);
+    await page.evaluate((n) => window.gatecontrol.notes.attach('note', n.id), note);
+    await page.reload();
+    await openNotes(page);
+    await root.locator(`.nz-it[data-view="notebook:${note.notebook}"]`).click();
+    await root.locator('.nz-nc').first().click();
+    await root.locator('.nz-att-name, .nm-file').first().click();
+    await expect(page.locator('body')).toContainText(/nur zum Ansehen|only for viewing/);
+
+    await app.evaluate(() => { globalThis.__gcE2E.notes.emit('oldCopies', { count: 3, dir: 'C:\\\\x' }); });
+    await expect.poll(() => app.evaluate(() => JSON.stringify(globalThis.__gcE2E.toasts || []))).toMatch(/Notizen auf dem PC: 3|still on this PC: 3/);
+  });
+
   test('a Tresor notebook: recovery key once, encrypted in the app, locked and unlocked with Windows Hello', async ({ launchApp, mock }) => {
     const n = await mock.setNotes();
     const { app, page } = await launchApp();

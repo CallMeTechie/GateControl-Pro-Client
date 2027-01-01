@@ -3777,7 +3777,7 @@
       "tooLarge": "Too large to view (at most {{max}} MB are decrypted in memory). You can open the file with another program or save it on purpose.",
       "openWith": "Open with another program",
       "openWithTitle": "Leave the vault?",
-      "openWithText": "The other program gets the file unencrypted: GateControl puts a copy into the temp folder for it and deletes it again after about a minute (later while the program still holds it, at the latest when the vaults lock). What the program itself keeps of it (history, previews, copies) is no longer protected by the vault.",
+      "openWithText": "The other program gets the file unencrypted: GateControl makes a copy for it and deletes it again after about a minute (later while the program still holds it). It is only for viewing: changes in it are lost. To edit the file, download it. What the program itself keeps of it (history, previews, copies) is no longer protected by the vault.",
       "openWithGo": "Open anyway"
     },
     "mem": {
@@ -5171,6 +5171,9 @@
     }
   },
   "notes": {
+    "tresorCopy": "This copy is only for viewing, changes in it are lost. To edit it, use “Save as”.",
+    "oldCopiesTitle": "Older copies of attachments",
+    "oldCopies": "Attachments from Notes that earlier versions opened are still on this PC: {{n}}. GateControl cannot tell for sure whether they come from a vault. Click here to open the folder. It also holds ordinary attachments, perhaps with changes of yours: look at each file before you delete it.",
     "title": "Notes & Tasks",
     "details": "Details",
     "unavailable": "Notes & Tasks can't be reached right now.",
