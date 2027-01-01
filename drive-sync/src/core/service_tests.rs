@@ -902,7 +902,11 @@ fn a_copy_whose_original_stays_is_named() {
         c.plat.fs.on_move(|to| to.ends_with("S1.mp3") && to.starts_with("/home/max/Music"));
         let e = c.svc.handle(Command::Restore { folder: KnownFolder::Music }).unwrap_err();
         let data = e.data.unwrap();
-        assert_eq!((e.code, &data["rolledBack"], &data["left"]), ("move_failed", &json!(false), &json!(["/home/max/Music/S1.mp3"])), "{still}");
+        assert_eq!(
+            (e.code, &data["rolledBack"], &data["left"]),
+            ("move_failed", &json!(false), &json!([Path::new("/home/max/Music").join("S1.mp3")])),
+            "{still}"
+        );
         assert!(c.plat.fs.data(Path::new("/home/max/Music/S1.mp3")).is_some());
         assert_eq!(c.svc.relocated(), vec!["music"]);
         c.svc.handle(Command::Shutdown).unwrap();
