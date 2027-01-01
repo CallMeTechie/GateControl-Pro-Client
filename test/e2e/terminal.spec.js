@@ -184,3 +184,22 @@ test('tmux: end windows and sessions (Fernzugriff 1.8), questions first, quiet r
   await expect(sess('$1')).toHaveCount(0);
   await expect(detail.locator('[data-opt="default"]')).toHaveClass(/sel/);
 });
+
+test('the app gets another sign-in: the sessions end, the window says why', async ({ launchApp, mock }) => {
+  const term = await mock.setTerm();
+  const { app, page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await openRemote(page);
+  await page.locator('#rdp-list [data-ssh="2"]').click();
+  const win = await terminalWindow(app, page, () => page.locator('#ssh-connect').click());
+  await expect(win.locator('#st-state')).toHaveText('Verbunden');
+  const { connects } = term.srv;
+  const before = connects.length;
+  await page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+  await expect(win.locator('#dlg-title')).toHaveText('Die Sitzungen sind beendet');
+  await expect(win.locator('#tab-list .tab')).toHaveCount(0);
+  await expect.poll(() => term.srv.received.some((m) => m.t === 'bye')).toBe(true);
+  expect(connects.length).toBe(before);
+  // the window may be gone before the click has returned
+  await Promise.all([win.waitForEvent('close'), win.locator('#moved-close').click().catch(() => {})]);
+});

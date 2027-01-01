@@ -53,7 +53,7 @@ describe('pickPeerFqdn', () => {
   it('with the rules of the core: only names of a zone with an installed rule', async () => {
     let internalDns;
     let zones = [];
-    const { names } = createSystem({ source: { names: () => ({ internalDns }) }, parts: { names: { execFile: (f, a, o, done) => done(null, '', '') } } });
+    const { names } = createSystem({ edition: 'pro', source: { names: () => ({ internalDns }) }, parts: { names: { execFile: (f, a, o, done) => done(null, '', '') } } });
     const update = async (now, force) => { internalDns = now; ({ zones } = await names.update({ force })); };
     const covers = (name) => coversZone(name, zones);
 

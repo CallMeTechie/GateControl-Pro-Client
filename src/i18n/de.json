@@ -5908,6 +5908,8 @@
     "closeTab": "Tab schließen",
     "disconnect": "Trennen",
     "closeWindow": "Fenster schließen",
+    "movedTitle": "Die Sitzungen sind beendet",
+    "movedText": "GateControl ist jetzt mit einem anderen Server oder Zugang verbunden. Die offenen Terminals gehörten zum vorherigen. Öffne sie bei Bedarf auf der Seite „Fernzugriff“ neu.",
     "closeAllTitle": "{{ n }} Sitzung(en) trennen?",
     "closeAllText": "Die Sitzungen laufen mit tmux auf den Geräten weiter. Du kannst sie später fortsetzen, auch vom Handy.",
     "cancel": "Abbrechen",

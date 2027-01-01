@@ -38,7 +38,8 @@ const TEXT_KEYS = ['title', 'connecting', 'connectingTo', 'reconnecting', 'conne
   'exitLost', 'reconnect', 'closeTab', 'disconnect', 'closeWindow', 'closeAllTitle', 'closeAllText', 'cancel', 'hkTitle', 'hkLabel', 'hkText',
   'hkCopy', 'hkLeft', 'hkTrust', 'mismatchLabel', 'mismatchTitle', 'mismatchText', 'recTitle', 'recAlways', 'recOptional', 'recOk', 'copy',
   'paste', 'selectAll', 'fontBigger', 'fontSmaller', 'fontReset', 'pasteTitle', 'pasteText', 'pasteOk', 'pasteNever', 'tmuxMissing', 'add',
-  'disconnectTitle', 'disconnectTmux', 'disconnectShell', 'copied', 'font', 'keyCtrl', 'keyCtrlShift'];
+  'disconnectTitle', 'disconnectTmux', 'disconnectShell', 'copied', 'font', 'keyCtrl', 'keyCtrlShift',
+  'movedTitle', 'movedText'];
 const ERROR_KEYS = ['host_key_mismatch', 'host_key_rejected', 'host_key_unpinned', 'auth', 'recording_unavailable', 'plugin_unavailable',
   'shell_refused', 'unreachable', 'limit', 'expired', 'no_right', 'maintenance', 'other'];
 
@@ -73,6 +74,10 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   const toWin = (ch, payload) => { if (win && !win.isDestroyed() && ready) win.webContents.send(ch, payload); };
   const toMain = (ch, payload) => { const w = getMainWindow(); if (w && !w.isDestroyed?.()) w.webContents.send(ch, payload); };
 
+  const serverKey = () => `${store.get('server.url', '')}\n${store.get('server.apiKey', '')}`;
+  let server = serverKey();
+  let moved = false; // the sessions ended because of that: what the window says until the next one
+
   function sessions() {
     return rt.list().map((s) => ({ id: s.id, deviceId: s.deviceId, deviceName: s.deviceName, tmux: s.tmux, state: s.state, recording: s.recording }));
   }
@@ -97,7 +102,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
 
   function init() {
     return { theme: getTheme() === 'light' ? 'light' : 'dark', texts: texts(), fontPx: fontPx(), fontMin: FONT_MIN, fontMax: FONT_MAX, askPaste: store.get('terminal.askPaste', true) !== false,
-      sessions: rt.list(), pending: [...pending].map(([id, p]) => ({ pendingId: id, deviceName: p.deviceName, always: p.always })), focus: focusId };
+      sessions: rt.list(), pending: [...pending].map(([id, p]) => ({ pendingId: id, deviceName: p.deviceName, always: p.always })), focus: focusId, moved };
   }
 
   function createWindow() {
@@ -121,6 +126,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     win.on('closed', () => {
       win = null;
       ready = false;
+      moved = false;
       rt.closeAll();
       pending.clear();
       toMain('remote-term:sessions', []);
@@ -142,7 +148,8 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   }
 
   async function startSession(params) {
-    const st = await rt.open(params);
+    const st = await rt.open(params); // refused when the server changed meanwhile
+    moved = false;
     focusId = st.id;
     showWindow(st.id);
     toWin('term:status', st);
@@ -192,6 +199,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     const hint = p.recording === 'always' || (p.recording === 'optional' && p.record);
     if (!hint) return { session: await startSession(p) };
     const id = 'pending_' + nextPending++;
+    moved = false;
     pending.set(id, { params: p, deviceName: p.deviceName || '', always: p.recording === 'always' });
     showWindow(null);
     toWin('term:pending', { pendingId: id, deviceName: p.deviceName || '', always: p.recording === 'always' });
@@ -266,6 +274,17 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   };
 
   return {
+    /** Another server or sign-in: every session belongs to the old one and ends; the window says why. */
+    serverChanged() {
+      const now = serverKey();
+      if (now === server) return;
+      server = now;
+      moved = !!(win && !win.isDestroyed());
+      toWin('term:moved'); // first: the page does not close with its last tab then
+      pending.clear();
+      focusId = null;
+      rt.closeAll();
+    },
     term: rt,
     channels,
     open,
