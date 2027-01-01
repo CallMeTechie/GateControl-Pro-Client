@@ -519,7 +519,9 @@
       "helloInvalid": "The Windows Hello key is no longer valid (e.g. because Windows Hello was set up again). Windows Hello is now off – unlock with your master password.",
       "helloUnavailable": "Windows Hello is not available right now. Unlock with your master password.",
       "helloOff": "Windows Hello is not turned on.",
-      "helloOn": "“Stay signed in” does not work together with Windows Hello."
+      "helloOn": "“Stay signed in” does not work together with Windows Hello.",
+      "safety": "The safety number has changed in the meantime. Close this window and compare it again.",
+      "keyCheck": "This vault has a new key. Check it first."
     },
     "notice": {
       "conflict": "Changed on two devices at once – both versions are kept (the copy is marked “conflict”).",
@@ -2047,7 +2049,8 @@
       "localOnly": "This folder is only on “{{device}}” – nothing can go in here.",
       "localMoving": "This folder is being moved to “{{device}}” – changes only afterwards.",
       "localNested": "A folder below is already only on “{{device}}”.",
-      "vaultDelete": "Delete the vault itself with “Delete vault …”."
+      "vaultDelete": "Delete the vault itself with “Delete vault …”.",
+      "vaultKeyCheck": "This vault has a new key. Check it first."
     },
     "sync": {
       "quoted": "“{{name}}”",
@@ -5764,7 +5767,8 @@
       "module_off": "The place search on the internet is switched off.",
       "parents_only": "Only the parents can change this.",
       "family_list": "The family's list is managed by the Family plugin.",
-      "stars_family": "Stars exist only in the family's list."
+      "stars_family": "Stars exist only in the family's list.",
+      "vault_key_check": "This vault has a new key. Check it first."
     },
     "place": {
       "field": "Place",
@@ -6987,6 +6991,52 @@
         "title": "The connection was closed",
         "text": "The connection to the remote PC was closed unexpectedly."
       }
+    }
+  },
+  "vaultKey": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "later": "Later",
+    "bar": {
+      "key": "The vault “{{ name }}” has a new key. Please check it briefly.",
+      "check": "Check",
+      "denied": "The vault “{{ name }}” has a key that none of you changed. Do not enter anything new for now and tell the administrator.",
+      "show": "View",
+      "members": "The vault “{{ name }}” needs a new key. Compare the safety numbers first.",
+      "compare": "Compare"
+    },
+    "question": {
+      "title": "New key for “{{ name }}”",
+      "sub": "This app cannot tell who it comes from. That happens when someone still uses an older app.",
+      "askTitle": "Ask everyone in the vault who it was",
+      "askText": "Ask in person or by phone, not through GateControl. Until you agree, everything so far stays readable. Your changes wait on this PC.",
+      "askTextFiles": "Ask in person or by phone, not through GateControl. Until you agree, everything so far stays readable. You cannot save anything new on this PC until then.",
+      "sure": "I have asked and know who changed the key",
+      "nobody": "It was nobody",
+      "ok": "Accept key"
+    },
+    "members": {
+      "title": "Change the key of “{{ name }}”",
+      "sub": "Someone has left the vault. Only these people get the new key.",
+      "numberOf": "Safety number of {{ name }}",
+      "same": "Matches the number on {{ name }}'s device",
+      "hint": "On the other device the number is under Vault › Settings. The app asks this only once per person.",
+      "ok": "Change key"
+    },
+    "devices": {
+      "title": "Create a new key",
+      "sub": "New files in the vault “{{ name }}” get it. You have not confirmed these devices here yet.",
+      "subNone": "New files in the vault “{{ name }}” get it.",
+      "unnamed": "Device without a name",
+      "same": "The numbers on both devices are the same",
+      "recovery": "Recovery key",
+      "recoveryHint": "Enter it once so that it stays valid. No longer have it?",
+      "fresh": "Create a new recovery key",
+      "freshHint": "You will get a new recovery key right away. The current one will then no longer work.",
+      "keep": "Enter the current one after all",
+      "ok": "Create",
+      "subNotes": "New notes in “{{ name }}” get it. You have not confirmed these devices here yet.",
+      "subNotesNone": "New notes in “{{ name }}” get it."
     }
   }
 }

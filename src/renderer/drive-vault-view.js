@@ -300,20 +300,51 @@
 					]));
 				}
 				box.appendChild(el('span', { class: 'lbl', text: t('drive.vault.devices.approvedH') }));
-				for (const d of rows.approved) box.appendChild(row(d));
+				// this PC's own number: another device shows the same one when it is asked to compare
+				for (const d of rows.approved) box.appendChild(row(d, d.mine && d.safetyNumber ? [el('div', { class: 'dv-safety' }, [el('span', { class: 'lbl', text: t('drive.vault.safety.mine') }), el('code', { class: 'dv-safety-n', text: d.safetyNumber })])] : []));
 			}
 			load();
 			return dlg;
 		}
 
+		const keys = root.GCVaultKeyView ? root.GCVaultKeyView.create({ t, host: o.host, errorText: (r) => o.errorText(r, t) }) : null;
+		/** A new key this PC cannot place: the bar above the vault's files (null: nothing to ask). */
+		function keyBar(v) {
+			if (!keys || !v || v.check !== 'key') return null;
+			const name = v.name || t('drive.vault.lockedVault');
+			return keys.bar(v, name, async () => {
+				const c = await Promise.resolve(vapi.keyCheck(v.id)).catch(fail);
+				if (!c || !c.ok) { o.toast(o.errorText(c, t), 'error'); return; }
+				if (c.check !== 'key') { o.changed(); return; }
+				keys.question({ name, check: c, confirm: (x) => Promise.resolve(vapi.keyConfirm(v.id, x.code, x.deny)).catch(fail), done: () => o.changed() });
+			});
+		}
+
 		/** "Neuen Schlüssel erzeugen" (someone lost the area): a new recovery key is shown when Drive asked for one. */
-		function rotateDialog(vaultId) {
+		function rotateDialog(vaultId, name = '') {
 			const dlg = openDialog({ title: t('drive.vault.rotate.title'), host: o.host, closeLabel: t('drive.close') });
 			const errEl = el('span', { class: 'dv-dlg-err', role: 'alert' });
 			const ok = el('button', { type: 'button', class: 'btn btn-pri', text: t('drive.vault.rotate.ok') });
 			ok.addEventListener('click', async () => {
 				ok.disabled = true;
 				const r = await Promise.resolve(vapi.rotate(vaultId)).catch(fail);
+				// devices not confirmed on this PC yet, or the recovery key: compared / typed first
+				if (r && r.code === 'vault_devices_check' && r.check && keys) {
+					dlg.close(null);
+					keys.devices({
+						name, check: r.check,
+						recover: (text) => Promise.resolve(vapi.recover(vaultId, text)).catch(fail),
+						rotate: (opts) => Promise.resolve(vapi.rotate(vaultId, opts)).catch(fail),
+						done: (x) => {
+							o.toast(t('drive.vault.rotate.done'), 'success');
+							o.changed();
+							if (!x.recoveryKey) return;
+							const d = openDialog({ title: t('drive.vault.recovery.title'), host: o.host, closeLabel: t('drive.close') });
+							showRecoveryKey(d, x.recoveryKey, { intro: t('drive.vault.recovery.newIntro') });
+						},
+					});
+					return;
+				}
 				if (!r || !r.ok) { ok.disabled = false; errEl.textContent = o.errorText(r, t); return; }
 				o.toast(t('drive.vault.rotate.done'), 'success');
 				o.changed();
@@ -423,7 +454,7 @@
 			return dlg;
 		}
 
-		return { createDialog, recoverDialog, gate, devicesDialog, rotateDialog, deleteVault, blockedDialog };
+		return { createDialog, recoverDialog, gate, devicesDialog, rotateDialog, keyBar, closeKeys: () => { if (keys) keys.close(); }, deleteVault, blockedDialog };
 	}
 
 	root.GCDriveVaultView = { create };
