@@ -1227,11 +1227,14 @@
 			if (v.after && v.before) return v.after === v.before ? dayText(v.after) : t('mail.search.ki.timeBoth', { after: dayText(v.after), before: dayText(v.before) });
 			return v.after ? t('mail.search.ki.timeAfter', { day: dayText(v.after) }) : t('mail.search.ki.timeBefore', { day: dayText(v.before) });
 		}
+		/** The receivers by name; the one at home and one without a name in words — nobody is left out. */
+		const kiNames = (w) => w.names.map((n) => n || t(n === null ? 'mail.search.ki.home' : 'mail.search.ki.other')).join(t('mail.search.ki.or'));
+
 		function kiWho() {
 			const w = MA.who(ki.recipients);
 			if (w.kind === 'home') return t('mail.search.ki.onlyHome');
 			if (w.kind === 'unknown') return t('mail.search.ki.only');
-			return t('mail.search.ki.onlyNamed', { who: w.names.map((n) => n || t('mail.search.ki.home')).join(t('mail.search.ki.or')) });
+			return t('mail.search.ki.onlyNamed', { who: kiNames(w) });
 		}
 
 		/** The card below the field: the filters as chips, who got the sentence; or that the AI works, or why it could not. */
@@ -1350,7 +1353,7 @@
 			// what stands on the page is what sendAsk tells the server: another receiver gets nothing
 			A.to = receivers();
 			const w = MA.who(A.to);
-			const who = w.kind === 'named' ? w.names.map((n) => n || t('mail.search.ki.home')).join(t('mail.search.ki.or')) : '';
+			const who = w.kind === 'named' ? kiNames(w) : '';
 			const box = el('div', { class: 'ml-ask' }, [el('div', { class: 'ml-ask-head' }, [
 				el('button', { type: 'button', class: 'ml-ib', title: t('mail.search.ask.close'), 'aria-label': t('mail.search.ask.close'), on: { click: () => { S.pane = S.read ? 'read' : 'empty'; renderPane(); searchIn.focus(); } } }, [icon('back', 18)]),
 				el('h2', { class: 'ml-read-subj', text: t('mail.search.ask.open') }),

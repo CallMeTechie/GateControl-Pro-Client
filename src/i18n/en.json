@@ -4067,6 +4067,7 @@
         "onlyNamed": "Only your sentence went to {{who}}, no mail.",
         "onlyHome": "The AI runs in your home. It got only your sentence, no mail.",
         "home": "the AI in your home",
+        "other": "another AI provider",
         "or": " or ",
         "budget": "The AI search is paused: the monthly limit is reached. The normal search works as usual.",
         "hour": "Enough AI searches for now. It goes on within the hour, the normal search works as usual.",

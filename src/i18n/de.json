@@ -4067,6 +4067,7 @@
         "onlyNamed": "An {{who}} ging nur dein Satz, keine Mail.",
         "onlyHome": "Die KI läuft bei dir zu Hause. Sie bekam nur deinen Satz, keine Mail.",
         "home": "die KI bei dir zu Hause",
+        "other": "einen weiteren KI-Anbieter",
         "or": " oder ",
         "budget": "Die KI-Suche macht Pause: Das Monatslimit ist erreicht. Die normale Suche geht wie gewohnt.",
         "hour": "Genug KI-Suchen für den Moment. In spätestens einer Stunde geht es weiter, die normale Suche geht wie gewohnt.",

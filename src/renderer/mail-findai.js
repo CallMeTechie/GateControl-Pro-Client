@@ -79,13 +79,14 @@
 
   /**
    * Who got the sentence, for „An … ging nur dein Satz“: { kind: 'home' } every one in the home network, { kind: 'named', names }
-   * (null among the names: the one at home), { kind: 'unknown' } GateControl does not say.
+   * (null among the names: the one at home; '': somebody else GateControl has no name for — never left out),
+   * { kind: 'unknown' } GateControl does not say.
    */
   function who(recipients) {
-    const l = Array.isArray(recipients) ? recipients.filter((r) => r && (r.local === true || r.name)) : [];
-    if (!l.length) return { kind: 'unknown' };
+    const l = Array.isArray(recipients) ? recipients.filter((r) => r && typeof r === 'object') : [];
+    if (!l.some((r) => r.local === true || r.name)) return { kind: 'unknown' };
     if (l.every((r) => r.local === true)) return { kind: 'home' };
-    return { kind: 'named', names: l.map((r) => (r.local === true ? null : String(r.name))) };
+    return { kind: 'named', names: l.map((r) => (r.local === true ? null : String(r.name || ''))) };
   }
 
   const api = { copy, chips, empty, missing, change, parts, query, terms, relaxed, who };
