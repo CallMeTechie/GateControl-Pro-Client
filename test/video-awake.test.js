@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { win, trusted } = require('./ipc-window');
 
 const VA = require('../src/renderer/video-awake');
 const { createMediaAwake, PAUSE_GRACE_MS, WATCHDOG_MS } = require('../src/main/media-awake');
@@ -92,7 +93,8 @@ describe('the channel video:awake (ipc-pro)', () => {
   function register(mediaAwake) {
     const handlers = new Map();
     const ipcMain = { handle: (c, fn) => handlers.set(c, fn), on() {}, removeHandler() {} };
-    registerProIpc(ipcMain, {
+    registerProIpc(trusted(ipcMain), {
+      alsoFrom: () => win,
       store: { get: () => undefined, set() {} }, log: { info() {}, warn() {}, error() {} },
       setLocale() {}, getLocale: () => 'de', onLocaleChanged() {}, checkSystemDns: async () => ({}), setAutostart: async () => {},
       rdpManager: {}, rdpWolClient: {}, setRdpPanelOpen() {}, getMachineFingerprint: () => 'a'.repeat(64), mediaAwake,

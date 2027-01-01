@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
+const { from } = require('./ipc-window');
 const { setupTerminal, TEXT_KEYS, ERROR_KEYS } = require('../src/main/terminal');
 const TS = require('../src/renderer/terminal-state');
 const RTS = require('../src/renderer/remote-term-state');
@@ -51,7 +52,7 @@ function setup() {
       this.opts = opts;
       this.sent = [];
       this.destroyed = false;
-      this.webContents = Object.assign(new EventEmitter(), { setWebRTCIPHandlingPolicy(v) { this.rtc = v; }, send: (c, p) => this.sent.push([c, p]), setWindowOpenHandler: (fn) => { this.openHandler = fn; } });
+      this.webContents = Object.assign(new EventEmitter(), { mainFrame: {}, setWebRTCIPHandlingPolicy(v) { this.rtc = v; }, send: (c, p) => this.sent.push([c, p]), setWindowOpenHandler: (fn) => { this.openHandler = fn; } });
       wins.push(this);
     }
     loadFile(f) { this.file = f; return Promise.resolve(); }
@@ -73,7 +74,7 @@ function setup() {
   const clipboard = { readText: () => clip, writeText: (x) => { clip = x; } };
   const term = setupTerminal({ core: {}, term: rt, apiClient: {}, log: { warn() {}, info() {} }, store, t: (k) => `«${k}»`, BrowserWindow: FakeWindow,
     ipcMain, clipboard, preload: 'p.js', html: 'terminal.html', getMainWindow: () => mainWin, getTheme: () => 'light' });
-  const fromWin = () => ({ sender: wins[wins.length - 1].webContents });
+  const fromWin = () => from(wins[wins.length - 1]);
   const call = (ch, ...a) => handlers.get(ch)(fromWin(), ...a);
   return { rt, term, handlers, wins, store, mainSent, call, clipboard, getClip: () => clip };
 }
@@ -105,7 +106,7 @@ test('the window\'s channels: only from the window; input, resize, trust, font, 
   const { rt, term, handlers, call, store, getClip } = setup();
   await term.channels['remote-term:open']({}, { deviceId: 2, recording: 'off' });
   await call('term:ready');
-  await assert.rejects(async () => handlers.get('term:input')({ sender: {} }, 'term_1', 'x'), /not the terminal window/);
+  await assert.rejects(async () => handlers.get('term:input')({ sender: {} }, 'term_1', 'x'), /not from this window/);
   assert.equal(await call('term:input', 'term_1', 'ls\r'), true);
   assert.equal(await call('term:input', 'term_1', 42), false);
   await call('term:resize', 'term_1', 90, 25);

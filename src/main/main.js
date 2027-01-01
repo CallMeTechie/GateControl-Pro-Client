@@ -1776,6 +1776,7 @@ function registerIpcHandlers() {
     },
     checkSystemDns,
     setAutostart: setAutostartTask,
+    alsoFrom: (channel) => vaultQuick?.windowFor(channel) || null,
     autostartAvailable,
     rdpManager,
     rdpWolClient,

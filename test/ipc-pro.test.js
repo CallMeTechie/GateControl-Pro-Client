@@ -13,6 +13,7 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
 const fs = require('node:fs');
+const { win, trusted } = require('./ipc-window');
 
 const ROOT = path.join(__dirname, '..');
 const CORE_PKG = '@gatecontrol/client-core';
@@ -212,7 +213,7 @@ describe('Pro IPC on core handlers', { skip }, () => {
       // … and Meine Orte (places:* channels; a core before it ignores it)
       places: { on() {}, status: () => ({ state: 'unknown', search: null, family: false, count: 0 }) },
     };
-    const registered = registerProIpc(ipcMain, ctx);
+    const registered = registerProIpc(trusted(ipcMain), { ...ctx, alsoFrom: () => win });
     return { handlers, stored, written, calls, registered, apiClient };
   }
 
