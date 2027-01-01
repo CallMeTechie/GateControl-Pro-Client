@@ -2129,6 +2129,7 @@
         "pickTargetHere": "Use this folder"
       },
       "ask": {
+        "changed": "It is about other files by now, please look again.",
         "titleBoth": "“{{name}}”: {{pc}} of {{total}} files deleted on this PC, {{drive}} in Drive.",
         "textBoth": "Should they be deleted on the other side too? They go to the trash in Drive and to the recycle bin in Windows. Or do you bring all of them back?",
         "titleOne": "1 of {{total}} files was deleted in “{{name}}”.",

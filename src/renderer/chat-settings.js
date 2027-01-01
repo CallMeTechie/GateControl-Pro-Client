@@ -245,7 +245,7 @@
 				box.appendChild(el('div', { class: 'cv-member cv-set-pad' }, [
 					kit.avatar(b.gone ? { kind: 'icon', icon: 'gone' } : CS.personAvatar(b), 32),
 					el('span', { class: 'cv-member-tx' }, [el('b', { text: b.name || t('chat.gone') })]),
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('chat.block.unblock'), on: { click: async () => {
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-del': 'chat-blocks', 'data-del-id': b.userId, text: t('chat.block.unblock'), on: { click: async () => {
 						const x = await api.block(b.userId, false).catch((e) => ({ ok: false, error: e && e.message }));
 						if (!x || x.ok === false) fail(x); else drawBlocks(box);
 					} } }),
@@ -385,7 +385,7 @@
 					iconBtn('trash', t('chat.common.delete'), async () => {
 						const d = await api.deleteReminder(x.id).catch((e) => ({ ok: false, error: e && e.message }));
 						if (!d || d.ok === false) fail(d); else render();
-					}, 'cv-ib-flat'),
+					}, 'cv-ib-flat', { 'data-del': 'chat-reminders', 'data-del-id': x.id }),
 				]));
 			}
 		}

@@ -1827,7 +1827,7 @@
 				el('span', { class: 'dv-row-ic' }, [icon('link', 16)]),
 				el('div', { class: 'dv-link-tx' }, [el('span', { class: 'dv-link-name', text: v.title }), el('span', { class: 'dv-row-sub', text: v.meta })]),
 				v.active && v.url ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => copy(v.url) } }, [icon('copy', 14), el('span', { text: t('drive.share.copy') })]) : null,
-				v.active ? el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('drive.share.end'), on: { click: async (e) => {
+				v.active ? el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-del': 'drive-links', 'data-del-id': String(v.token).slice(-6), text: t('drive.share.end'), on: { click: async (e) => {
 					e.currentTarget.disabled = true;
 					const r = await Promise.resolve(api.endLink(v.token)).catch(fail);
 					if (done(r, 'drive.done.linkEnded')) after();

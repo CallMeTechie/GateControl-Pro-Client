@@ -98,3 +98,39 @@ test('two folders ask at the same time: a double click on the upper question doe
   await expect(asks).toHaveCount(0, { timeout: 20000 });
   await expect.poll(answered).toEqual([12, 12]);
 });
+
+test('an answer goes out once; when it is about other files by now, the page says so', async ({ launchApp, mock }, ti) => {
+  const d = await mock.setDrive();
+  const { app, page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await page.evaluate(() => window.gatecontrol.locale.set('de'));
+  await page.reload();
+  await page.locator('#nav-drive').click();
+  await page.locator('#page-drive .dv-tool[data-view="sync"]').click();
+  const p = ti.outputPath('Projekte');
+  fs.mkdirSync(p);
+  for (let i = 0; i < 15; i++) fs.writeFileSync(path.join(p, `d${i}.txt`), 'x' + i);
+  await page.evaluate((x) => window.gatecontrol.drive.sync.add({ path: x, mode: 'sync', targetId: 10 }), p);
+  const row = page.locator('.dsv-row[data-folder]', { hasText: 'Projekte' });
+  await expect(row.locator('.dsv-state-tx')).toHaveText(/^Aktuell/, { timeout: 30000 });
+  for (const n of [...d.srv.state.nodes.values()].filter((x) => !x.deleted && /^d\d+\.txt$/.test(x.name)).slice(0, 12)) d.srv.mutate.remove(n.id);
+  await row.locator('.dsv-act').nth(1).click();
+  const apply = page.locator('[data-key^="ask-apply-"]');
+  await expect(apply).toBeVisible({ timeout: 20000 });
+  // the core: another question by now, a slow answer, and its status cannot be read
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.answers = [];
+    ipcMain.removeHandler('drive:sync:deletes');
+    ipcMain.handle('drive:sync:deletes', async (_, a) => { globalThis.answers.push(a); await new Promise((r) => { setTimeout(r, 1500); }); return { ok: false, code: 'changed' }; });
+    ipcMain.removeHandler('drive:sync:status');
+    ipcMain.handle('drive:sync:status', () => { throw new Error('no status'); });
+  });
+  await apply.click();
+  await expect(apply).toHaveAttribute('aria-disabled', 'true');
+  await page.evaluate(() => { document.querySelector('[data-key^="ask-apply-"]').click(); document.querySelector('[data-key^="ask-restore-"]').click(); });
+  await expect(page.locator('.toast-text').last()).toHaveText('Inzwischen geht es um andere Dateien, bitte noch einmal ansehen.');
+  const answers = await app.evaluate(() => globalThis.answers);
+  expect(answers.map((a) => a.decision)).toEqual(['apply']);
+  expect(answers[0].sum).toMatch(/^[0-9a-f]{16}$/);
+  await expect(apply).not.toHaveAttribute('aria-disabled', 'true');
+});

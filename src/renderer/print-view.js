@@ -335,7 +335,7 @@
 			const acts = r.actions.map((a) => {
 				const label = a === 'cancel' ? 'print.jobs.cancel' : a === 'again' ? 'print.jobs.again' : 'print.jobs.remove';
 				return el('button', {
-					type: 'button', class: 'btn btn-sec btn-sm', 'data-k': `${r.key}:${a}`, 'data-act': a, disabled: busy, text: t(label), 'aria-label': t(`${label}Of`, { name: r.name }),
+					type: 'button', class: 'btn btn-sec btn-sm', 'data-k': `${r.key}:${a}`, 'data-act': a, 'data-del': a === 'again' ? null : 'print-jobs', 'data-del-id': a === 'again' ? null : r.key, disabled: busy, text: t(label), 'aria-label': t(`${label}Of`, { name: r.name }),
 					on: { click: () => rowAction(r, a) },
 				});
 			});

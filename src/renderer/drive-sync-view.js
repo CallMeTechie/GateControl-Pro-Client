@@ -77,6 +77,7 @@
 		const od = o.onDemandApi && root.GCDriveOnDemandView ? root.GCDriveOnDemandView.mount({
 			api: o.onDemandApi, t, getLocale: o.getLocale, toast, host, ui: o.ui,
 			onRender: () => lockAsks(),
+			send: (ask, fn) => send(ask, fn),
 			onKnown: () => { if (shown && st) keepFocus(renderKnown); },
 		}) : null;
 		// Drive 1.11: the settings are in the Drive settings; a line leads there
@@ -168,51 +169,61 @@
 
 		// The questions, here and in the card "Im Explorer" below: when one goes or comes, the others move under the pointer
 		const lock = SS.askLock(now);
-		const askButtons = () => [...wrap.querySelectorAll('.dsv-ask button')];
+		const sending = new Set(); // questions (data-ask) whose answer is on its way
+		const waits = (b) => lock.locked() || sending.has(b.closest('.dsv-ask').getAttribute('data-ask'));
 		let lockTimer = null;
 
 		function lockAsks() {
 			const left = lock.seen([...wrap.querySelectorAll('.dsv-ask')].map((x) => x.textContent).join('\n'));
 			clearTimeout(lockTimer);
 			// aria-disabled, not disabled: the focus stays where it is
-			for (const b of askButtons()) { if (left) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled'); }
+			for (const b of wrap.querySelectorAll('.dsv-ask button')) { if (waits(b)) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled'); }
 			if (left) lockTimer = setTimeout(lockAsks, left);
 		}
 		wrap.addEventListener('click', (e) => {
-			if (lock.locked() && e.target.closest('.dsv-ask button')) { e.preventDefault(); e.stopPropagation(); }
+			const b = e.target.closest('.dsv-ask button');
+			if (b && waits(b)) { e.preventDefault(); e.stopPropagation(); }
 		}, true);
+
+		/** One answer to a question at a time: its buttons wait until this one is through. */
+		async function send(ask, fn) {
+			sending.add(ask);
+			lockAsks();
+			try { return await fn(); } finally { sending.delete(ask); lockAsks(); }
+		}
 
 		/** The answer to the question as it was shown; it is about other files by now: that one is shown instead. */
 		async function answer(c, decision, both) {
 			const r = await Promise.resolve(api.deletes(c.id, decision, both, c.sum)).catch(fail);
-			if (r && r.code === 'changed') apply(await Promise.resolve(api.status()).catch(fail));
-			else await call(() => r);
+			if (!r || r.code !== 'changed') { await call(() => r); return; }
+			toast(t('drive.sync.ask.changed'), 'info');
+			apply(await Promise.resolve(api.status()).catch(fail));
 		}
 
 		function renderAsks() {
 			clear(asks);
 			for (const c of SS.suspects(st)) {
-				asks.appendChild(el('div', { class: 'dsv-ask is-guard', role: 'alert' }, [
+				asks.appendChild(el('div', { class: 'dsv-ask is-guard', role: 'alert', 'data-ask': c.id }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('lock', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
 						el('div', { class: 'dsv-ask-h', text: t('drive.sync.suspect.title', { name: c.name, count: c.count }) }),
 						el('div', { class: 'dv-p', text: t(c.why === 'extension' ? 'drive.sync.suspect.textExtension' : 'drive.sync.suspect.textEntropy') }),
 						c.sample.length ? el('div', { class: 'dsv-detail', text: c.sample.join(', ') }) : null,
 					]),
-					el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-key': `sus-keep-${c.id}`, text: t('drive.sync.suspect.keep'), on: { click: () => call(() => api.suspect(c.id, 'keep')) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `sus-upload-${c.id}`, text: t('drive.sync.suspect.upload'), on: { click: () => call(() => api.suspect(c.id, 'upload')) } }),
+					el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-key': `sus-keep-${c.id}`, text: t('drive.sync.suspect.keep'), on: { click: () => send(c.id, () => call(() => api.suspect(c.id, 'keep'))) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `sus-upload-${c.id}`, text: t('drive.sync.suspect.upload'), on: { click: () => send(c.id, () => call(() => api.suspect(c.id, 'upload'))) } }),
 				]));
 			}
 			for (const c of SS.confirms(st)) {
 				const q = SS.askText(c, t);
-				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert' }, [
+				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert', 'data-ask': c.id }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
 						el('div', { class: 'dsv-ask-h', text: q.title }),
 						el('div', { class: 'dv-p', text: q.text }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => answer(c, 'restore', q.both) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => answer(c, 'apply', q.both) } }),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => send(c.id, () => answer(c, 'restore', q.both)) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => send(c.id, () => answer(c, 'apply', q.both)) } }),
 				]));
 			}
 		}

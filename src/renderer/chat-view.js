@@ -198,8 +198,8 @@
 	}
 	const clear = (n) => { while (n && n.firstChild) n.removeChild(n.firstChild); return n; };
 
-	function iconBtn(name, label, onClick, cls = '') {
-		return el('button', { type: 'button', class: `cv-ib ${cls}`.trim(), 'aria-label': label, title: label, on: { click: onClick } }, [icon(name, 16)]);
+	function iconBtn(name, label, onClick, cls = '', attrs = {}) {
+		return el('button', { type: 'button', class: `cv-ib ${cls}`.trim(), 'aria-label': label, title: label, on: { click: onClick }, ...attrs }, [icon(name, 16)]);
 	}
 
 	/**
@@ -1543,7 +1543,7 @@
 					notSent ? icon('shield', 13) : null,
 					el('span', { text: notSent || t('chat.outbox.failed', { error: m.error === 'bridge_media_type' ? CS.mediaTypeText(m.reason, c, t) : CS.errorText(m.error, t) }) }),
 					notSent ? null : el('button', { type: 'button', class: 'btn btn-sec btn-xs', on: { click: () => api.retry(m.clientId) } }, [icon('retry', 13), t('chat.outbox.retry')]),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-xs', text: t('chat.outbox.discard'), on: { click: () => { for (const map of [S.local, S.localVideo]) { const u = map.get(m.clientId); if (u) { URL.revokeObjectURL(u); map.delete(m.clientId); } } api.discard(m.clientId); } } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-xs', 'data-del': 'chat-outbox', 'data-del-id': m.clientId, text: t('chat.outbox.discard'), on: { click: () => { for (const map of [S.local, S.localVideo]) { const u = map.get(m.clientId); if (u) { URL.revokeObjectURL(u); map.delete(m.clientId); } } api.discard(m.clientId); } } }),
 				]));
 			} else if (m.pending && m.scanWait) {
 				// Messenger 1.15: 423 scan_pending — the file is still being checked, the queue sends it again by itself
