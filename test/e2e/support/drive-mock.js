@@ -13,6 +13,9 @@
  *                                                           // children?dirs=1 with hasDirs (d.srv.state.dirCalls),
  *                                                           // a new vault always in the area's top folder
  *   mock.setDrive({ version: '1.11.0' })                    // the version the plugin list reports
+ *
+ *   midMonth()   → ms: noon of the last 15th that is over, for photos that have to be in one month of "Fotos". Counted
+ *                back from now they would be in two of them shortly after the month has changed.
  */
 
 const http = require('http');
@@ -30,6 +33,11 @@ function coreDir() {
 const PREFIX = '/api/v1/client/plugins/gatecontrol-drive/';
 // range: Drive 1.21's large view streams videos (gcdrive: → the media route with Range)
 const FORWARD = ['content-type', 'content-range', 'range'];
+
+function midMonth(now = new Date()) {
+  const over = now.getDate() > 15;
+  return new Date(now.getFullYear(), now.getMonth() - (over ? 0 : 1), 15, 12).getTime();
+}
 
 async function createDrive(opts = {}) {
   const { driveServer } = require(path.join(coreDir(), 'test', 'fixtures', 'drive-server.js'));
@@ -56,4 +64,4 @@ async function createDrive(opts = {}) {
   };
 }
 
-module.exports = { createDrive };
+module.exports = { createDrive, midMonth };

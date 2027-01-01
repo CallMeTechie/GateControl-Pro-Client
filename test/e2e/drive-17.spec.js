@@ -2,6 +2,7 @@
 
 const { test, expect } = require('./support/fixtures');
 const { setupWithApiKey } = require('./support/ui');
+const { midMonth } = require('./support/drive-mock');
 
 // Drive 1.7 on the page "Drive" (only with the features `me` reports; the
 // plugin is the core's fake Drive server, support/drive-mock.js): a folder
@@ -76,9 +77,9 @@ test.describe('drive 1.7', () => {
   test('Fotos: timeline, large view, a new album, the photo frame', async ({ launchApp, mock }) => {
     const d = await mock.setDrive({ features: ['photos', 'albums', 'frame', 'links'] });
     const bilder = d.srv.mutate.dir(1, 'Bilder');
-    const now = new Date();
-    for (let i = 0; i < 4; i++) d.srv.mutate.photo(bilder.id, `IMG_${i}.jpg`, { takenAt: Date.now() - i * 3600000 });
-    const old = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 12).getTime();
+    const day = new Date(midMonth());
+    for (let i = 0; i < 4; i++) d.srv.mutate.photo(bilder.id, `IMG_${i}.jpg`, { takenAt: day.getTime() - i * 3600000 });
+    const old = new Date(day.getFullYear() - 1, day.getMonth(), day.getDate(), 12).getTime();
     d.srv.mutate.photo(bilder.id, 'Damals.jpg', { takenAt: old });
     const { page } = await launchApp();
     await setupWithApiKey(page, mock);

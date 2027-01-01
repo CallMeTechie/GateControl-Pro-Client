@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { test, expect } = require('./support/fixtures');
 const { setupWithApiKey } = require('./support/ui');
+const { midMonth } = require('./support/drive-mock');
 
 // Drive 1.12 on the page "Drive" (the plugin is the core's fake Drive server with 'bulk' / 'zip' / 'multiLink',
 // support/drive-mock.js): the selection like in the Explorer (a click on a row, Strg / Umschalt, the check boxes and the
@@ -309,7 +310,7 @@ test.describe('drive 1.12: several files and folders at once', () => {
   test('Fotos: Alle / Keine per month, the selection into a folder', async ({ launchApp, mock }) => {
     const d = await mock.setDrive({ features: ['photos', 'albums', ...BULK] });
     const bilder = d.srv.mutate.dir(1, 'Bilder');
-    for (let i = 0; i < 3; i++) d.srv.mutate.photo(bilder.id, `IMG_${i}.jpg`, { takenAt: Date.now() - i * 3600000 });
+    for (let i = 0; i < 3; i++) d.srv.mutate.photo(bilder.id, `IMG_${i}.jpg`, { takenAt: midMonth() - i * 3600000 });
     const { page } = await launchApp();
     await setupWithApiKey(page, mock);
     const root = await openDrive(page);

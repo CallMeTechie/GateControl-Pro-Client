@@ -2,6 +2,7 @@
 
 const { test, expect } = require('./support/fixtures');
 const { setupWithApiKey } = require('./support/ui');
+const { midMonth } = require('./support/drive-mock');
 
 // Drive 1.31 'framePhotos' on the page "Drive" › "Fotos" (the core's fake Drive server, support/drive-mock.js):
 // select photos, „Für Fotorahmen freigeben“ (the toast names a video left out), the mark on the tiles,
@@ -26,9 +27,9 @@ async function openPhotos(page) {
 
 async function photos(d) {
   const bilder = d.srv.mutate.dir(1, 'Bilder');
-  const a = d.srv.mutate.photo(bilder.id, 'IMG_A.jpg', { takenAt: Date.now() - 1000 });
-  const b = d.srv.mutate.photo(bilder.id, 'IMG_B.jpg', { takenAt: Date.now() - 2000 });
-  const v = d.srv.mutate.photo(bilder.id, 'VID_C.mp4', { takenAt: Date.now() - 3000, mime: 'video/mp4', durationMs: 4000 });
+  const a = d.srv.mutate.photo(bilder.id, 'IMG_A.jpg', { takenAt: midMonth() - 1000 });
+  const b = d.srv.mutate.photo(bilder.id, 'IMG_B.jpg', { takenAt: midMonth() - 2000 });
+  const v = d.srv.mutate.photo(bilder.id, 'VID_C.mp4', { takenAt: midMonth() - 3000, mime: 'video/mp4', durationMs: 4000 });
   return { a, b, v };
 }
 
