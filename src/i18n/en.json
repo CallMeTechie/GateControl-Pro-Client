@@ -4034,15 +4034,15 @@
       "goingLong": "Nothing found yet, still searching …",
       "noneLive": "Nothing found. Try fewer words.",
       "text": "Still searching the texts of the mails",
-      "far": "Still asking the provider for older mail",
-      "partial": "Not every provider answered. Older mail may be missing.",
-      "farLimited": "Older mail at the provider can be searched again in a few minutes.",
+      "far": "Still asking the mail provider for older mail",
+      "partial": "Not every mail provider answered. Older mail may be missing.",
+      "farLimited": "Older mail at the mail provider can be searched again in a few minutes.",
       "slow": "The connection is slow, still searching.",
       "offline": "No connection. Searching needs a connection.",
       "limited": "Too many requests in a short time. Wait a moment.",
       "failed": "The search did not work.",
       "partText": "In the text of the mail",
-      "farDone": "Also searched at the provider",
+      "farDone": "Also searched at the mail provider",
       "ki": {
         "go": "With AI",
         "goHint": "The AI turns your sentence into search filters (Ctrl+Enter)",
@@ -4073,7 +4073,7 @@
         "nothing": "The AI could not make filters from this. The normal search works as usual.",
         "down": "The AI cannot be reached right now. The normal search works as usual."
       },
-      "partFar": "Found at the provider"
+      "partFar": "Found at the mail provider"
     },
     "role": {
       "inbox": "Inbox",
