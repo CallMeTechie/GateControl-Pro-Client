@@ -36,7 +36,7 @@ let setupRemoteHost; // ./remote-host.js (loaded with the other services)
 let setupTerminal; // ./terminal.js — Fernzugriff stage 3, the SSH terminal window with tabs
 let createMediaAwake; // ./media-awake.js — no sleep while a film or a video plays
 let setupScreenBar; // ./screen-bar.js — Fernzugriff stage 7, the bar at the top while "Bildschirm teilen" runs
-let Store, log, validateWgConfig, registerProIpc, WireGuardService, KillSwitch, RdpAllowSvc, ApiClientPro, Updater, ConnectionMonitor, createSystem, dnsRules, RdpManager, runRdpTrustMigration, RdpWolClient;
+let Store, log, validateWgConfig, registerProIpc, TunnelControl, KillSwitchControl, remoteDesktopControl, ApiClientPro, UpdateControl, ConnectionMonitor, createSystem, dnsRules, RdpManager, runRdpTrustMigration, RdpWolClient;
 let ClientPolicyService, clientPolicyUtil, applyPolicyToStore;
 let createUpdateInstaller, installErrorText;
 let PushClient, NotificationCenter, PushControl, notifyMenuItems, notificationsSchema, setupNotifications;
@@ -78,10 +78,10 @@ try {
   log = require('electron-log');
 
   writeCrashLog('IMPORT', 'Loading core services...');
-  WireGuardService = require('@gatecontrol/client-core/src/services/wireguard-native');
+  TunnelControl = require('@gatecontrol/client-core/src/services/tunnel-control');
   ({ validateWgConfig } = require('@gatecontrol/client-core'));
-  KillSwitch = require('@gatecontrol/client-core/src/services/killswitch');
-  RdpAllowSvc = require('@gatecontrol/client-core/src/services/rdp-allow');
+  KillSwitchControl = require('@gatecontrol/client-core/src/services/killswitch-control');
+  ({ remoteDesktopControl } = require('@gatecontrol/client-core/src/services/remote-desktop-control'));
   // Fernzugriff stage 2: the switch registers this PC with the plugin (./remote-host.js)
   ({ setupRemoteHost } = require('./remote-host'));
   ({ setupScreenBar } = require('./screen-bar'));
@@ -91,7 +91,7 @@ try {
 
   writeCrashLog('IMPORT', 'Loading pro services...');
   ApiClientPro = require('../services/api-client-pro');
-  Updater = require('@gatecontrol/client-core/src/services/updater');
+  UpdateControl = require('@gatecontrol/client-core/src/services/update-control');
   // Shared helpers from core: update key loader, pure tunnel/portal logic,
   // kill-switch startup recovery, tray icon (unit-tested in core).
   ({ loadUpdatePublicKey } = require('@gatecontrol/client-core/src/utils/update-public-key'));
@@ -767,7 +767,7 @@ async function applyClientPolicy({ startup = false } = {}) {
   if (Object.keys(changed).length) log.info(`Client policy applied: ${JSON.stringify(changed)}`);
 
   if (changed['tunnel.killSwitch'] === true && flow?.up && !killSwitchSvc.enabled) {
-    try { await killSwitchSvc.enable(WG_CONFIG_FILE); } catch (err) { log.error('Kill-switch (policy) failed:', err.message); }
+    try { await killSwitchSvc.enable(); } catch (err) { log.error('Kill-switch (policy) failed:', err.message); }
   }
   if (Object.prototype.hasOwnProperty.call(changed, 'app.startWithWindows') && !e2e) {
     setAutostartTask(changed['app.startWithWindows']).catch((err) => log.warn('Autostart (policy) failed:', err.message));
@@ -851,7 +851,7 @@ function createFlow() {
     log,
     tunnel: {
       connect: async () => {
-        await wgService.connect(WG_CONFIG_FILE, store.get('tunnel.splitTunnel') ? store.get('tunnel.splitRoutes', '') : null);
+        await wgService.connect();
         steps?.done('adapter');
       },
       disconnect: () => wgService.disconnect(),
@@ -859,7 +859,7 @@ function createFlow() {
     killSwitch: {
       wanted: () => store.get('tunnel.killSwitch', false) === true,
       enabled: () => killSwitchSvc.enabled === true,
-      enable: async () => { await killSwitchSvc.enable(WG_CONFIG_FILE); steps?.done('killswitch'); },
+      enable: async () => { await killSwitchSvc.enable(); steps?.done('killswitch'); },
     },
     // Verify handshake before declaring connected — a stale config can
     // create the adapter successfully but never complete a handshake.
@@ -1111,7 +1111,7 @@ function notifyKillSwitch(key) {
 
 /** The person turns it on or off (window, tray): src/main/killswitch-setting.js. */
 async function toggleKillSwitch(enabled) {
-  const ks = await switchKillSwitch({ enabled: enabled === true, killSwitch: killSwitchSvc, store, log, enable: () => killSwitchSvc.enable(WG_CONFIG_FILE) });
+  const ks = await switchKillSwitch({ enabled: enabled === true, killSwitch: killSwitchSvc, store, log });
   if (ks.notice) notifyKillSwitch(ks.notice);
   broadcastState(tunnelStatus());
   updateTray(trayState);
@@ -1123,7 +1123,7 @@ async function toggleRdpAllow(enabled) {
     await remoteHost.toggle(enabled);
   } else {
     store.set('tunnel.rdpAllow', enabled);
-    if (enabled) await rdpAllowSvc.enable(WG_CONFIG_FILE);
+    if (enabled) await rdpAllowSvc.enable();
     else await rdpAllowSvc.disable();
   }
   broadcastState(tunnelStatus());
@@ -1201,13 +1201,19 @@ function installUpdateFromToast() {
 
 // ── Services initialisieren ──────────────────────────────────
 function initializeServices() {
-  // What needs administrator rights, behind one interface (core src/system). The orders carry no names or addresses:
-  // where the DNS rules for device names come from is said here, once.
+  // What needs administrator rights, behind one interface (core src/system). The orders carry no names, addresses or files:
+  // where the configuration, the DNS rules and the server for updates come from is said here, once.
   system = createSystem({
     log,
     edition: 'pro',
     exePath: process.execPath,
+    resourcesPath: RESOURCES_PATH,
+    // Nur signierte Updates: ohne echten Public Key bleibt der Updater aus.
+    publicKey: loadUpdatePublicKey({ appRoot: path.join(__dirname, '..', '..') }),
     source: {
+      config: () => wgService.readConfig(WG_CONFIG_FILE),
+      split: async () => (store.get('tunnel.splitTunnel') ? store.get('tunnel.splitRoutes', '') : null),
+      server: async () => ({ url: store.get('server.url', ''), key: store.get('server.apiKey', '') }),
       names: async () => {
         const wgConfig = await wgService.readConfig(WG_CONFIG_FILE);
         // The tunnel may have gone down while the config was read.
@@ -1215,6 +1221,10 @@ function initializeServices() {
       },
     },
   });
+  wgService = new TunnelControl(system.tunnel, { log });
+  killSwitchSvc = new KillSwitchControl(system.killSwitch);
+  const remoteDesktop = remoteDesktopControl(system.remoteDesktop);
+  rdpAllowSvc = remoteDesktop.allow;
 
   const serverUrl = store.get('server.url', '');
   const apiKey = store.get('server.apiKey', '');
@@ -1225,11 +1235,7 @@ function initializeServices() {
     clientType: 'pro',
   });
 
-  // Nur signierte Updates: ohne echten Public Key bleibt der Updater aus.
-  updater = new Updater({
-    serverUrl, apiKey, log, clientType: 'pro', product: 'pro',
-    publicKey: loadUpdatePublicKey({ appRoot: path.join(__dirname, '..', '..') }),
-  });
+  updater = new UpdateControl(system.update, { log });
 
   clientPolicy = new ClientPolicyService({
     apiClient, store, log,
@@ -1560,9 +1566,6 @@ function initializeServices() {
     onChange: () => updateTray(trayState),
   }) : null;
 
-  wgService = new WireGuardService(log, { resourcesPath: RESOURCES_PATH });
-  killSwitchSvc = new KillSwitch(log, { edition: 'pro' });
-  rdpAllowSvc = new RdpAllowSvc(log, { edition: 'pro' });
   try {
     const core = require('@gatecontrol/client-core');
     // stage 7: "Bildschirm teilen" — the capture window, SendInput and the bar at the top (not in e2e runs)
@@ -1573,7 +1576,7 @@ function initializeServices() {
       html: path.join(__dirname, '..', 'renderer', 'screen-bar.html'),
     }) : null;
     remoteHost = setupRemoteHost && core.RemoteHost ? setupRemoteHost({
-      core, apiClient, log, store, notificationCenter: notifications?.notificationCenter, rdpAllow: rdpAllowSvc, configPath: WG_CONFIG_FILE,
+      core, apiClient, log, store, notificationCenter: notifications?.notificationCenter, remoteDesktop,
       getMainWindow: () => mainWindow, showWindow, appVersion: require('../../package.json').version,
       electron: e2e ? null : { BrowserWindow, desktopCapturer, screen, session, powerMonitor }, bar: screenBar,
     }) : null;
@@ -1916,7 +1919,7 @@ app.on('ready', () => {
     // Fernzugriff: session rules cleaned up, the PC registered again; the old rule only without the plugin
     remoteHost.start().catch((err) => log.warn('Remote host start failed:', err.message));
   } else {
-    rdpAllowSvc.reconcile({ wanted: rdpWanted, configPath: WG_CONFIG_FILE })
+    rdpAllowSvc.reconcile({ wanted: rdpWanted })
       .then((active) => { if (rdpWanted && !active) store.set('tunnel.rdpAllow', false); })
       .catch(err => log.warn('RDP allow reconcile failed:', err.message));
   }

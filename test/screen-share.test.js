@@ -40,7 +40,7 @@ function make() {
   const store = { get: (k, d) => (data.has(k) ? data.get(k) : d), set: (k, v) => data.set(k, v) };
   const rdp = { enable: async () => {}, disable: async () => {}, reconcile: async () => false };
   const win = { webContents: { send: () => {} }, isDestroyed: () => false, flashFrame: () => {} };
-  const rh = setupRemoteHost({ core: {}, host, apiClient: {}, log: { warn() {}, info() {} }, store, rdpAllow: rdp, configPath: 'wg.conf', getMainWindow: () => win, bar });
+  const rh = setupRemoteHost({ core: {}, host, apiClient: {}, log: { warn() {}, info() {} }, store, remoteDesktop: { allow: rdp }, getMainWindow: () => win, bar });
   return { host, bar, store, rh };
 }
 
