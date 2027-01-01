@@ -189,7 +189,9 @@ describe('layout-state: Mail „Ansicht“', () => {
   it('Mail keeps its dividers and the menu wired: keys in backticks (not texts), the button beside the search', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'mail-view.js'), 'utf8');
     for (const k of ['mail.w.folders', 'mail.w.list', 'mail.h.list']) assert.ok(src.includes(`key: \`${k}\``), k);
-    assert.match(src, /class: 'ml-search-row' \}, \[el\('label', \{ class: 'ml-search' \}, \[icon\('search', 15\), searchIn\]\), viewButton\(\)\]\)/);
+// the field stays for good (mail-find.js: it is typed in while the list is drawn anew), the button beside it is drawn with the list
+    assert.match(src, /class: 'ml-search-row' \}, \[el\('label', \{ class: 'ml-search' \}, \[icon\('search', 15\), searchIn\]\)\]\)/);
+    assert.match(src, /searchRow\.append\(viewButton\(\)\)/);
     for (const k of ['title', 'button', 'reading', 'right', 'bottom', 'off', 'folders', 'foldersFull', 'foldersNarrow', 'foldersOff', 'density', 'normal', 'compact', 'ai', 'reset', 'note', 'kbd', 'autoNarrow', 'back', 'colFrom', 'colSubject', 'colDate']) {
       assert.ok(src.includes(`'mail.view.${k}'`) || src.includes(`mail.view.\${k}`), k);
     }

@@ -77,6 +77,8 @@
 	'use strict';
 
 	const MS = root.GCMailState;
+	// the live search (mail-find.js)
+	const MF = root.GCMailFind;
 	// Mail 1.13: several mails at once (mail-bulk-state.js)
 	const MB = root.GCMailBulk;
 	const NS = 'http://www.w3.org/2000/svg';
@@ -148,6 +150,8 @@
 	// the folders' roles in the narrow folder bar (icons only)
 	const ROLE_ICON = { inbox: 'inbox', drafts: 'draft', sent: 'send', archive: 'archive', junk: 'junk', trash: 'trash' };
 	const TONE = { err: ['var(--err-bg)', 'var(--err)'], info: ['var(--info-bg)', 'var(--info)'], acc: ['var(--acc-bg)', 'var(--acc-t)'], warn: ['var(--warn-bg)', 'var(--warn)'], pro: ['var(--pro-bg)', 'var(--pro)'], muted: ['var(--panel2)', 'var(--muted)'] };
+	// invisible marks that change the direction of writing
+	const TURNED = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 	const SAVE_DELAY_MS = 2500;
 	const LIST_RELOAD_MS = 800;
 
@@ -722,11 +726,11 @@
 			return [
 				unread,
 				pick,
-				el('span', { class: 'ml-line-from' }, [el('span', { class: 'ml-row-from', text: MS.senderName(m.from, t) }), m.threadCount > 1 && S.me && S.me.settings.threads ? el('span', { class: 'ml-row-n', text: String(m.threadCount) }) : null]),
+				el('span', { class: 'ml-line-from' }, [rowText('ml-row-from', MS.senderName(m.from, t)), m.threadCount > 1 && S.me && S.me.settings.threads ? el('span', { class: 'ml-row-n', text: String(m.threadCount) }) : null]),
 				el('span', { class: 'ml-line-tx' }, [
 					m.invite ? el('span', { class: `ml-row-inv is-${m.invite}`, text: t(`mail.cal.label.${m.invite}`) }) : null,
-					el('b', { text: m.subject || t('mail.noSubject') }),
-					m.snippet ? el('span', { class: 'ml-line-snip', text: ` – ${m.snippet}` }) : null,
+					el('b', {}, [rowText('', m.subject || t('mail.noSubject'))]),
+					m.hit || m.snippet ? rowText('ml-line-snip', ` – ${m.hit || m.snippet}`) : null,
 				]),
 				el('span', { class: 'ml-line-ic' }, [
 					m.flagged ? el('span', { class: 'ml-row-flag', title: t('mail.act.flagged') }, [icon('flag', 13)]) : null,
@@ -814,6 +818,11 @@
 			const v = S.view;
 			if (v.kind === 'filing') { renderFiling(); return; }
 			if (v.kind === 'outbox') { renderOutbox(); return; }
+			if (v.kind === 'search' && has('searchLive')) {
+				const same = find.state.on && find.state.q === v.q && (find.state.filter.box || 'all') === (v.box || 'all');
+				if (!same) { searchIn.value = v.q; find.enter(v.q, findFilter()); } else if (more) find.more(); else if (keep) find.refresh(); else find.retry();
+				return;
+			}
 			S.loading = true;
 			if (!more && !keep) { S.items = []; S.next = null; S.listError = null; S.resetScroll = true; S.seenIds = new Set(); S.newAbove = []; S.sel = null; }
 			renderList();
@@ -1025,6 +1034,7 @@
 		}
 
 		function go(view) {
+			if (view.kind !== 'search') endSearch();
 			S.view = view;
 			// the folder shown is never hidden in the menu: the folders above it open
 			if (view.kind === 'box' && view.folderId && view.box !== 'all') {
@@ -1045,7 +1055,141 @@
 		// ── List (middle) ────────────────────────────────
 
 		const searchIn = el('input', { type: 'search', class: 'ml-search-in', placeholder: t('mail.search.placeholder'), 'aria-label': t('mail.search.placeholder'), maxlength: '200', spellcheck: 'false' });
+		// the head of the list and the field in it stay for good: the list is drawn anew around them while the person types
+		const headEl = el('div', { class: 'ml-head' });
+		const searchRow = el('div', { class: 'ml-search-row' }, [el('label', { class: 'ml-search' }, [icon('search', 15), searchIn])]);
+
+		// ── Live search (feature `searchLive`): what the field holds is looked for while typing (mail-find.js) ──
+
+		const FIND_SID = `w${Math.random().toString(36).slice(2, 12)}`;
+		let back = null;       // the list before the search { view, tab, filter, items, next, counts, offline, selectedId, sel, seenIds, scroll }
+		let findShown = null;  // the words and filters whose hits the list shows
+		// said to screen readers: how many hits, and what the search is doing
+		const findSay = el('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
+		page.append(findSay);
+
+		function findFilter() {
+			const box = S.view.kind === 'search' ? S.view.box : S.lastBox.box;
+			return { box: box && box !== 'all' ? box : undefined, unread: S.filter.unread || undefined, flagged: S.filter.flagged || undefined, attachments: S.filter.attachments || undefined };
+		}
+
+		const find = MF.create({
+			ask: (q) => call(api.search({ ...q, sid: FIND_SID })).then((r) => r || { ok: false, code: 'failed' }),
+			draw: (st) => {
+				if (!st.on || S.view.kind !== 'search') return;
+				S.view.q = st.q;
+				const key = JSON.stringify([st.q, st.filter]);
+				if (st.settled && findShown !== key) { findShown = key; S.resetScroll = true; S.seenIds = new Set(); S.newAbove = []; S.sel = null; }
+				S.items = st.items;
+				S.next = st.next;
+				S.loading = !!st.busy;
+				S.listError = null;
+				S.offline = false;
+				S.sel = MB.prune(S.sel, S.items);
+				renderList();
+				const say = st.settled && st.busy !== 'own' ? [findCount(st), findNote(st)].filter(Boolean).join('. ') : '';
+				if (say && findSay.textContent !== say) findSay.textContent = say;
+			},
+		});
+
+		// no answer is not „0 hits“
+		const findCount = (st) => (st.error && !st.items.length ? '' : st.settled ? t('mail.search.hits', { count: `${st.items.length}${st.next ? '+' : ''}` }) : t('mail.search.going'));
+
+		/** What the search is doing or could not do, in words — or null. */
+		function findNote(st) {
+			if (st.error) return t(find.offline() ? 'mail.search.offline' : st.error === 'rate_limited' || st.error === 'busy' ? 'mail.search.limited' : 'mail.search.failed');
+			if (st.slow) return t('mail.search.slow');
+			if (st.busy === 'text') return t('mail.search.text');
+			if (st.busy === 'far') return t('mail.search.far');
+			if (st.far === 'partial') return t('mail.search.partial');
+			if (st.far === 'limited') return t('mail.search.farLimited');
+			if (st.far === 'done') return t('mail.search.farDone');
+			return null;
+		}
+
+		/** The field changed (or Enter: `now`): its words are looked for; too short: the list of before is back. */
+		function typed(now = false) {
+			const was = S.view.kind === 'search';
+			const rows = listCol.querySelector('.ml-rows');
+			const before = S.view.kind === 'box'
+				? { view: S.view, tab: S.tab, filter: { ...S.filter }, items: S.items, next: S.next, counts: S.counts, offline: S.offline, selectedId: S.selectedId, sel: S.sel, seenIds: S.seenIds, scroll: rows ? rows.scrollTop : 0 } : null;
+			const view = was ? S.view : { kind: 'search', q: searchIn.value.trim(), box: S.lastBox.box };
+			S.view = view;
+			const on = now ? find.enter(searchIn.value, findFilter()) : find.type(searchIn.value, findFilter());
+			if (on) {
+				if (was) return;
+				back = before;
+				// a list still on its way is not shown any more
+				S.listSeq++;
+				S.sel = null;
+				page.classList.remove('is-wide');
+				renderMenu();
+				renderList();
+			} else if (was) leaveSearch();
+			else S.view = before ? before.view : S.view;
+		}
+
+		/** Esc, the field emptied: the list as it was — its rows, ticks, filters and where it was scrolled to. */
+		function leaveSearch() {
+			const b = back;
+			endSearch();
+			if (!b) { go(S.lastBox); return; }
+			const opened = S.selectedId !== b.selectedId;
+			Object.assign(S, { view: b.view, tab: b.tab, filter: b.filter, items: b.items, next: b.next, counts: b.counts, offline: b.offline, sel: b.sel, seenIds: b.seenIds, newAbove: [], loading: false, listError: null });
+			// a mail opened from the hits stays open beside the list
+			if (!opened) S.selectedId = b.selectedId;
+			S.shownIds = S.items.map((m) => m.id);
+			S.listSel = S.selectedId;
+			renderMenu();
+			renderList();
+			const rows = listCol.querySelector('.ml-rows');
+			if (rows) rows.scrollTop = b.scroll;
+			// what changed meanwhile comes in quietly
+			loadList({ keep: true });
+		}
+
+		function endSearch() {
+			find.end();
+			back = null;
+			findShown = null;
+			findSay.textContent = '';
+			searchIn.value = '';
+		}
+
+		/** An account or a filter in the search: the same words anew. */
+		function refind() { if (S.view.kind === 'search') find.filter(findFilter()); }
+
+		/** A text of a row as a span; in the search with its words marked — text nodes, never HTML. */
+		function rowText(cls, text) {
+			if (S.view.kind !== 'search' || !has('searchLive')) return el('span', { class: cls, text });
+			// a direction of its own (.ml-find-tx), without marks that turn the order around: a mail cannot rearrange the row
+			const node = el('span', { class: `${cls} ml-find-tx` });
+			for (const p of MF.marks(String(text || '').replace(TURNED, ''), S.view.q)) node.append(p.hit ? el('mark', { class: 'ml-hit', text: p.text }) : document.createTextNode(p.text));
+			return node;
+		}
+
+		searchIn.addEventListener('input', () => { if (has('searchLive')) typed(); });
+		// Esc in the hits: back to the list (ticked mails are cleared first, onListKey)
+		listCol.addEventListener('keydown', (e) => {
+			if (e.key === 'Escape' && !e.defaultPrevented && e.target !== searchIn && S.view.kind === 'search' && has('searchLive') && !S.sel) {
+				e.preventDefault();
+				leaveSearch();
+				searchIn.focus();
+			}
+		});
 		searchIn.addEventListener('keydown', (e) => {
+			if (has('searchLive')) {
+				if (e.key === 'Enter') typed(true);
+				else if (e.key === 'Escape' && (searchIn.value || S.view.kind === 'search')) {
+					e.preventDefault();
+					searchIn.value = '';
+					typed();
+				} else if (e.key === 'ArrowDown' && S.items.length) {
+					const rows = listCol.querySelector('.ml-rows');
+					if (rows) { e.preventDefault(); rows.focus({ preventScroll: true }); }
+				}
+				return;
+			}
 			if (e.key === 'Enter') {
 				const q = searchIn.value.trim();
 				if (q.length >= 2) go({ kind: 'search', q, box: S.lastBox.box });
@@ -1075,25 +1219,33 @@
 			S.newAbove = fresh.pending;
 			S.shownIds = ids;
 			for (const id of ids) S.seenIds.add(id);
-			clear(listCol);
+			for (const n of [...listCol.childNodes]) if (n !== headEl && n !== searchRow) n.remove();
 			const v = S.view;
+			const live = v.kind === 'search' && has('searchLive') ? find.state : null;
 			const head = MS.viewTitle(v, S.me, S.folders, t);
-			listCol.append(el('div', { class: 'ml-head' }, [
+			if (live) head.sub = findCount(live);
+			for (const n of [...headEl.childNodes]) if (n !== searchRow) n.remove();
+			const headKids = [
 				el('div', { class: 'ml-head-tx' }, [el('h1', { class: 'ml-h', text: head.title }), el('span', { class: 'ml-sub', text: head.sub })]),
 				el('button', { type: 'button', class: 'ml-ib', title: t('mail.refresh'), 'aria-label': t('mail.refresh'), on: { click: () => reloadSoon() } }, [icon('refresh', 16)]),
 				el('button', { type: 'button', class: 'btn btn-pri btn-sm ml-new', on: { click: () => openCompose({}) } }, [icon('pen', 15), el('span', { text: t('mail.newMail') })]),
-			]));
+			];
+			if (headEl.parentNode !== listCol) listCol.prepend(headEl);
 			searchIn.placeholder = t('mail.search.placeholder');
 			searchIn.setAttribute('aria-label', t('mail.search.placeholder'));
 			// the search and "Ansicht" beside it; with the reading pane below both sit in the head's line
-			const searchRow = el('div', { class: 'ml-search-row' }, [el('label', { class: 'ml-search' }, [icon('search', 15), searchIn]), viewButton()]);
-			const headEl = listCol.querySelector('.ml-head');
-			if (lineMode() && headEl) headEl.insertBefore(searchRow, headEl.querySelector('.ml-ib'));
-			else listCol.append(searchRow);
+			while (searchRow.childNodes.length > 1) searchRow.lastChild.remove();
+			searchRow.append(viewButton());
+			// taken out and put in only when the layout changes: the field keeps the keyboard
+			const typing = document.activeElement === searchIn;
+			if (lineMode()) { if (searchRow.parentNode !== headEl) headEl.append(searchRow); searchRow.before(headKids[0]); searchRow.after(...headKids.slice(1)); }
+			else { if (searchRow.parentNode !== listCol) headEl.after(searchRow); headEl.append(...headKids); }
+			if (typing && document.activeElement !== searchIn) searchIn.focus();
 			const accounts = (S.me && S.me.accounts) || [];
-			if (v.kind === 'box' && !v.folderId && accounts.length > 1) {
+			const openBox = (box) => () => { if (!live) { go({ kind: 'box', box, folderId: null }); return; } v.box = box; refind(); };
+			if (((v.kind === 'box' && !v.folderId) || live) && accounts.length > 1) {
 				const chips = el('div', { class: 'ml-chips', role: 'group', 'aria-label': t('mail.boxes') });
-				const chip = (label, color, on, box) => el('button', { type: 'button', class: `ml-chip${on ? ' on' : ''}`, 'aria-pressed': on ? 'true' : 'false', on: { click: () => go({ kind: 'box', box, folderId: null }) } }, [dot(color), el('span', { text: label })]);
+				const chip = (label, color, on, box) => el('button', { type: 'button', class: `ml-chip${on ? ' on' : ''}`, 'aria-pressed': on ? 'true' : 'false', on: { click: openBox(box) } }, [dot(color), el('span', { text: label })]);
 				chips.append(chip(t('mail.all'), 'var(--text)', v.box === 'all', 'all'));
 				for (const a of accounts) chips.append(chip(a.name, a.color, v.box === a.id, a.id));
 				listCol.append(chips);
@@ -1104,11 +1256,11 @@
 				tabs.append(tabBtn('relevant', t('mail.tab.relevant')), tabBtn('other', S.counts ? t('mail.tab.otherCount', { count: S.counts.other }) : t('mail.tab.other')));
 				listCol.append(tabs);
 			}
-			if (v.kind === 'box') {
+			if (v.kind === 'box' || live) {
 				const f = el('div', { class: 'ml-filters', role: 'group', 'aria-label': t('mail.filter.label') });
 				for (const k of ['unread', 'flagged', 'attachments']) {
 					// switched on: the green of the account chip and a tick, so it does not hang on the colour alone
-					f.append(el('button', { type: 'button', class: `ml-filter${S.filter[k] ? ' on' : ''}`, 'data-filter': k, 'aria-pressed': S.filter[k] ? 'true' : 'false', on: { click: () => { S.filter[k] = !S.filter[k]; loadList(); } } }, [S.filter[k] ? icon('check', 12, '3') : null, el('span', { text: t(`mail.filter.${k}`) })]));
+					f.append(el('button', { type: 'button', class: `ml-filter${S.filter[k] ? ' on' : ''}`, 'data-filter': k, 'aria-pressed': S.filter[k] ? 'true' : 'false', on: { click: () => { S.filter[k] = !S.filter[k]; if (live) refind(); else loadList(); } } }, [S.filter[k] ? icon('check', 12, '3') : null, el('span', { text: t(`mail.filter.${k}`) })]));
 				}
 				listCol.append(f);
 			}
@@ -1117,7 +1269,15 @@
 				listCol.append(el('div', { class: 'ml-banner is-err' }, [icon('alert', 15), el('span', { class: 'ml-grow', text: t('mail.authFailed', { name: problem.name }) }), el('button', { type: 'button', class: 'btn btn-sec btn-xs', text: t('mail.check'), on: { click: () => openAccount(problem) } })]));
 			}
 			if (S.offline) listCol.append(el('div', { class: 'ml-banner' }, [icon('offline', 15), el('span', { text: t('mail.offline') })]));
-			if (v.kind === 'search' && S.remote) listCol.append(el('div', { class: 'ml-note', text: t('mail.search.remote') }));
+			if (live) {
+				// always there, also with nothing to say: the rows below never move when it comes and goes
+				const note = findNote(live) || '';
+				listCol.append(el('div', { class: `ml-find${live.busy && !live.slow ? ' is-busy' : ''}${live.error ? ' is-err' : ''}` }, [
+					live.error ? icon(find.offline() ? 'offline' : 'alert', 15) : null,
+					el('span', { class: 'ml-grow', text: note }),
+					live.error ? el('button', { type: 'button', class: 'btn btn-sec btn-xs', text: t('mail.retry'), on: { click: () => find.retry() } }) : null,
+				]));
+			} else if (v.kind === 'search' && S.remote) listCol.append(el('div', { class: 'ml-note', text: t('mail.search.remote') }));
 			listCol.classList.toggle('is-selecting', !!S.sel);
 			if (S.sel) listCol.append(selBar(head.title));
 			if (lineMode()) {
@@ -1135,9 +1295,16 @@
 			} else if (S.listError && !S.items.length) {
 				rows.append(el('div', { class: 'ml-empty' }, [el('p', { class: 'ml-p', text: S.listError }), el('button', { type: 'button', class: 'btn btn-sec', text: t('mail.retry'), on: { click: () => loadList() } })]));
 			} else if (!S.items.length) {
-				rows.append(el('div', { class: 'ml-empty' }, [el('p', { class: 'ml-p', text: S.loading ? t('mail.loading') : (v.kind === 'search' ? t('mail.search.none') : t('mail.empty')) })]));
+				rows.append(el('div', { class: 'ml-empty' }, [el('p', { class: 'ml-p', text: live ? (live.error ? '' : t(live.busy ? 'mail.search.goingLong' : 'mail.search.noneLive')) : S.loading ? t('mail.loading') : (v.kind === 'search' ? t('mail.search.none') : t('mail.empty')) })]));
 			}
-			for (const m of S.items) rows.append(rowEl(m));
+			let part = 'own';
+			for (const m of S.items) {
+				// the hits of the texts and of the providers below a line of their own: no row above moves
+				const now = live ? live.part.get(m.id) || part : 'own';
+				if (now !== part && now !== 'own') rows.append(el('div', { class: 'ml-find-part', role: 'presentation', text: t(now === 'far' ? 'mail.search.partFar' : 'mail.search.partText') }));
+				part = now;
+				rows.append(rowEl(m));
+			}
 			if (S.next) {
 				const more = el('button', { type: 'button', class: 'btn btn-ghost btn-sm ml-more', text: S.loading ? t('mail.loading') : t('mail.more'), disabled: S.loading || null, on: { click: () => loadList({ more: true }) } });
 				rows.append(more);
@@ -1217,9 +1384,9 @@
 				unread,
 				pick,
 				el('span', { class: 'ml-row-main' }, [
-					el('span', { class: 'ml-row-l1' }, [el('span', { class: 'ml-row-from', text: MS.senderName(m.from, t) }), m.threadCount > 1 && S.me && S.me.settings.threads ? el('span', { class: 'ml-row-n', text: String(m.threadCount) }) : null, el('span', { class: 'ml-row-time', text: MS.timeLabel(m.date, now, lang(), t) })]),
-					el('span', { class: 'ml-row-subj' }, [m.invite ? el('span', { class: `ml-row-inv is-${m.invite}`, text: t(`mail.cal.label.${m.invite}`) }) : null, el('span', { text: m.subject || t('mail.noSubject') })]),
-					el('span', { class: 'ml-row-snip', text: m.snippet || '' }),
+					el('span', { class: 'ml-row-l1' }, [rowText('ml-row-from', MS.senderName(m.from, t)), m.threadCount > 1 && S.me && S.me.settings.threads ? el('span', { class: 'ml-row-n', text: String(m.threadCount) }) : null, el('span', { class: 'ml-row-time', text: MS.timeLabel(m.date, now, lang(), t) })]),
+					el('span', { class: 'ml-row-subj' }, [m.invite ? el('span', { class: `ml-row-inv is-${m.invite}`, text: t(`mail.cal.label.${m.invite}`) }) : null, rowText('', m.subject || t('mail.noSubject'))]),
+					rowText('ml-row-snip', m.hit || m.snippet || ''),
 					m.ai && m.ai.summary && has('ai') ? el('span', { class: 'ml-row-ai' }, [icon('spark', 12), el('span', { text: m.ai.summary })]) : null,
 				]),
 				el('span', { class: 'ml-row-side' }, [
@@ -1308,6 +1475,17 @@
 			const set = new Set(ids);
 			const i = S.items.findIndex((m) => set.has(m.id));
 			S.items = S.items.filter((m) => !set.has(m.id));
+			if (S.view.kind === 'search') {
+				find.drop(ids);
+				// forgotten too, so that „Rückgängig“ brings them back with the next look (refresh)
+				for (const id of ids) find.state.part.delete(id);
+				// the list that waits behind the search too, with its ticks and its open mail: nothing there may mean a mail that is gone
+				if (back) {
+					back.items = back.items.filter((m) => !set.has(m.id));
+					back.sel = MB.without(back.sel, ids);
+					if (set.has(back.selectedId)) back.selectedId = null;
+				}
+			}
 			S.sel = MB.without(S.sel, ids);
 			if (set.has(S.selectedId)) {
 				const next = S.items[Math.min(i, S.items.length - 1)];
