@@ -1124,6 +1124,8 @@
 				if (!st.on || S.view.kind !== 'search') return;
 				S.view.q = st.q;
 				const key = JSON.stringify([st.q, st.filter]);
+				// other words: the question belonged to the hits of before (one that is open stays until it is left)
+				if (ask && S.pane !== 'ask' && findShown !== key) ask = null;
 				if (st.settled && findShown !== key) { findShown = key; S.resetScroll = true; S.seenIds = new Set(); S.newAbove = []; S.sel = null; }
 				S.items = st.items;
 				S.next = st.next;
@@ -1213,6 +1215,7 @@
 			ki = null;
 			kiNote = null;
 			kiButton();
+			endAsk();
 		}
 
 		/** An account or a filter in the search: the same words anew. */
@@ -1267,6 +1270,156 @@
 		}
 
 		function focusEdit() { const i = listCol.querySelector('.ml-ki-edit input'); if (i) { i.focus(); if (i.type === 'text') i.select(); } }
+
+		// ── „Antwort aus den Treffern“: a question, answered by the AI from mails the person ticks ──
+
+		// { question, picks: [{ m, on, ok }], state: 'form' | 'busy' | 'done', note: text key | null, result, seq }
+		let ask = null;
+		let askSeq = 0;
+		const ASK_SHOWN = 10;
+		const askMax = () => (has('aiSearch') && S.me && S.me.aiSearch ? S.me.aiSearch.answerMax : 0);
+		const receivers = () => (S.me && S.me.aiSearch ? S.me.aiSearch.recipients : null);
+
+		/** The button above the hits: a new question, or back to the one that is there. */
+		function askButton() {
+			if (!askMax() || !find.state.settled || find.state.error || !S.items.length) return null;
+			return el('div', { class: 'ml-ask-row' }, [el('button', { type: 'button', class: 'btn btn-sec btn-sm ml-ask-go', on: { click: () => openAsk() } }, [icon('spark', 14), el('span', { text: t(ask && ask.state !== 'form' ? 'mail.search.ask.back' : 'mail.search.ask.open') })])]);
+		}
+
+		async function openAsk() {
+			if (S.compose && S.pane === 'compose' && !(await leaveCompose())) return;
+			if (!ask) {
+				const allowed = new Set(S.me.aiSearch.accounts);
+				let n = 0;
+				// the first hits, without advertising and newsletters (Sonstige); nothing of an account the AI may not read
+				const picks = S.items.slice(0, ASK_SHOWN).map((m) => { const ok = allowed.has(m.accountId); const on = ok && m.tab !== 'other' && n < askMax(); if (on) n++; return { m, ok, on }; });
+				const q = searchIn.value.trim();
+				ask = { question: q.includes('?') ? q.slice(0, 300) : '', picks, state: 'form', note: null, result: null, seq: 0 };
+			}
+			S.pane = 'ask';
+			renderPane();
+			const input = pane.querySelector('.ml-ask-in');
+			if (input) input.focus();
+		}
+
+		function endAsk() {
+			ask = null;
+			if (S.pane === 'ask') { S.pane = S.read ? 'read' : 'empty'; renderPane(); }
+		}
+
+		const askReason = (r) => {
+			const d = (r && r.detail) || {};
+			if (r && r.code === 'recipients_changed') return 'mail.search.ask.changed';
+			if (r && r.code === 'ai_unavailable' && d.reason === 'budget') return 'mail.search.ask.budget';
+			if (r && r.code === 'rate_limited') return 'mail.search.ask.hour';
+			if (r && r.code === 'busy') return 'mail.search.ask.busy';
+			if (r && r.code === 'ai_off') return 'mail.search.ask.off';
+			if (r && r.code === 'not_found') return 'mail.search.ask.gone';
+			if (r && r.code === 'unreachable') return 'mail.search.ask.noText';
+			return 'mail.search.ask.down';
+		};
+
+		/** Sends the ticked mails — only from the button that says so, with the receivers shown above it. */
+		async function sendAsk() {
+			const A = ask;
+			const picks = A.picks.filter((p) => p.on);
+			if (A.state !== 'form' || !picks.length || [...A.question.trim()].length < 3) return;
+			const seq = A.seq = ++askSeq;
+			Object.assign(A, { state: 'busy', note: null, result: null, sent: picks.map((p) => p.m) });
+			renderPane();
+			const r = await call(api.answerFromMails({ question: A.question.trim(), ids: picks.map((p) => p.m.id), to: A.to }));
+			if (ask !== A || A.seq !== seq) return;
+			if (r && r.ok) Object.assign(A, { state: 'done', result: r });
+			else {
+				Object.assign(A, { state: 'form', note: askReason(r) });
+				// another provider, a switch turned: what the form says must be true again
+				if (r && (r.code === 'recipients_changed' || r.code === 'ai_off')) await loadMe();
+				if (ask !== A) return;
+				if (!askMax()) { endAsk(); renderList(); return; }
+				const allowed = new Set(S.me.aiSearch.accounts);
+				for (const p of A.picks) { p.ok = allowed.has(p.m.accountId); p.on = p.on && p.ok; }
+			}
+			if (S.pane === 'ask') renderPane();
+			renderList();
+		}
+
+		const mailsN = (n, key) => t(`${key}.${n === 1 ? 'one' : 'other'}`, { count: n });
+
+		function renderAsk() {
+			const A = ask;
+			// what stands on the page is what sendAsk tells the server: another receiver gets nothing
+			A.to = receivers();
+			const w = MA.who(A.to);
+			const who = w.kind === 'named' ? w.names.map((n) => n || t('mail.search.ki.home')).join(t('mail.search.ki.or')) : '';
+			const box = el('div', { class: 'ml-ask' }, [el('div', { class: 'ml-ask-head' }, [
+				el('button', { type: 'button', class: 'ml-ib', title: t('mail.search.ask.close'), 'aria-label': t('mail.search.ask.close'), on: { click: () => { S.pane = S.read ? 'read' : 'empty'; renderPane(); searchIn.focus(); } } }, [icon('back', 18)]),
+				el('h2', { class: 'ml-read-subj', text: t('mail.search.ask.open') }),
+			])]);
+			pane.append(box);
+			if (A.state === 'done') {
+				box.append(el('div', { class: 'ml-ask-q' }, [el('p', { class: 'ml-ask-said', text: A.question }), el('button', { type: 'button', class: 'btn btn-sec', text: t('mail.search.ask.again'), on: { click: () => { A.state = 'form'; A.note = null; renderPane(); const i = pane.querySelector('.ml-ask-in'); if (i) { i.focus(); i.select(); } } } })]));
+				renderAnswer(box, A);
+				return;
+			}
+			const busy = A.state === 'busy';
+			const input = el('input', { type: 'text', class: 'ml-input ml-ask-in', maxlength: '300', value: A.question, placeholder: t('mail.search.ask.placeholder'), 'aria-label': t('mail.search.ask.question'), disabled: busy || null });
+			const go = el('button', { type: 'button', class: 'btn btn-pri ml-ask-send', on: { click: () => sendAsk() } });
+			const count = () => A.picks.filter((p) => p.on).length;
+			const list = el('div', { class: 'ml-ask-list', role: 'group', 'aria-label': t('mail.search.ask.which') });
+			const follow = () => {
+				const n = count();
+				go.textContent = n ? mailsN(n, w.kind === 'home' ? 'mail.search.ask.goHome' : 'mail.search.ask.go') : t('mail.search.ask.goNone');
+				go.disabled = busy || !n || [...A.question.trim()].length < 3;
+				for (const [i, c] of [...list.querySelectorAll('.ml-ask-pick')].entries()) { const p = A.picks[i]; c.disabled = busy || !p.ok || (!p.on && n >= askMax()); }
+			};
+			input.addEventListener('input', () => { A.question = input.value; follow(); });
+			for (const p of A.picks) {
+				const c = el('input', { type: 'checkbox', class: 'ml-check ml-ask-pick' });
+				c.checked = p.on;
+				c.addEventListener('change', () => { p.on = c.checked; follow(); });
+				list.append(el('label', { class: `ml-ask-mail${p.ok ? '' : ' is-off'}` }, [c, el('span', { class: 'ml-ask-tx' }, [el('span', { text: MS.senderName(p.m.from, t) }), el('span', { class: 'ml-sub', text: p.ok ? p.m.subject || t('mail.noSubject') : t('mail.search.ask.excluded') })]), el('span', { class: 'ml-sub', text: MS.timeLabel(p.m.date, Date.now(), lang(), t) })]));
+			}
+			box.append(...[
+				input,
+				A.note ? el('div', { class: 'ml-banner is-warn', role: 'alert' }, [icon('alert', 15), el('span', { class: 'ml-grow', text: t(A.note) })]) : null,
+				el('div', { class: 'ml-card' }, [
+					el('div', { class: 'ml-ask-h', text: t(w.kind === 'home' ? 'mail.search.ask.whichHome' : 'mail.search.ask.which') }),
+					list,
+					el('div', { class: 'ml-ask-warn' }, [icon('shield', 17), el('span', { text: w.kind === 'home' ? t('mail.search.ask.warnHome') : w.kind === 'named' ? t('mail.search.ask.warnNamed', { who }) : t('mail.search.ask.warn') })]),
+					busy ? el('div', { class: 'ml-find is-busy' }, [el('span', { class: 'ml-grow', text: mailsN(count(), 'mail.search.ask.working') })]) : null,
+					el('div', { class: 'ml-ask-act' }, [go]),
+				]),
+			].filter(Boolean));
+			follow();
+		}
+
+		/** The answer: plain text with the number of its mail; only the mails can be clicked. */
+		function renderAnswer(box, A) {
+			const r = A.result;
+			const home = MA.who(r.recipients).kind === 'home';
+			const sources = [];
+			const no = (id) => { let i = sources.findIndex((s) => s.id === id); if (i < 0) { sources.push({ id, m: A.sent.find((m) => m.id === id), quotes: [] }); i = sources.length - 1; } return i; };
+			const text = el('p', { class: 'ml-ai-sum' });
+			for (const s of r.answer || []) {
+				const i = no(s.source);
+				if (!sources[i].quotes.includes(s.quote)) sources[i].quotes.push(s.quote);
+				text.append(document.createTextNode(s.text), el('sup', { class: 'ml-ask-no', text: String(i + 1) }), document.createTextNode(' '));
+			}
+			box.append(el('div', { class: 'ml-card ml-ai' }, [
+				el('div', { class: 'ml-ai-h' }, [icon('spark', 14), el('span', { text: t('mail.search.ask.answer') })]),
+				r.answer ? text : el('p', { class: 'ml-ai-sum', text: t('mail.search.ask.none') }),
+				r.answer && r.dropped ? el('p', { class: 'ml-note', text: t('mail.search.ask.dropped') }) : null,
+				el('p', { class: 'ml-note', text: t(r.answer ? 'mail.search.ask.careful' : 'mail.search.ask.noneHint') }),
+			]));
+			if (sources.length) {
+				box.append(el('div', { class: 'ml-card' }, [el('div', { class: 'ml-ask-h', text: t('mail.search.ask.sources') }), ...sources.map((s, i) => el('button', { type: 'button', class: 'ml-ask-src', on: { click: () => openMessage(s.id) } }, [
+					el('span', { class: 'ml-ask-nr', 'aria-hidden': 'true', text: String(i + 1) }),
+					el('span', { class: 'ml-ask-tx' }, [el('span', { text: (s.m && s.m.subject) || t('mail.noSubject') }), ...s.quotes.map((q) => el('span', { class: 'ml-sub', text: `${s.m ? MS.senderName(s.m.from, t) : ''}: „${q}“` }))]),
+					el('span', { class: 'ml-sub', text: s.m ? MS.timeLabel(s.m.date, Date.now(), lang(), t) : '' }),
+				]))]));
+			}
+			box.append(el('p', { class: 'ml-note', text: `${mailsN(r.sent, home ? 'mail.search.ask.sentHome' : 'mail.search.ask.sent')}${r.answer ? ` ${t('mail.search.ask.used', { count: sources.length })}` : ''}` }));
+		}
 
 		/** One chip's form: words (one of them is enough) or the two days. Enter takes it, Esc leaves it. */
 		function kiEdit(id) {
@@ -1413,6 +1566,8 @@
 					live.error ? el('button', { type: 'button', class: 'btn btn-sec btn-xs', text: t('mail.retry'), on: { click: () => find.retry() } }) : null,
 				]));
 			} else if (v.kind === 'search' && S.remote) listCol.append(el('div', { class: 'ml-note', text: t('mail.search.remote') }));
+			const askRow = live ? askButton() : null;
+			if (askRow) listCol.append(askRow);
 			listCol.classList.toggle('is-selecting', !!S.sel);
 			if (S.sel) listCol.append(selBar(head.title));
 			if (lineMode()) {
@@ -2193,6 +2348,7 @@
 			pane.hidden = false;
 			if (S.pane === 'compose' && S.compose) { renderCompose(); return; }
 			if (S.pane === 'sender' && S.sender) { renderSender(); return; }
+			if (S.pane === 'ask' && ask) { renderAsk(); return; }
 			if (S.pane !== 'read' || !S.read) {
 				pane.append(el('div', { class: 'ml-empty ml-pane-empty' }, [icon('mail', 34, '1.6'), el('p', { class: 'ml-p', text: t('mail.pickOne') })]));
 				return;

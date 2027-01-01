@@ -912,3 +912,28 @@
 .ml-ki-day { display: flex; flex-direction: column; gap: 2px; flex: 1 1 118px; min-width: 0; }
 .ml-ki-go:focus-visible, .ml-ki-val:focus-visible, .ml-ki-x:focus-visible, .ml-ki-add:focus-visible, .ml-ki-reset:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
 .ml-ki-card .ml-note { color: var(--muted); }
+
+/* „Antwort aus den Treffern“: the question, the mails that go to the AI, the answer with its mails */
+.ml-ask-row { display: flex; padding: 2px 16px 8px; }
+.ml-ask-go { gap: 6px; }
+.ml-ask-go svg { color: var(--acc-t); }
+.ml-ask { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 20px; }
+.ml-ask > * { flex-shrink: 0; }
+.ml-ask-head { display: flex; align-items: center; gap: 8px; }
+.ml-ask-q { display: flex; align-items: center; gap: 10px; }
+.ml-ask-said { flex: 1; margin: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); overflow-wrap: anywhere; }
+.ml-ask-h { font-size: 12px; font-weight: 600; color: var(--acc-t); }
+.ml-ask-list { display: flex; flex-direction: column; gap: 6px; }
+.ml-ask-mail, .ml .ml-ask-src { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); color: var(--text); font-size: 13.5px; text-align: left; cursor: pointer; }
+.ml-ask-mail.is-off { opacity: .6; cursor: default; }
+.ml .ml-ask-src:hover { border-color: var(--line2); }
+.ml .ml-ask-src:focus-visible, .ml-ask-mail:focus-within { outline: 2px solid var(--info); outline-offset: 1px; }
+.ml-ask-tx { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ml-ask-nr { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 6px; background: var(--acc-bg); color: var(--acc-t); font-size: 12px; font-weight: 700; }
+.ml-ask-no { padding-left: 2px; font-size: 11px; font-weight: 700; color: var(--acc-t); }
+.ml-ask-warn { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--info-bg); font-size: 13px; line-height: 1.5; }
+.ml-ask-warn svg { flex-shrink: 0; margin-top: 1px; color: var(--info); }
+.ml-ask-act { display: flex; justify-content: flex-end; }
+.ml-ask .ml-find { padding: 0; }
+.ml-ask .ml-note { color: var(--muted); }
+.ml .ml-ask-send { color: var(--acc-on); }
