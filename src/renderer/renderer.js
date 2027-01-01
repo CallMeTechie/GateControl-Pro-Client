@@ -313,6 +313,7 @@ const el = {
 	heroErrorText:   $('#hero-error-text'),
 	connectBtn:      $('#connect-btn'),
 	disconnectBtn:   $('#disconnect-btn'),
+	cancelBtn:       $('#cancel-btn'),
 	portalBtn:       $('#portal-btn'),
 	statHandshake:   $('#stat-handshake'),
 	statSince:       $('#stat-since'),
@@ -578,9 +579,18 @@ function updateUI() {
 	el.connSub.textContent = connected ? formatDuration(connectedSeconds()) : '';
 	setSwitch(el.connSwitch, cs === 'connected' || cs === 'connecting');
 	// Always-on policy: no manual disconnect
-	const disconnectLocked = !!policyState.locks.disconnect && cs === 'connected';
-	el.connSwitch.disabled = cs === 'connecting' || disconnectLocked;
-	el.connSwitch.title = disconnectLocked ? t('policy.disconnectLocked') : '';
+	const disconnectLocked = !!policyState.locks.disconnect && (cs === 'connected' || cs === 'connecting');
+	el.connSwitch.disabled = disconnectLocked;
+	el.connSwitch.title = disconnectLocked ? t('policy.disconnectLocked') : cs === 'connecting' ? t('action.cancel') : '';
+	el.cancelBtn.disabled = disconnectLocked;
+	el.cancelBtn.title = disconnectLocked ? t('policy.disconnectLocked') : '';
+	const turnsOff = cs === 'connected' || cs === 'connecting';
+	if (turnsOff !== switchTurnsOff) { switchTurnsOff = turnsOff; switchSince = performance.now(); }
+	// no VPN and the kill switch goes on blocking: cancelling lifts that, unless the policy prescribes the one or the other
+	const blocked = !turnsOff && !!state.blocking;
+	const cancelLifts = policyState.policy?.killSwitch !== 'required' && !policyState.locks.disconnect;
+	for (const b of $$('.hero-unblock')) b.hidden = !(blocked && cancelLifts);
+	const blockedText = blocked ? t(cancelLifts ? 'ui.hero.blockedCancel' : 'ui.hero.blocked') : '';
 	el.disconnectBtn.disabled = disconnectLocked;
 	el.disconnectBtn.title = disconnectLocked ? t('policy.disconnectLocked') : '';
 
@@ -594,8 +604,8 @@ function updateUI() {
 	el.statusLabel.textContent = titles[cs];
 	el.heroSub.textContent = cs === 'connected' ? t('ui.hero.subProtected')
 		: cs === 'connecting' ? t('ui.hero.subConnecting')
-		: cs === 'error' ? ''
-		: t('ui.hero.subOff');
+		: cs === 'error' ? blockedText
+		: blockedText || t('ui.hero.subOff');
 	el.heroErrorText.textContent = cs === 'error' ? (state.error || '') : '';
 
 	// Stats
@@ -654,19 +664,31 @@ async function doConnect() {
 	await tunnel.connect();
 }
 
+// What a button does changes under the pointer, between connecting and cancelling / disconnecting. The second click of a double
+// click, and one that comes right after the change, still meant what was there before.
+const SETTLE_MS = 700;
+let switchTurnsOff = null;
+let switchSince = 0;
+/** detail: 0 from the keyboard, 2 and more in a double click */
+const meant = (e) => e.detail === 0 || (e.detail === 1 && performance.now() - switchSince >= SETTLE_MS);
+
 async function doDisconnect() {
 	await tunnel.disconnect();
 }
 
-el.connectBtn.addEventListener('click', doConnect);
-$('#retry-btn').addEventListener('click', doConnect);
+el.connectBtn.addEventListener('click', (e) => { if (meant(e)) doConnect(); });
+$('#retry-btn').addEventListener('click', (e) => { if (meant(e)) doConnect(); });
 $('#services-connect-btn').addEventListener('click', doConnect);
-el.disconnectBtn.addEventListener('click', doDisconnect);
-el.connSwitch.addEventListener('click', () => {
+el.disconnectBtn.addEventListener('click', (e) => { if (meant(e)) doDisconnect(); });
+el.cancelBtn.addEventListener('click', (e) => { if (meant(e)) doDisconnect(); });
+for (const b of $$('.hero-unblock')) b.addEventListener('click', doDisconnect);
+el.connSwitch.addEventListener('click', (e) => {
+	if (!meant(e)) return;
 	const cs = connState();
-	if (cs === 'connecting') return;
-	if (cs === 'connected') doDisconnect(); else doConnect();
+	if (cs === 'connected' || cs === 'connecting') doDisconnect(); else doConnect();
 });
+// a key held down counts once
+for (const b of [el.connectBtn, $('#retry-btn'), el.disconnectBtn, el.cancelBtn, el.connSwitch]) b.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); });
 
 // ── Portal Button ───────────────────────────────────────
 function togglePortalBtn() {

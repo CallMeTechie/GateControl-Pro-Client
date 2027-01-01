@@ -88,6 +88,7 @@ function registerProIpc(ipcMain, ctx) {
 
     // ── Pro overrides of core channels ─────────────────────
     // disconnect and connect as one: who disconnects meanwhile wins
+    'tunnel:status': () => ctx.connectionState(),
     'tunnel:reconnect': () => ctx.restartTunnel(),
     // Renderer expects the raw server answer (vpnDns) and combines it with
     // dns:check-system itself.
