@@ -882,3 +882,12 @@
 .ml-linebar .ml-tabs { padding: 0; border-bottom: 0; }
 .ml-linebar .ml-tab { flex: none; padding: 0 16px; }
 .ml-linebar .ml-filters { padding: 0 0 6px; margin-left: auto; }
+
+/* ── Live search: the words found, what it is doing, the hits of the texts and the providers ── */
+.ml-hit { background: transparent; color: var(--acc-t); font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+.ml-find { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 6px 16px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.ml-find.is-busy::before { content: ''; width: 12px; height: 12px; flex-shrink: 0; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--acc); animation: gcspin 1s linear infinite; }
+.ml-find.is-err { margin: 4px 16px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--text); }
+.ml-find.is-err svg { color: var(--warn); flex-shrink: 0; }
+.ml-find-part { padding: 12px 16px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .ml-find.is-busy::before { animation: none; } }
