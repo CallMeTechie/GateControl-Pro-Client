@@ -84,6 +84,20 @@ describe('autostart task (Pro)', () => {
     assert.ok(log.lines.includes('info Autostart disabled'));
   });
 
+  it('portable app: no task is made, an old one of its own goes', async () => {
+    const calls = [];
+    const log = logDouble();
+    const set = createAutostart({
+      autostartTask, env: {}, getExePath: () => EXE, installed: () => false, isInstalledExe: (f) => f.startsWith('C:\\Program Files'),
+      execFile: async (file, args) => { calls.push(args[0]); return { stdout: '<Command>C:\\Users\\a\\AppData\\Local\\Temp\\x\\GateControl.exe</Command>' }; },
+      log,
+    });
+    await set(true);
+    await set(false);
+    assert.deepEqual(calls, ['/Query', '/Delete', '/Query', '/Delete']);
+    assert.ok(log.lines.includes('info Autostart removed (portable app)'));
+  });
+
   it('XML rejected: the old registration keeps the autostart working', async () => {
     const programData = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-programdata-'));
     const calls = [];

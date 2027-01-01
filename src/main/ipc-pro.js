@@ -107,6 +107,8 @@ function registerProIpc(ipcMain, ctx) {
       return enabled;
     },
 
+    'autostart:state': () => ({ available: ctx.autostartAvailable ? ctx.autostartAvailable() !== false : true }),
+
     // ── Pro-only channels ──────────────────────────────────
     'dns:check-system': () => ctx.checkSystemDns(),
     // Short device ID (first 8 hex) for Settings → About; never the full value.
