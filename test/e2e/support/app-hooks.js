@@ -462,6 +462,9 @@ function install({ app, env }) {
   const startChats = RealMessenger.prototype.start;
   RealMessenger.prototype.start = function (...x) { state.messenger = this; return startChats.apply(this, x); };
 
+  const RealRemoteHost = require(coreFile('src/services/remote-host'));
+  const startHost = RealRemoteHost.prototype.start;
+  RealRemoteHost.prototype.start = function (...x) { state.remoteHost = this; return startHost.apply(this, x); };
   const RealNotes = require(coreFile('src/services/notes'));
   const startNotes = RealNotes.prototype.start;
   RealNotes.prototype.start = function (...x) { state.notes = this; return startNotes.apply(this, x); };

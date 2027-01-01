@@ -763,8 +763,15 @@ function renderRemoteHost(s) {
 	$('#ss-desc').textContent = shareOn && scr.status === 'unavailable' ? t('screenShare.unavailable') : t('screenShare.desc');
 	renderScreenSession(scr.session);
 	const panel = $('#rh-panel');
-	panel.hidden = !(s.enabled || shareOn);
+	panel.hidden = !(s.enabled || shareOn || s.stillOpen);
 	if (panel.hidden) return;
+	if (!(s.enabled || shareOn)) { // off, but a rule of a session is still there: only that is said
+		for (const id of ['#rh-status-row', '#rh-code-row', '#rh-open-row']) $(id).hidden = true;
+		$('#rh-warn-row').hidden = false;
+		setText($('#rh-warn'), t('remoteHost.stillOpen'));
+		return;
+	}
+	$('#rh-status-row').hidden = false;
 	let text;
 	if (s.status === 'ready') text = t(!s.enabled ? 'screenShare.statusReady' : (s.shareMode === 'open' && s.allowOpen ? 'remoteHost.status.readyOpen' : 'remoteHost.status.ready'));
 	else if (s.status === 'error') text = t('remoteHost.status.error', { code: s.error || '?' });
@@ -780,8 +787,8 @@ function renderRemoteHost(s) {
 	setSwitch($('#rh-open-toggle'), s.shareMode === 'open' && s.allowOpen);
 	$('#rh-open-toggle').disabled = !s.allowOpen;
 	$('#rh-open-desc').textContent = s.allowOpen ? t('remoteHost.openDesc') + (shareOn ? ' ' + t('screenShare.openNote') : '') : t('remoteHost.openLocked');
-	$('#rh-warn-row').hidden = !(s.enabled && registered && s.builtInOpen === true);
-	$('#rh-warn').textContent = t('remoteHost.builtInOpen');
+	$('#rh-warn-row').hidden = !(s.stillOpen || (s.enabled && registered && s.builtInOpen === true));
+	setText($('#rh-warn'), t(s.stillOpen ? 'remoteHost.stillOpen' : 'remoteHost.builtInOpen'));
 }
 
 /** Stage 7: the running session of "Bildschirm teilen" — who, how, since when; "Nur ansehen" and "Beenden". */

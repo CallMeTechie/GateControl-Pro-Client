@@ -182,29 +182,32 @@ test('the answer does not get through: it is said, and the question stays', asyn
   await expect(page.locator('#waiting-banner')).toBeVisible();
 });
 
-test('another access while the question is shown: it closes, its answer counts for nothing, the new one comes', async ({ launchApp, mock }) => {
+test('another access while the question is shown: it closes, its answer counts for nothing, the new one is on the overview', async ({ launchApp, mock }) => {
   const { app, page } = await launchApp();
   await setupWithApiKey(page, mock);
   await german(page);
   const seen = await app.evaluate(async ({ dialog }) => {
     const e = globalThis.__gcE2E;
     const out = { shown: [], answered: [] };
+    e.seen = out;
     e.notes.answerLeft = (id, yes) => { out.answered.push([id, yes]); if (id !== 'new') return false; e.notes.emit('question', null); return true; };
     const q = (id) => ({ id, count: 1, was: 'Max Muster', now: 'Jenny Muster', why: 'name' });
     dialog.showMessageBox = (_win, o) => new Promise((resolve) => {
       out.shown.push(o.message);
-      if (out.shown.length === 1) {
-        o.signal.addEventListener('abort', () => resolve({ response: o.cancelId }));
-        setTimeout(() => e.notes.emit('question', q('new')), 50);
-      } else resolve({ response: 0 });
+      // a click that comes together with the change: the first answer is given to a question that is gone
+      if (out.shown.length === 1) o.signal.addEventListener('abort', () => resolve({ response: 0 }));
+      else resolve({ response: 0 });
+      if (out.shown.length === 1) setTimeout(() => e.notes.emit('question', q('new')), 50);
     });
     e.notes.emit('question', q('old'));
     e.notes.emit('ask', q('old'));
     e.clickToast('wartet');
-    for (let i = 0; i < 100 && !out.answered.length; i++) await new Promise((r) => { setTimeout(r, 50); });
-    return out;
+    await new Promise((r) => { setTimeout(r, 1000); });
+    return { shown: out.shown.length, answered: out.answered };
   });
-  expect([seen.shown.length, seen.answered]).toEqual([2, [['new', true]]]);
+  expect(seen).toEqual({ shown: 1, answered: [] });
+  await page.locator('#waiting-show').click();
+  await expect.poll(() => app.evaluate(() => globalThis.__gcE2E.seen.answered)).toEqual([['new', true]]);
 });
 
 test('Ordner sichern: its folder in Drive was moved to another area: it stands still and asks with its name', async ({ launchApp, mock }, ti) => {

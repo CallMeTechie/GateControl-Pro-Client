@@ -62,6 +62,7 @@ let DriveStreamService;
 let MediaService, MediaStore, MediaStreamService, MediaServerSources, MediaCastReceiver;
 let VaultService, windowsHello, windowsOcr, setupVaultQuick;
 let GateDropService, gatedropShell, setupGateDrop;
+let accessOf;
 let createDriveOnDemand, driveOnDemandExePath, parseDriveActionArgv, drivePathsOverlap;
 let getMachineFingerprint, collectSupportBundle, shortDeviceId, withDeviceId;
 let installWindowGuard, autostartTask, createAutostart;
@@ -93,6 +94,7 @@ try {
   ({ setupRemoteHost } = require('./remote-host'));
   ({ setupScreenBar } = require('./screen-bar'));
   ({ setupTerminal } = require('./terminal'));
+  ({ accessOf } = require('./access'));
   // Medien: no sleep while a film plays (the player of the page says playing / paused / stopped)
   ({ createMediaAwake } = require('./media-awake'));
 
@@ -369,6 +371,7 @@ const proSchema = {
     type: 'object',
     properties: {
       screenShare: { type: 'boolean', default: false },
+      owner: { type: ['object', 'null'] }, // for whom the switches of this PC are on (core RemoteHost)
     },
     default: {},
   },
@@ -845,7 +848,10 @@ function unsentChanged(kind, q) {
   broadcastState(tunnelStatus());
 }
 
-/** Asks what is open, one after the other. An answer counts only for the question that was shown (core); "Später" leaves it open. */
+/**
+ * Asks what is open, one after the other. An answer counts only for the question that was shown (core); "Später" leaves it open.
+ * Another access meanwhile: the question closes, and the next one is not opened under the mouse – the overview has it.
+ */
 async function showUnsent() {
   showWindow();
   if (unsentDialog) return;
@@ -863,7 +869,8 @@ async function showUnsent() {
         message: t('ui.unsent.question', { what }),
         detail: [t({ installation: 'ui.unsent.installation', number: 'ui.unsent.number', name: 'ui.unsent.names' }[q.why] || 'ui.unsent.unknown', { was: q.was, now: q.now }), t(kind === 'notes' ? 'ui.unsent.dropped' : 'ui.unsent.quit')].join('\n\n'),
       });
-      if (response === 2 || !(await answer[kind](q.id, response === 0))) later.add(q.id);
+      if (unsentDialog.abort.signal.aborted || (response !== 2 && !(await answer[kind](q.id, response === 0)))) break;
+      if (response === 2) later.add(q.id);
     }
   } catch (err) {
     log.warn(`What waited could not be settled: ${err.message}`);
@@ -1799,6 +1806,13 @@ function initializeServices() {
     remoteHost = setupRemoteHost && core.RemoteHost ? setupRemoteHost({
       core, apiClient, log, store, notificationCenter: notifications?.notificationCenter, remoteDesktop,
       getMainWindow: () => mainWindow, showWindow, appVersion: require('../../package.json').version,
+      // set up anew, and it is not certain that it is the same person: the switches are off, said once
+      onSwitchedOff: ({ rdp, screen: shared }) => {
+        broadcastState(tunnelStatus());
+        notify(t(rdp && shared ? 'remoteHost.switchedOffBoth' : rdp ? 'remoteHost.switchedOffRdp' : 'remoteHost.switchedOffScreen'), {
+          title: t('remoteHost.switchedOffTitle'), force: true, onClick: () => { showWindow(); mainWindow?.webContents.send('navigate', 'settings'); },
+        });
+      },
       electron: e2e ? null : { BrowserWindow, desktopCapturer, screen, session, powerMonitor }, bar: screenBar,
     }) : null;
   } catch (err) {
@@ -2002,13 +2016,15 @@ async function checkSystemDns() {
 // validated config imports, setup codes incl. setup QR, https-only server
 // setup, http(s)-only shell:open-external); Pro adds/overrides the rest.
 function registerIpcHandlers() {
-  // Another server or token (only after a setup that worked): remote desktops belong to the access before. Terminal and files: ./terminal.js. The same access set up once more: they stay.
-  const accessNow = () => `${store.get('server.url', '')}\n${store.get('server.apiKey', '')}`;
+  // Another server or token (only after a setup that worked): remote desktops and what this PC shares belong to the access
+  // before. Terminal and files: ./terminal.js. The same access set up once more: they stay.
+  const accessNow = () => accessOf(store);
   let access = accessNow();
   const endSessionsOfBefore = () => {
     if (accessNow() === access) return;
     access = accessNow();
     try { rdpManager?.serverChanged(); } catch (err) { log.error(`The remote desktops of the access before: ${err.message}`); }
+    Promise.resolve().then(() => remoteHost?.serverChanged()).catch((err) => log.error(`What this PC shared for the access before: ${err.message}`));
   };
   const ctx = {
     openedDir: openedDirOf,
@@ -2521,7 +2537,9 @@ app.on('before-quit', (e) => {
   // gc-drive-sync.exe beenden (endet sonst mit dem Prozess über --parent-pid).
   driveOnDemand?.stop().catch(() => {});
   // Fernzugriff: a running "Bildschirm teilen" ends (input stops, bye), the bar and the capture window go.
-  try { remoteHost?.stop(); } catch (err) { log.warn('Remote host stop failed:', err.message); }
+  // the rules of its sessions: closed before the app is gone
+  let rulesClosed = null;
+  try { if (remoteHost?.holdsRules()) rulesClosed = remoteHost.stop(); else remoteHost?.stop(); } catch (err) { log.warn('Remote host stop failed:', err.message); }
   // the SSH sessions say bye (their tmux keeps running on the devices), the terminal window goes
   try { terminal?.stop(); } catch (err) { log.warn('SSH terminal stop failed:', err.message); }
   // Vault: forget the keys, stop timers, release Strg+Alt+P.
@@ -2540,8 +2558,8 @@ app.on('before-quit', (e) => {
     rdpManager.cleanupAll();
   }
 
-  if (!killSwitchSvc?.enabled && !rdpAllowSvc?.enabled && !flow?.busy && !autoConnect?.active && !firewallSteps) return;
+  if (!killSwitchSvc?.enabled && !rdpAllowSvc?.enabled && !flow?.busy && !autoConnect?.active && !firewallSteps && !rulesClosed) return;
   e.preventDefault();
   const timeout = new Promise((resolve) => setTimeout(resolve, 15000));
-  Promise.race([Promise.all([releaseFirewallOnQuit(), releaseRdpOnQuit()]), timeout]).finally(() => app.quit());
+  Promise.race([Promise.all([releaseFirewallOnQuit(), releaseRdpOnQuit(), rulesClosed]), timeout]).finally(() => app.quit());
 });

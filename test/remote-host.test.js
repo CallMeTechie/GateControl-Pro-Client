@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { setupRemoteHost } = require('../src/main/remote-host');
 
-function fakes(status = 'ready') {
+function fakes(status = 'ready', more = {}) {
   const host = new EventEmitter();
   host.st = { enabled: false, status: 'off', code: null, request: null };
   host.status = () => ({ ...host.st });
@@ -20,13 +20,14 @@ function fakes(status = 'ready') {
   host.newCode = async () => {};
   host.enableRdpInWindows = async () => {};
   host.stop = () => {};
+  host.resetForNewServer = async () => { host.resets = (host.resets || 0) + 1; return host.status(); };
   const rdp = { calls: [], enable: async () => rdp.calls.push('enable'), disable: async () => rdp.calls.push('disable'), reconcile: async (o) => { rdp.calls.push(['reconcile', o.wanted]); return o.wanted; } };
   const data = new Map();
   const store = { get: (k, d) => (data.has(k) ? data.get(k) : d), set: (k, v) => data.set(k, v) };
   const sent = [];
   const win = { webContents: { send: (c, p) => sent.push([c, p]) }, isDestroyed: () => false, flashFrame: () => {} };
   let shown = 0;
-  const rh = setupRemoteHost({ core: {}, host, apiClient: {}, log: { warn() {}, info() {} }, store, remoteDesktop: { allow: rdp }, getMainWindow: () => win, showWindow: () => { shown++; } });
+  const rh = setupRemoteHost({ core: {}, host, apiClient: {}, log: { warn() {}, info() {} }, store, remoteDesktop: { allow: rdp }, getMainWindow: () => win, showWindow: () => { shown++; }, ...more });
   return { host, rdp, store, sent, rh, shown: () => shown };
 }
 
@@ -66,4 +67,35 @@ test('start: the old rule only without the plugin; the request opens the window;
   assert.deepEqual(a.host.decided, ['rq_abcdefghij', 'allow', 'view']);
   await a.rh.channels['remote-host:share'](null, 'open');
   assert.equal(a.host.mode, 'open');
+});
+
+test('another server or token: the core ends what ran for the one before; switched off is kept and said', async () => {
+  const said = [];
+  const { rh, host, rdp, store } = fakes('unavailable', { onSwitchedOff: (w) => said.push(w) });
+  await rh.toggle(true);
+  store.set('remote.screenShare', true);
+  await rh.serverChanged();
+  assert.deepEqual([host.resets, rdp.calls.at(-1)], [1, 'disable']); // closed for the whole VPN right away
+  host.emit('switchedOff', { rdp: true, screen: true });
+  assert.deepEqual([store.get('tunnel.rdpAllow'), store.get('remote.screenShare'), said], [false, false, [{ rdp: true, screen: true }]]);
+});
+
+test('the old way: a rule that could not be removed is tried again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { rh, rdp } = fakes('unavailable');
+  await rh.toggle(true);
+  const { disable } = rdp;
+  let tries = 0;
+  rdp.disable = async () => { tries++; throw new Error('no'); };
+  await rh.serverChanged();
+  t.mock.timers.tick(15000);
+  await new Promise((r) => { setImmediate(r); });
+  assert.equal(tries, 2);
+  rdp.disable = disable;
+  rdp.calls.length = 0;
+  t.mock.timers.tick(15000);
+  await new Promise((r) => { setImmediate(r); });
+  t.mock.timers.tick(60000);
+  await new Promise((r) => { setImmediate(r); });
+  assert.deepEqual(rdp.calls, ['disable']);
 });

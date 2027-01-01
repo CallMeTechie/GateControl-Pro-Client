@@ -221,6 +221,7 @@ async function startMockServer() {
   }
 
   const tokens = new Set([API_TOKEN]); // the devices set up at this server
+  let person = null; // who is signed in, for GET me/profile
   let redirect = null; // the address it sends every request of the app to
   const server = https.createServer({ cert, key }, (req, res) => {
     const url = new URL(req.url, 'https://127.0.0.1');
@@ -379,6 +380,8 @@ async function startMockServer() {
       }
 
       // Meine Orte (GateControl 1.299): the profile's places and the address search; an older server: 404.
+      // who is signed in (setPerson), for what goes on only with the same person
+      if (req.method === 'GET' && route === 'me/profile' && person) return json(200, { ok: true, user: person });
       if (route.startsWith('me/profile/places') || route.startsWith('me/places/')) {
         if (places && places.handle(req, res, raw)) return undefined;
         return json(404, { ok: false, error: 'Not found' });
@@ -557,6 +560,8 @@ async function startMockServer() {
     requests,
     /** One more device token, as after setting this PC up anew. */
     addToken(token) { tokens.add(token); },
+    /** GET me/profile names this person: { id, name } (null: an older server, 404). */
+    setPerson(p) { person = p; },
     /** The server sends the app to another address from now on (null: answers itself again). */
     setRedirect(origin) { redirect = origin; },
     setUpdate(offer) { update = offer; },

@@ -64,7 +64,8 @@ impl Owner {
         if self.user != now.user {
             return Who::Other;
         }
-        if self.server == now.server && !self.name.is_empty() && self.name == now.name {
+        // war sie bekannt, und der Server nennt sie nicht mehr, kann er neu aufgesetzt sein
+        if self.installation.is_none() && self.server == now.server && !self.name.is_empty() && self.name == now.name {
             Who::Same
         } else {
             Who::Unsure
@@ -223,6 +224,7 @@ mod tests {
         let was = o("s", Some(&a), 1, "Max");
         assert_eq!(was.is(&o("t", Some(&a), 1, "Kim")), Who::Same);
         assert_eq!(was.is(&o("s", Some(&b), 1, "Max")), Who::Unsure);
+        assert_eq!(was.is(&o("s", None, 1, "Max")), Who::Unsure);
         assert_eq!(was.is(&o("s", Some(&b), 1, "Kim")), Who::Other);
         assert_eq!(was.is(&o("t", Some(&b), 1, "Max")), Who::Other);
         assert_eq!(was.is(&o("s", Some(&a), 2, "Max")), Who::Other);

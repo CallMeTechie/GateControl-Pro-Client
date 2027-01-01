@@ -22,6 +22,8 @@
  * :screen-view-only; the switch is kept in the store (remote.screenShare).
  */
 
+const LEGACY_AGAIN_MS = 15000;
+
 /**
  * @param {object} o
  * @param {object} o.core - { RemoteHost, RemoteHostApi } (core)
@@ -35,10 +37,11 @@
  * @param {string} [o.appVersion]
  * @param {object} [o.host] - a RemoteHost (tests)
  * @param {object} [o.electron] - { BrowserWindow, desktopCapturer, screen, session, powerMonitor } for "Bildschirm teilen"
+ * @param {(was: { rdp: boolean, screen: boolean }) => void} [o.onSwitchedOff] - another access: the switches went off
  * @param {object} [o.bar] - the bar at the top (./screen-bar.js setupScreenBar), or null
  */
 function setupRemoteHost({ core, apiClient, log, store, notificationCenter = null, remoteDesktop, getMainWindow, showWindow = () => {}, appVersion = null, host = null,
-  electron = null, bar = null }) {
+  electron = null, bar = null, onSwitchedOff = () => {} }) {
   const api = host ? null : new core.RemoteHostApi({ apiClient, log });
   const screenShare = host ? null : createScreenShare({ core, api, apiClient, electron, log, appVersion });
   const rh = host || new core.RemoteHost({
@@ -46,12 +49,15 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
     firewall: remoteDesktop.sessions,
     info: remoteDesktop.windows,
     notificationCenter,
+    store,
     screenShare,
     log,
     appVersion,
   });
 
   let legacy = false; // rdp-allow.js active (server without the plugin 1.1)
+  let legacyOff = true; // … and whether it should not be
+  let legacyAgain = null;
 
   const send = (channel, payload) => {
     const w = getMainWindow();
@@ -59,6 +65,7 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
   };
 
   async function useLegacy(on) {
+    legacyOff = !on;
     if (on === legacy) return;
     legacy = on;
     try {
@@ -66,6 +73,12 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
       else await remoteDesktop.allow.disable();
     } catch (err) {
       log.warn('RDP allow (old way) failed:', err.message);
+      if (on) return;
+      // still open for the whole VPN: tried again until it is closed
+      legacy = true;
+      if (legacyAgain) clearTimeout(legacyAgain);
+      legacyAgain = setTimeout(() => { legacyAgain = null; if (legacyOff) useLegacy(false); }, LEGACY_AGAIN_MS);
+      legacyAgain.unref?.();
     }
   }
 
@@ -78,6 +91,12 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
     if (bar) {
       try { bar.update(s.screen ? s.screen.session : null); } catch (err) { log.warn('Screen bar failed:', err.message); }
     }
+  });
+  rh.on('switchedOff', (was) => {
+    store.set('tunnel.rdpAllow', false);
+    store.set('remote.screenShare', false);
+    useLegacy(false);
+    onSwitchedOff(was);
   });
   rh.on('request', (r) => {
     send('remote-host:request', r);
@@ -123,6 +142,12 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
     return status();
   }
 
+  /** Another server or token: what ran for the one before ends; the switches stay on only for the same person (core). */
+  async function serverChanged() {
+    await useLegacy(false); // a server without the plugin: open again when the PC is there again
+    return rh.resetForNewServer();
+  }
+
   function status() { return { ...rh.status(), legacy }; }
 
   const channels = {
@@ -146,7 +171,18 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
     bar.onViewOnly(() => rh.screenViewOnly());
   }
 
-  return { host: rh, toggle, start, status, channels, setScreen, stop: () => { rh.stop(); if (bar) bar.destroy(); if (screenShare) screenShare.capture.destroy(); } };
+  return {
+    host: rh, toggle, start, status, channels, setScreen, serverChanged,
+    holdsRules: () => rh.holdsRules === true,
+    /** → resolves when the rules of the sessions are closed, too (core: a few seconds at most). */
+    stop: () => {
+      const closed = rh.stop();
+      if (legacyAgain) clearTimeout(legacyAgain);
+      if (bar) bar.destroy();
+      if (screenShare) screenShare.capture.destroy();
+      return closed;
+    },
+  };
 }
 
 /**
