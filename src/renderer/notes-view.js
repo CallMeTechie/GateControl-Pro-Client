@@ -48,6 +48,7 @@
 	const MD = root.GCNotesMd;
 	const SVG = 'http://www.w3.org/2000/svg';
 	const ICONS = {
+		warn: 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z|M12 9v4M12 17h.01',
 		sun: 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4|M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10',
 		star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
 		cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
@@ -151,6 +152,7 @@
 			status: null, shown: false, me: null, area: 'private', nav: null, people: [], view: { kind: 'smart', id: 'myday' }, data: null,
 			detail: null, detailData: null, editing: false, folded: {}, seq: 0, dseq: 0, dirty: true, quickText: '',
 			ds: null, dsEvent: null, images: new Map(),
+			refused: null, // { count, shop, events }: changes the server did not take, kept until the person decides
 			shop: null,   // plugin 1.4.0: { lists, items, pending, stale } — the shopping lists as the main process holds them
 			places: null, // plugin 1.5.0: { places, family, favs } — „Meine Orte“ as the page „Quellen“ shows them
 			quickPlace: null, // … and what the person chose for the quick entry's line: { text, choice }
@@ -335,7 +337,7 @@
 			if (!S.me) { if (!(await loadMe())) { renderGate('error'); return; } }
 			renderGate(null);
 			const pp = Promise.resolve(api.people()).then((r) => { if (ok(r)) S.people = r.people; }).catch(() => {});
-			await Promise.all([reloadNav(), reloadView(), pp, reloadShop(), loadCals()]);
+			await Promise.all([reloadNav(), reloadView(), pp, reloadShop(), loadCals(), loadRefused()]);
 			if (S.detail && !S.editing) reloadDetail();
 			movedNote();
 		}
@@ -555,6 +557,7 @@
 		function renderMain() {
 			const m = clear(refs.main);
 			const v = S.view;
+			if (S.refused && S.refused.count) m.appendChild(refusedBanner());
 			if (v.kind === 'notes') return renderNotes(m);
 			if (v.kind === 'sources') return renderSources(m);
 			if (v.kind === 'import') return renderImport(m);
@@ -600,6 +603,76 @@
 			}
 			if (!closed) for (const x of s.items) card.appendChild(itemRow(x));
 			return card;
+		}
+
+		// ── what the server did not take ────────────────────
+		/** Changes made without a connection that were refused later: they stay until the person decides, on every page of the hub. */
+		function refusedBanner() {
+			const n = S.refused.count;
+			return el('div', { class: 'banner banner-warn nz-banner nz-refused', role: 'status' }, [icon('warn', 16),
+				el('span', { class: 'grow' }, [el('b', { text: t(n === 1 ? 'notes.refused.one' : 'notes.refused.many', { n }) }), el('span', { class: 'nz-refused-hint', text: t(n === 1 ? 'notes.refused.hintOne' : 'notes.refused.hint') })]),
+				el('span', { class: 'nz-refused-btns' }, [btn(t('notes.refused.view'), refusedDialog, 'btn-sec', null, { 'data-act': 'view' }), btn(t('notes.refused.retry'), (e) => retryRefused(e.currentTarget), 'btn-sec', null, { 'data-act': 'retry' })])]);
+		}
+
+		async function loadRefused() {
+			if (typeof api.refused !== 'function') return; // the core before
+			const r = await Promise.resolve(api.refused()).catch(() => null);
+			if (ok(r)) takeRefused(r);
+		}
+		function takeRefused(r) {
+			const before = S.refused ? S.refused.count : 0;
+			S.refused = { count: r.count || 0, shop: r.shop || [], events: r.events || [] };
+			if (before !== S.refused.count && S.me) renderMainKeepingFocus();
+		}
+
+		async function retryRefused(button, done = () => {}) {
+			if (button) button.disabled = true;
+			const r = await Promise.resolve(api.retryRefused()).catch(() => null);
+			if (button) button.disabled = false;
+			if (!ok(r)) { fail(r); return; }
+			takeRefused(r);
+			if (r.count) toast(t('notes.refused.still', { n: r.count }), 'error'); else toast(t('notes.refused.done'), 'success');
+			soon(0);
+			reloadShop();
+			done();
+		}
+
+		/** Asks once, then throws away one of them (`x`) or all. */
+		function dropRefused(x, done) {
+			const n = S.refused.count;
+			const text = x ? t('notes.refused.askThis', { title: x.title }) : t(n === 1 ? 'notes.refused.askOne' : 'notes.refused.ask', { n });
+			const ask = dialog(t('notes.refused.askTitle'), [el('p', { class: 'nz-p', text })], [
+				btn(t('notes.refused.keep'), () => ask.close(), 'btn-sec', null, { 'data-act': 'keep' }),
+				btn(t('notes.refused.drop'), async () => {
+					ask.close();
+					const r = await Promise.resolve(x ? api.discardRefused(x.id) : api.discardRefused()).catch(() => null);
+					if (!ok(r)) { fail(r); return; }
+					takeRefused(r);
+					done();
+				}, 'btn-danger', null, { 'data-act': 'drop-yes' }),
+			]);
+		}
+
+		function refusedDialog() {
+			let d = null;
+			const list = el('ul', { class: 'nz-refused-list' });
+			const again = () => { if (S.refused.count) fill(); else d.close(); };
+			const all = btn(t('notes.refused.dropAll'), () => dropRefused(null, again), 'btn-sec', null, { 'data-act': 'drop' });
+			const fill = () => {
+				clear(list);
+				all.hidden = S.refused.count < 2; // its own „Verwerfen“ is there
+				for (const x of NS.refusedRows(S.refused, S.shop, S.me ? S.me.today : null, t)) {
+					list.appendChild(el('li', { class: 'nz-refused-row' }, [
+						el('div', { class: 'nz-refused-tx' }, [el('b', { text: x.title }), el('span', { class: 'nz-refused-sub', text: x.sub }), el('span', { class: 'nz-refused-why', text: x.why })]),
+						btn(t('notes.refused.drop'), () => dropRefused(x, again), 'btn-sec', null, { 'data-act': 'drop-one', 'aria-label': t('notes.refused.dropThis', { title: x.title }) }),
+					]));
+				}
+			};
+			fill();
+			d = dialog(t('notes.refused.title'), [el('p', { class: 'nz-p', text: t('notes.refused.text') }), list], [
+				all,
+				btn(t('notes.refused.retry'), (e) => retryRefused(e.currentTarget, again), 'btn-pri', null, { 'data-act': 'retry' }),
+			], { wide: true });
 		}
 
 		function itemRow(x) {
@@ -2693,6 +2766,7 @@
 		}
 
 		// ── live ─────────────────────────────────────────────
+		if (typeof api.onRefused === 'function') api.onRefused((r) => { if (r) takeRefused(r); });
 		if (typeof api.onChanged === 'function') {
 			api.onChanged((c) => {
 				// plugin 1.5.0: the switches of places may have changed on another device — `me.places` says what holds now

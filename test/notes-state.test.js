@@ -29,6 +29,20 @@ const qv = require('./fixtures/notes/quickparse-vectors.json');
 const rv = require('./fixtures/notes/repeat-vectors.json');
 const tv = require('./fixtures/notes/turnwords-vectors.json');
 
+it('what the server did not take, in plain words: an item by its text, a tick by the item it belongs to', () => {
+  const t = (k, v) => `~${k}${v ? ` ${Object.values(v).join('/')}` : ''}`;
+  const shop = { lists: [{ id: 'l1', name: 'Einkauf' }], items: [{ id: 'i1', listId: 'l1', text: 'Milch' }] };
+  const rows = NS.refusedRows({
+    events: [{ op: { what: 'event', body: { title: 'Zahnarzt', date: '2026-11-08', time: '14:30' } }, code: 'invalid' }, { op: { what: 'task', body: { title: 'Anrufen' } }, code: 'forbidden' }],
+    shop: [{ op: { op: 'item_check', id: 'i1', checked: false }, code: 'not_found' }, { op: { op: 'item_delete', id: 'i9' }, code: 'x' }, { op: { op: 'clear_checked', listId: 'l1' }, code: 'blocked' }],
+  }, shop, '2026-11-08', t);
+  assert.deepEqual(rows.map((r) => r.title), ['Zahnarzt', 'Anrufen', 'Milch', '~notes.refused.gone', 'Einkauf']);
+  assert.equal(rows[0].sub, '~notes.refused.event 14:30');
+  assert.equal(rows[2].sub, '~notes.refused.inList ~notes.refused.op.item_uncheck/Einkauf');
+  assert.deepEqual(rows.map((r) => r.why.split('.').pop()), ['invalid', 'denied', 'gone', 'other', 'blocked']);
+  assert.deepEqual(NS.refusedRows(null, null, null, t), []);
+});
+
 function coreDir() {
   try {
     return path.dirname(require.resolve('@gatecontrol/client-core/package.json', { paths: [ROOT] }));
