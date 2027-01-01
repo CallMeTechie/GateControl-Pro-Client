@@ -40,7 +40,7 @@ describe('main.js kill-switch wiring', () => {
   });
 
   it('an error after the window ends the RDP sessions, before the block is lifted and it is said', () => {
-    assert.match(main, /async function endAfterError\(err\) \{[\s\S]*?rdpManager\?\.cleanupAll\(\)[\s\S]*?liftBlock\(\)[\s\S]*?dialog\.showErrorBox\(/);
+    assert.match(main, /async function endAfterError\(err\) \{[\s\S]*?\[drive, notes\][\s\S]*?service\?\.stop\(\)[\s\S]*?rdpManager\?\.cleanupAll\(\)[\s\S]*?liftBlock\(\)[\s\S]*?dialog\.showErrorBox\(/);
   });
 
   it('does not rely on an async will-quit handler (Electron does not await it)', () => {

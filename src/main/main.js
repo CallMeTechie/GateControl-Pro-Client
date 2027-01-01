@@ -2022,6 +2022,8 @@ async function endAfterError(err) {
   log.error('The app ends because of an error:', err);
   let internet = 'unknown';
   const limit = new Promise((_resolve, reject) => { setTimeout(() => reject(new Error('no answer')), 15000); });
+  // the opened copies of vault files go, as when quitting
+  for (const service of [drive, notes]) try { service?.stop(); } catch (e) { log.error('Ending a service failed:', e.message); }
   // the RDP sessions first: the server hears of their end while the tunnel stands
   await Promise.race([
     (async () => rdpManager?.cleanupAll())().catch((e) => log.error('The RDP sessions could not be ended:', e.message)),
