@@ -190,6 +190,9 @@ pub struct ChangesPage {
     pub next: u64,
     #[serde(default)]
     pub more: bool,
+    /// Drive 1.37.4: Seit `since` wurde eine ältere Sicherung eingespielt.
+    #[serde(default)]
+    pub reset: bool,
 }
 
 /// `POST uploads/check`.
