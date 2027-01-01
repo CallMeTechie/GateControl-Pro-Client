@@ -12,7 +12,7 @@ const { RdpSaved } = require('./rdp-saved');
 const RdpMonitor = require('./rdp-monitor');
 const { pickPeerFqdn } = require('./rdp-peer-name');
 const RdpHostSession = require('./rdp-host-session');
-const { buildConnect, redact, hostTexts, describeDisconnect, endReasonOf } = require('./rdp-host-config');
+const { buildConnect, targetOf, redact, hostTexts, describeDisconnect, endReasonOf } = require('./rdp-host-config');
 const GCRdpLocal = require('../../renderer/rdp-local-state');
 
 /** 'BUERO\\anna' and 'buero\\Anna' are the same person for Windows. */
@@ -20,6 +20,8 @@ const sameUser = (a, b) => String(a || '').trim().toLowerCase() === String(b || 
 /** Entries as text, to compare them later: kind, user and when they were written. */
 const signs = (list) => list.map((c) => `${c.type}|${c.user}|${c.at || ''}`).sort();
 const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
+/** The address of a device of the list as Windows sees it; its name in the VPN is not in the list. */
+const addressOf = (r) => { const { server, fallbackServer } = targetOf(r); return String(fallbackServer || server || '').toLowerCase(); };
 const userOf = (name) => { const m = /^([^\\]+)\\(.+)$/.exec(name); return m ? { domain: m[1], username: m[2] } : { domain: null, username: name }; };
 
 /**
@@ -247,26 +249,14 @@ class RdpManager extends EventEmitter {
       // the one in the old zone. .rdp file and credential target use the same.
       const route = { ...connectData, peer_fqdn: pickPeerFqdn(connectData, this.hasDnsRuleFor) };
       const isGateway = route.access_mode === 'gateway';
-      // host/port = the LAN target. Used only for server-side WoL routing,
-      // logging, the cmdkey fallback entry, and session bookkeeping — NOT as the
-      // address the client connects to. The real connect target is checkHost/
-      // checkPort below (for gateway routes that is the public connect_address,
-      // not this LAN host). The manager intentionally does not fall back to
-      // external_hostname for gateway; the server always sends connect_address there.
+      // host = the device in its own network: for waking it on the server's side, the log and the list of sessions. Never an
+      // address this PC connects to.
       const host = route.host;
-      const port = route.port || 3389;
-      // Effective endpoint the client actually connects to. For gateway routes
-      // this is the public <server>:<listen_port> (connect_address), not the LAN
-      // host. Used for the reachability check; the .rdp full address (B1) and the
-      // credTarget below use the same value so cmdkey matches mstsc.
-      const checkHost = route.connect_address || host;
-      const checkPort = route.connect_port != null ? route.connect_port : port;
-      // credTarget = what we hand to cmdkey /generic; it MUST match the .rdp
-      // "full address". For gateway that is connect_address; otherwise prefer the
-      // internal FQDN (matches the CredSSP SPN from the server cert CN).
-      const credTarget = isGateway
-        ? (route.connect_address || host)
-        : ((route.access_mode !== 'external' && route.peer_fqdn) ? route.peer_fqdn : host);
+      // Where the .rdp file leads (the same function writes it): credTarget is the name Windows looks a password up under,
+      // otherTarget the address mstsc falls back to when that name does not resolve, null when there is none. checkHost: the
+      // address, for the check whether it can be reached.
+      const { server: credTarget, fallbackServer: otherTarget, port: checkPort } = targetOf(route);
+      const checkHost = otherTarget || credTarget;
       this.log.info(`RDP target: ${checkHost}:${checkPort}${credTarget !== checkHost ? ` (credSSP target: ${credTarget})` : ''}`);
 
       // 1b. VPN tunnel must be active — EXCEPT gateway routes, whose endpoint
@@ -439,8 +429,8 @@ class RdpManager extends EventEmitter {
       const typed = route.credential_mode === 'user_only';
       // Windows knows an entry by the address alone: with another port, or when a second device of the list has the same
       // address, it can be the password of another device
-      const sameHost = (s) => String(s.id) !== String(routeId) && s.access_mode !== 'gateway' && String(s.host || '').toLowerCase() === String(host || '').toLowerCase();
-      const shared = !isGateway && (Number(port) !== 3389 || (this.rdpServices || []).some(sameHost));
+      const sameHost = (s) => String(s.id) !== String(routeId) && addressOf(s) === addressOf(route);
+      const shared = !isGateway && (checkPort !== 3389 || (this.rdpServices || []).some(sameHost));
       let kept = null; // the entry of the person that is used
       let canSave = !!(username && password);
       let before = null; // what there was when it was decided
@@ -495,8 +485,8 @@ class RdpManager extends EventEmitter {
           // When using FQDN, ALSO store under IP as a fallback — some
           // scenarios (e.g. first connect before DNS propagation) may
           // have mstsc fall back to the alternate address.
-          if (credTarget !== host) {
-            try { if (this.mstsc.find(host).every((c) => c.own)) { this.mstsc.save(host, user, password); held.push(this._hold(host)); } } catch {}
+          if (otherTarget) {
+            try { if (this.mstsc.find(otherTarget).every((c) => c.own)) { this.mstsc.save(otherTarget, user, password); held.push(this._hold(otherTarget)); } } catch {}
           }
           this._emitProgress(routeId, 'cmdkey', 'done');
         } catch (err) {

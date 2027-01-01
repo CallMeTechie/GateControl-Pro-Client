@@ -10,6 +10,7 @@
 
 const { describe, it, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const RdpManager = require('../src/services/rdp/rdp-manager');
 const { createRdpHostFake } = require('./e2e/support/rdp-host-fake');
 
@@ -163,9 +164,9 @@ describe('RdpManager: GateControl window', () => {
     const first = x.fake.endMstsc;
     await x.m.connect(3);
     const names = () => x.fake.windows.map((c) => c.target).sort();
-    assert.deepEqual(names(), ['192.168.1.2', '192.168.1.3', 'gw.example.com']);
+    assert.deepEqual(names(), ['gw.example.com'], 'only where the .rdp file leads');
     first();
-    assert.deepEqual(names(), ['192.168.1.3', 'gw.example.com'], 'the other one still needs it');
+    assert.deepEqual(names(), ['gw.example.com'], 'the other one still needs it');
     x.fake.endMstsc();
     assert.deepEqual(names(), []);
     // the same device twice
@@ -185,7 +186,9 @@ describe('RdpManager: GateControl window', () => {
       ['as always', 3389, [{ ...ROUTE }], false],
       ['another port', 3390, [{ ...ROUTE }], true],
       ['the same address', 3389, other({ port: 3390 }), true],
-      ['the same address behind a gateway', 3389, other({ access_mode: 'gateway' }), false],
+      ['behind a gateway, the same number in its network', 3389, other({ access_mode: 'gateway', connect_address: 'gw.example.com' }), false],
+      ['the same number at home, another one outside', 3389, other({ access_mode: 'external', external_hostname: 'rdp.example.com' }), false],
+      ['reached from outside at this address', 3389, other({ host: '192.168.1.9', access_mode: 'both', external_hostname: '10.0.0.21' }), true],
       ['another address', 3389, other({ host: '10.0.0.22' }), false],
     ]) {
       const x = setup({ ...mstscOnly, route: { ...ROUTE, port } });
@@ -195,6 +198,41 @@ describe('RdpManager: GateControl window', () => {
       assert.equal(!!q, asks, what);
       if (q) assert.deepEqual([q.gateway, q.shared, x.fake.mstsc.length], [false, true, 0], what);
     }
+  });
+
+  it('one address for everything: the file, the check, the password in Windows and what goes afterwards', async () => {
+    const out = { external_hostname: 'rdp.example.com', external_port: 3390 };
+    for (const [what, more, file, address, entries] of [
+      ['external', { ...out, access_mode: 'external', peer_fqdn: 'pc.gc.internal' }, 'rdp.example.com:3390', ['rdp.example.com', 3390], ['rdp.example.com']],
+      ['both', { ...out, access_mode: 'both' }, 'rdp.example.com:3390', ['rdp.example.com', 3390], ['rdp.example.com']],
+      ['both, with its name in the VPN', { ...out, access_mode: 'both', peer_fqdn: 'pc.gc.internal' }, 'pc.gc.internal:3390', ['rdp.example.com', 3390], ['pc.gc.internal', 'rdp.example.com']],
+      ['the server says it', { ...out, access_mode: 'external', connect_address: 'srv.example.com', connect_port: 40001 }, 'srv.example.com:40001', ['srv.example.com', 40001], ['srv.example.com']],
+      ['internal, with its name', { peer_fqdn: 'pc.gc.internal' }, 'pc.gc.internal:3389', ['10.0.0.21', 3389], ['10.0.0.21', 'pc.gc.internal']],
+    ]) {
+      const x = setup({ ...mstscOnly, route: { ...ROUTE, ...more } });
+      x.m.hasDnsRuleFor = () => true;
+      x.m.rdpServices = [];
+      const checked = [];
+      x.m._tcpCheck = async (host, port) => { checked.push([host, port]); return true; };
+      const built = [];
+      const build = x.m.configBuilder.build.bind(x.m.configBuilder);
+      x.m.configBuilder.build = async (r) => { const f = await build(r); built.push(/^full address:s:(\S+)/m.exec(fs.readFileSync(f, 'utf8'))[1]); return f; };
+      assert.equal((await x.m.connect(7)).success, true, what);
+      assert.deepEqual([built, checked], [[file], [address]], what);
+      assert.deepEqual(x.fake.windows.map((c) => c.target).sort(), entries, what);
+      x.fake.endMstsc();
+      assert.deepEqual(x.fake.windows, [], what);
+      // a password of the person for exactly this address is noticed, one for the address at home is not about it
+      x.fake.windows = [entry(entries.includes('pc.gc.internal') ? 'pc.gc.internal' : entries[0], 'chef')];
+      assert.deepEqual((await x.m.connect(7)).savedCredential?.users, ['chef'], what);
+    }
+  });
+
+  it('at the start: entries of ours go, whatever address they are under; what is not marked stays', () => {
+    const x = setup(mstscOnly);
+    x.fake.windows = [entry('10.0.0.21', 'anna', { own: true }), entry('192.168.1.2', 'anna'), entry('gw.example.com', 'anna', { own: true })];
+    x.m.removeLeftovers();
+    assert.deepEqual(x.fake.windows.map((c) => c.target), ['192.168.1.2']);
   });
 
   it('all users are named; an answer counts only for what was shown', async () => {

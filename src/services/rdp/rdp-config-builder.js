@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { targetOf } = require('./rdp-host-config');
 
 /**
  * Generates temporary .rdp files from server-provided settings.
@@ -31,30 +32,16 @@ class RdpConfigBuilder {
     const lines = [];
 
     // ── Connection ─────────────────────────────────────────
-    // Prefer the server-resolved connect endpoint (set for gateway/external
-    // routes by the server). Falls back to legacy host/port resolution for
-    // older servers that don't send connect_address.
-    const ipHost = route.connect_address
-      || (route.external_hostname && route.access_mode !== 'internal'
-        ? route.external_hostname
-        : route.host);
-    const port = route.connect_port != null
-      ? route.connect_port
-      : (route.external_port && route.access_mode !== 'internal'
-        ? route.external_port
-        : (route.port || 3389));
-
-    // Prefer the peer FQDN (feature: internal_dns) so the RDP server
-    // cert CN matches the target name and CredSSP can send the
-    // credentials. Fall back to the IP via "alternate full address"
+    // One place for where a connection goes (rdp-host-config.js targetOf): this file, the check whether the device can be
+    // reached, and the name its password is saved under in Windows. The peer FQDN comes first (feature: internal_dns), so the
+    // RDP server's cert CN matches the target name and CredSSP can send the credentials; the IP via "alternate full address",
     // so connect still works if DNS fails.
-    const useFqdn = route.access_mode !== 'external' && route.access_mode !== 'gateway' && route.peer_fqdn;
-    const primaryHost = useFqdn ? route.peer_fqdn : ipHost;
+    const { server, fallbackServer, port } = targetOf(route);
 
-    lines.push(`full address:s:${primaryHost}:${port}`);
+    lines.push(`full address:s:${server}:${port}`);
     lines.push(`server port:i:${port}`);
-    if (useFqdn && ipHost && ipHost !== primaryHost) {
-      lines.push(`alternate full address:s:${ipHost}:${port}`);
+    if (fallbackServer) {
+      lines.push(`alternate full address:s:${fallbackServer}:${port}`);
     }
 
     // ── Authentication ────────────────────────────────────
