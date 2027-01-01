@@ -622,12 +622,14 @@ function updateUI() {
 	setSwitch(el.killswitchToggle, !!state.killSwitch);
 	setSwitch(el.killswitchQuick, !!state.killSwitch);
 	const ksChip = $('#ks-chip');
-	ksChip.classList.toggle('c-ok', !!state.killSwitch);
-	ksChip.classList.toggle('c-warn', !state.killSwitch);
+	const ksBlocks = !!state.killSwitch && state.blocking !== false;
+	ksChip.classList.toggle('c-ok', ksBlocks);
+	ksChip.classList.toggle('c-warn', !ksBlocks);
 	setSwitch(el.rdpAllowToggle, !!state.rdpAllow);
 
 	// Status bar
-	$('#sb-ks').textContent = t(state.killSwitch ? 'ui.statusbar.ksOn' : 'ui.statusbar.ksOff');
+	// what the person wants, and where it differs, whether it blocks now
+	$('#sb-ks').textContent = t(state.killSwitch ? (state.blocking === false ? 'ui.killswitch.idle' : 'ui.statusbar.ksOn') : (state.blocking ? 'ui.killswitch.still' : 'ui.statusbar.ksOff'));
 	$('#sb-rate').textContent = showTraffic ? `↓ ${formatSpeed(rxSpeed || 0)}  ↑ ${formatSpeed(txSpeed || 0)}` : '';
 
 	// Services depend on the tunnel

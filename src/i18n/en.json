@@ -135,6 +135,14 @@
     "reconnectFailed": "Reconnect failed — please reconnect manually"
   },
   "ui": {
+    "killswitch": {
+      "idle": "Kill switch on, not blocking now",
+      "still": "Kill switch still blocking",
+      "offFailedBlocking": "The kill switch could not be turned off and still blocks: nothing gets to the internet without the VPN. Please try again.",
+      "offFailedOpen": "The kill switch no longer blocks, the internet is open. A firewall rule could not be deleted; GateControl does that at the next start.",
+      "onFailedBlocking": "The kill switch could not be turned on completely, but it already blocks. Turn it off to get to the internet without the VPN.",
+      "onFailedOpen": "The kill switch could not be turned on. Nothing is blocked."
+    },
     "nav": {
       "label": "Main navigation",
       "logs": "Log",
