@@ -100,3 +100,36 @@ test('Entf deletes once when it is held down or pressed twice, and never what li
   expect(deleted().length).toBe(1);
   expect([placed(204), placed(205)]).toEqual([13, 13]);
 });
+
+test('one mail: pressed twice before the server has answered it is deleted once; for good only from the trash and after the question', async ({ launchApp, mock }) => {
+  const { m, page, root, deleted } = await open(launchApp, mock);
+  const placed = (id) => (m.srv.state.messages.get(id) || { folderId: 'gone' }).folderId;
+  const twice = () => page.evaluate(() => { const rows = document.querySelector('#page-mail .ml-rows'); rows.focus(); for (let i = 0; i < 2; i += 1) rows.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); });
+  // without the feature, as an older Mail: the same mail named again would go for good there
+  await row(root, 204).click();
+  await expect(root.locator('.ml-read-subj')).toHaveText('Alte Mail 4');
+  await twice();
+  await expect(row(root, 204)).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(deleted().map((c) => c.body.ids)).toEqual([[204]]);
+  expect(placed(204)).toBe(13);
+
+  // Mail 1.20.4: the app says what was chosen in the trash
+  m.srv.state.features.push('purge');
+  await page.evaluate(() => window.gatecontrol.mail.me());
+  await row(root, 205).click({ modifiers: ['Control'] });
+  await root.locator('.ml-selbar [data-act="delete"]').click();
+  await expect(row(root, 205)).toHaveCount(0);
+  expect(deleted().at(-1).body.purge).toBe(false);
+  // the account's trash
+  await root.locator('.ml-side .ml-acc').nth(0).locator('.ml-it-acc').click();
+  await root.locator('.ml-side .ml-frow[data-folder="13"] .ml-it').click();
+  await expect(row(root, 205)).toBeVisible();
+  await row(root, 205).click({ modifiers: ['Control'] });
+  await root.locator('.ml-selbar [data-act="delete"]').click();
+  await expect(page.locator('.ml-dlg-ask')).toBeVisible();
+  expect(deleted().length).toBe(2);
+  await page.locator('.ml-ask-go').click();
+  await expect(row(root, 205)).toHaveCount(0);
+  expect([deleted().at(-1).body.ids, deleted().at(-1).body.purge, placed(205), placed(204)]).toEqual([[205], true, 'gone', 13]);
+});

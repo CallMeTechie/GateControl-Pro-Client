@@ -104,7 +104,7 @@
 
 	/**
 	 * What the selection is: { count, items (the loaded ones), unknown (ids not loaded), accounts, accountId (one
-	 * account, else null), mixed, inTrash (any in a trash folder), allTrash, anyUnread, anyUnflagged }. Mails not
+	 * account, else null), mixed, trashed (the ids in a trash folder), inTrash (any), allTrash, anyUnread, anyUnflagged }. Mails not
 	 * loaded ("Alle") belong to the list's account (view.box), else to any account of the person.
 	 */
 	function facts(ids, items, { view = null, folders = null, me = null } = {}) {
@@ -122,7 +122,8 @@
 		for (const acc of (folders && folders.accounts) || []) for (const f of acc.folders || []) if (f.role === 'trash') trashIds.add(f.id);
 		const viewTrash = isId(v.folderId) && trashIds.has(v.folderId);
 		const inTrash = (m) => trashIds.has(m.folderId) || (viewTrash && !isId(m.folderId));
-		const trashed = loaded.filter(inTrash).length + (viewTrash ? unknown : 0);
+		// the ones shown in the trash: only these may be deleted for good (Mail 1.20.4 `purge`)
+		const trashed = list.filter((id) => (byId.has(id) ? inTrash(byId.get(id)) : viewTrash));
 		const acc = [...accounts];
 		return {
 			count: list.length,
@@ -132,8 +133,9 @@
 			accounts: acc,
 			accountId: acc.length === 1 ? acc[0] : null,
 			mixed: acc.length > 1,
-			inTrash: trashed > 0,
-			allTrash: list.length > 0 && trashed === list.length,
+			trashed,
+			inTrash: trashed.length > 0,
+			allTrash: list.length > 0 && trashed.length === list.length,
 			// mails not loaded: "Gelesen" / "Markieren" first (they may be unread)
 			anyUnread: loaded.some((m) => m.unread) || unknown > 0,
 			anyUnflagged: loaded.some((m) => !m.flagged) || unknown > 0,

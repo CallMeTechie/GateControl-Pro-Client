@@ -415,6 +415,7 @@
 			undo: null,             // { outboxId, draftId, until, sendAt, timer }
 			compose: null,
 			area: 'mail',           // 'mail' | 'calendar' | 'contacts' (Phase 2)
+			acting: new Map(),      // mail → the change under way on it (doAct)
 			sel: null,              // Mail 1.13: the mails ticked { ids: Set, anchor, all: { total, truncated } | null, focus? } (MB)
 			drag: null,             // mails dragged onto a folder of the menu { ids, items, accountId, mixed, folderIds }
 			note: null,             // the note after an action with "Rückgängig" { timer }
@@ -1345,13 +1346,28 @@
 		 * Sonstige. The list follows, then the note with "Rückgängig" (the server's tokens, Mail 1.13 `undo`; read, flag
 		 * and the tab by the opposite call).
 		 */
-		async function doAct(kind, { ids, items = [], flags = null, tab = null, folder = null }) {
-			if (!ids || !ids.length) return false;
+		async function doAct(kind, o) {
+			if (!o.ids || !o.ids.length) return false;
+			// one change per mail at a time: pressed again before the server has answered, a second call would name it again
+			const before = o.ids.map((id) => S.acting.get(id)).filter(Boolean);
+			const ids = o.ids.filter((id) => !S.acting.has(id));
+			if (!ids.length) {
+				if (before.some((k) => k !== kind)) toast(t('mail.bulk.still'), 'error');
+				return false;
+			}
+			for (const id of ids) S.acting.set(id, kind);
+			try { return await change(kind, { ...o, ids, items: (o.items || []).filter((m) => ids.includes(m.id)) }); } finally { for (const id of ids) S.acting.delete(id); }
+		}
+
+		async function change(kind, { ids, items = [], flags = null, tab = null, folder = null }) {
 			const threads = MB.threadsFor(S.view, S.me);
 			const f = MB.facts(ids, items.length ? items : S.items, { view: S.view, folders: S.folders, me: S.me });
+			let purge = [];
 			if (kind === 'delete') {
 				const ask = MB.confirmKind(f, S.me && S.me.settings);
 				if (ask && !(await askDelete(ask, ids.length))) return false;
+				// for good only what the person saw in the trash and was asked about
+				if (ask === 'purge') purge = f.trashed;
 			}
 			const before = f.items.map((m) => ({ ...m }));
 			if (flags) {
@@ -1371,7 +1387,7 @@
 				return true;
 			}
 			const act = kind === 'toOther' || kind === 'toRelevant' ? 'tab' : kind;
-			const r = await call(api.act(act, ids, { folderId: folder ? folder.id : undefined, tab: tab || undefined, threads }));
+			const r = await call(api.act(act, ids, { folderId: folder ? folder.id : undefined, tab: tab || undefined, threads, purge }));
 			if (!r || !r.ok) { toast(errText(r), 'error'); return false; }
 			const notDone = new Set(r.partial ? r.partial.ids : []);
 			const touched = [...new Set([...(r.ids || []), ...ids])].filter((id) => !notDone.has(id));

@@ -5138,6 +5138,7 @@
           "other": "{{count}} Mails nach Relevant verschoben"
         }
       },
+      "still": "Einen Moment: Diese Mails werden gerade geändert.",
       "partial": {
         "one": "{{count}} Mail wurde nicht geändert – bitte noch einmal versuchen.",
         "other": "{{count}} Mails wurden nicht geändert – bitte noch einmal versuchen."
