@@ -2111,7 +2111,11 @@ let quitCleanupDone = false;
 async function releaseFirewallOnQuit() {
   // a connect under way ends first, it may be turning the kill switch on
   const wasConnecting = !!flow?.busy;
-  if (wasConnecting) await flow.disconnect(() => wgService.disconnect()).catch((err) => log.error('Connecting could not be ended on quit:', err.message));
+  if (wasConnecting) {
+    // a step that hangs leaves the kill switch its time: otherwise the PC stays blocked until the next start
+    const off = flow.disconnect(() => wgService.disconnect()).catch((err) => log.error('Connecting could not be ended on quit:', err.message));
+    await Promise.race([off, new Promise((r) => setTimeout(r, 8000))]);
+  }
   if (killSwitchSvc?.enabled || wasConnecting) {
     try {
       await killSwitchSvc.disable();
