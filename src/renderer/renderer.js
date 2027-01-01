@@ -2274,7 +2274,7 @@ config.getAll().then((cfg) => {
 	serverUrl = cfg.server?.url || '';
 	el.serverUrl.value = serverUrl;
 	el.apiKey.value = cfg.server?.apiKey || '';
-	setSwitch(el.optAutostart, cfg.app?.startWithWindows ?? true);
+	setSwitch(el.optAutostart, autostartAvailable && (cfg.app?.startWithWindows ?? true));
 	setSwitch(el.optMinimized, cfg.app?.startMinimized ?? true);
 	applyTheme(cfg.app?.theme || 'dark');
 	setSwitch(el.optAutoconnect, cfg.tunnel?.autoConnect ?? true);
@@ -3120,6 +3120,15 @@ function applySplitPolicy() {
 	if (frozen) $('#btn-save-split').disabled = true;
 }
 
+// The portable app has no autostart: the switch is off and says why.
+let autostartAvailable = true;
+autostart.state().then((r) => {
+	if (!r || r.available !== false) return;
+	autostartAvailable = false;
+	setSwitch(el.optAutostart, false);
+	applyPolicyUi();
+}).catch(() => {});
+
 function applyPolicyUi() {
 	const l = policyState.locks || {};
 	const p = policyState.policy || {};
@@ -3127,7 +3136,7 @@ function applyPolicyUi() {
 	setPolicyLock(el.killswitchQuick, l.killSwitch, null);
 	if (el.killswitchQuick) el.killswitchQuick.title = l.killSwitch ? t('policy.lockedHint') : '';
 	setPolicyLock(el.rdpAllowToggle, l.settings, rowOf(el.rdpAllowToggle));
-	setPolicyLock(el.optAutostart, l.autostart, rowOf(el.optAutostart), p.autostart === 'forbidden' ? 'policy.autostartForbidden' : 'policy.lockedHint');
+	setPolicyLock(el.optAutostart, l.autostart || !autostartAvailable, rowOf(el.optAutostart), !autostartAvailable ? 'ui.app.autostartPortable' : p.autostart === 'forbidden' ? 'policy.autostartForbidden' : 'policy.lockedHint');
 	setPolicyLock(el.optAutoconnect, l.autoConnect, rowOf(el.optAutoconnect));
 	setPolicyLock(el.optMinimized, l.settings, rowOf(el.optMinimized));
 	setPolicyLock(el.optCheckInterval, l.settings, rowOf(el.optCheckInterval));
@@ -3161,7 +3170,7 @@ async function onPolicyState(st) {
 	try {
 		const cfg = await config.getAll();
 		if (cfg) {
-			setSwitch(el.optAutostart, cfg.app?.startWithWindows ?? true);
+			setSwitch(el.optAutostart, autostartAvailable && (cfg.app?.startWithWindows ?? true));
 			setSwitch(el.optAutoconnect, cfg.tunnel?.autoConnect ?? true);
 			state.killSwitch = cfg.tunnel?.killSwitch ?? state.killSwitch;
 			const enabled = cfg.tunnel?.splitTunnel ?? false;
