@@ -5981,6 +5981,7 @@
     }
   },
   "remoteHost": {
+    "switchedOffNoAnswer": "Der Server hat nicht gesagt, wer jetzt angemeldet ist.",
     "switchedOffTitle": "Fernzugriff ist aus",
     "switchedOffBoth": "„Remote Desktop erlauben“ und „Bildschirm teilen“ sind aus, weil ein neuer Zugang eingerichtet wurde. Du kannst sie in den Einstellungen wieder einschalten.",
     "switchedOffRdp": "„Remote Desktop erlauben“ ist aus, weil ein neuer Zugang eingerichtet wurde. Du kannst es in den Einstellungen wieder einschalten.",

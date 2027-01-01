@@ -261,13 +261,22 @@ test.describe('Remotedesktop im GateControl-Fenster', () => {
     });
     const shared = () => app.evaluate(() => ({ busy: globalThis.__gcE2E.shared.busy, stops: globalThis.__gcE2E.shared.stops }));
     const setup = () => page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+    const answer = (n) => app.evaluate((_e, x) => { globalThis.__gcE2E.dialogAnswers.push(x); }, n);
 
+    // somebody watches: asked before, and „Abbrechen“ changes nothing
+    await answer(1);
+    expect(await setup()).toEqual({ success: false, cancelled: true });
+    expect(await app.evaluate(() => globalThis.__gcE2E.dialogs.map((d) => [d.message, d.defaultId]))).toEqual([['Gerade ist jemand mit diesem PC verbunden', 1]]);
+    expect(await shared()).toEqual({ busy: true, stops: [] });
+
+    await answer(0);
     expect((await setup()).success).toBe(false);
     await expect(page.locator('#rdp-show-window')).toBeVisible();
     expect((await fake(app)).children.map((c) => c.exited)).toEqual([false]);
     expect(await shared()).toEqual({ busy: true, stops: [] });
 
     mock.addToken('gc_another_token');
+    await answer(0);
     expect((await setup()).success).toBe(true);
     await expect.poll(async () => (await fake(app)).children.map((c) => c.exited)).toEqual([true]);
     await expect.poll(shared).toEqual({ busy: false, stops: ['switched_off'] });

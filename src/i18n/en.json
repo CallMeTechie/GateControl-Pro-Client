@@ -5981,6 +5981,7 @@
     }
   },
   "remoteHost": {
+    "switchedOffNoAnswer": "The server did not say who is signed in now.",
     "switchedOffTitle": "Remote access is off",
     "switchedOffBoth": "“Allow Remote Desktop” and “Share screen” are off because a new sign-in was set up. You can switch them on again in the settings.",
     "switchedOffRdp": "“Allow Remote Desktop” is off because a new sign-in was set up. You can switch it on again in the settings.",

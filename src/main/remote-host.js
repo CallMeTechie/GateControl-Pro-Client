@@ -173,6 +173,7 @@ function setupRemoteHost({ core, apiClient, log, store, notificationCenter = nul
 
   return {
     host: rh, toggle, start, status, channels, setScreen, serverChanged,
+    connected: () => rh.connected === true,
     holdsRules: () => rh.holdsRules === true,
     /** → resolves when the rules of the sessions are closed, too (core: a few seconds at most). */
     stop: () => {

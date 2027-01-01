@@ -2424,6 +2424,8 @@ $('#btn-save-server').addEventListener('click', async () => {
 		serverUrl = url;
 		showServerStatus(t(result.enrolled ? 'server.enrolled' : 'server.registered', { peerId: result.peerId }), 'success');
 		reloadServerFields();
+	} else if (result.cancelled) {
+		el.serverStatus.hidden = true;
 	} else {
 		showServerStatus(t('server.testError', { error: result.error }), 'error');
 	}
