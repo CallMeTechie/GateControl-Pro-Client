@@ -344,8 +344,10 @@ describe('NSIS installer script (build/installer.nsh)', () => {
   it('removes the folders for updates the app made, only on a real uninstall', () => {
     const body = macroBody('customUnInstall');
     const calls = [...body.matchAll(/!insertmacro GC_REMOVE_OWN_FOLDERS "\$\{(\w+)\}" "([^"]*)"/g)];
-    assert.deepEqual(calls.map((c) => defines[c[1]]), ['GateControl Pro Update', 'GateControl Pro Tresor']);
+    assert.deepEqual(calls.map((c) => defines[c[1]]), ['GateControl Pro Update', 'GateControl Pro Tresor', 'GateControl Pro Dateien']);
     assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8').includes("personDir('GateControl Pro Tresor'"));
+    assert.ok(fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8').includes("openedDir('GateControl Pro Dateien'"));
+    assert.equal(calls[2][2], calls[1][2]);
     const at = calls[0].index;
     const start = body.indexOf('${IfNot} ${isUpdated}');
     assert.ok(start >= 0 && at > start && at < body.lastIndexOf('${EndIf}'));

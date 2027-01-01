@@ -35,7 +35,7 @@ process.on('unhandledRejection', (reason) => {
 writeCrashLog('STARTUP', 'Process starting...');
 
 let app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, Notification, screen, shell, clipboard, safeStorage, powerMonitor, globalShortcut, protocol, powerSaveBlocker;
-let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, personDir, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
+let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, personDir, openedDir, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
 let e2e = null; // E2E test hooks (unpackaged dev runs only, see e2e-guard.js)
 let setupRemoteHost; // ./remote-host.js (loaded with the other services)
 let setupTerminal; // ./terminal.js — Fernzugriff stage 3, the SSH terminal window with tabs
@@ -104,8 +104,8 @@ try {
   ({ loadUpdatePublicKey } = require('@gatecontrol/client-core/src/utils/update-public-key'));
   ({ reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake } = require('@gatecontrol/client-core/src/utils/tunnel-logic'));
   ({ networkAddresses } = require('@gatecontrol/client-core/src/utils/network-addresses'));
-  ({ personDir } = require('@gatecontrol/client-core/src/utils/admin-dir'));
-  // "Im Ordner anzeigen" through explorer.exe (the elevated app's showItemInFolder can do nothing)
+  ({ personDir, openedDir } = require('@gatecontrol/client-core/src/utils/admin-dir'));
+  // files, folders and links through the desktop of the person
   ({ explorerShell } = require('@gatecontrol/client-core/src/utils/reveal'));
   // the folders of the person signed in, also when another Windows user runs the app (UAC with an admin account)
   ({ userPath } = require('@gatecontrol/client-core/src/utils/user-folders'));
@@ -212,9 +212,17 @@ registerTranslations('de', require('../i18n/de.json'));
 registerTranslations('en', require('../i18n/en.json'));
 
 // Every service, IPC handler and window guard gets Electron's shell with
-// showItemInFolder() through explorer.exe /select (core utils/reveal.js);
-// e2e runs keep the recorded showItemInFolder of the test hooks.
-shell = explorerShell(shell, { platform: e2e ? 'e2e' : process.platform, log: { warn: (...a) => log.warn(...a) } });
+// files, folders and links through the desktop of the person (core
+// utils/reveal.js); e2e runs keep the recorded calls of the test hooks.
+shell = explorerShell(shell, {
+  platform: e2e ? 'e2e' : process.platform,
+  log: { warn: (...a) => log.warn(...a) },
+  onError: (err) => notify(t(err.code === 'no_desktop' || err.code === 'timeout' ? 'ui.open.desktop' : 'ui.open.failed'), { title: t('ui.open.title'), collapseKey: 'open', force: true }),
+});
+// Opened copies: in the temp folder. When the app runs as another Windows user, in a folder only the person signed in can read;
+// the uninstaller removes it (build/installer.nsh GC_OPENED_DIR).
+let openedBase = null;
+const openedDirOf = () => (openedBase = openedBase || openedDir('GateControl Pro Dateien', app.getPath('temp'), { log }));
 
 // ── Logging ──────────────────────────────────────────────────
 log.transports.file.level = 'info';
@@ -1425,7 +1433,7 @@ function initializeServices() {
   drive = DriveService ? new DriveService({
     apiClient, log, store, shell, dialog,
     getMainWindow: () => mainWindow,
-    tempDir: () => path.join(app.getPath('temp'), 'gatecontrol-drive'),
+    tempDir: () => path.join(openedDirOf(), 'gatecontrol-drive'),
     vaultDir,
     getLang: () => getLocale(),
     pushClient: notifications?.pushClient,
@@ -1462,7 +1470,7 @@ function initializeServices() {
   mail = MailService ? new MailService({
     apiClient, log, shell, dialog,
     getMainWindow: () => mainWindow,
-    tempDir: () => path.join(app.getPath('temp'), 'gatecontrol-mail'),
+    tempDir: () => path.join(openedDirOf(), 'gatecontrol-mail'),
     cacheDir: () => path.join(app.getPath('userData'), 'mail-cache'),
     protect: DriveService && typeof DriveService.safeStorageProtect === 'function' ? DriveService.safeStorageProtect(safeStorage) : null,
     getLang: () => getLocale(),
@@ -1477,7 +1485,7 @@ function initializeServices() {
   notes = NotesService ? new NotesService({
     apiClient, log, store, shell, dialog,
     getMainWindow: () => mainWindow,
-    tempDir: () => path.join(app.getPath('temp'), 'gatecontrol-notizen'),
+    tempDir: () => path.join(openedDirOf(), 'gatecontrol-notizen'),
     vaultDir,
     getLang: () => getLocale(),
     pushClient: notifications?.pushClient,
@@ -1895,6 +1903,7 @@ async function checkSystemDns() {
 // setup, http(s)-only shell:open-external); Pro adds/overrides the rest.
 function registerIpcHandlers() {
   const ctx = {
+    openedDir: openedDirOf,
     app,
     dialog,
     shell,
