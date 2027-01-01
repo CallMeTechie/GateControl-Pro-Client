@@ -252,7 +252,7 @@ fn back_without_a_server_what_is_loaded_moves_what_is_online_only_stays() {
             forgot += 1;
             Ok(())
         });
-        assert_eq!((forgot, t.d.calls().len()), (1, 0), "ohne Server");
+        assert_eq!((forgot, t.d.calls().len()), (if fails { 1 } else { 2 }, 0), "ohne Server");
         if fails {
             let e = r.unwrap_err();
             assert_eq!((e.code, e.data.unwrap()["rolledBack"].clone()), ("set_failed", json!(true)));

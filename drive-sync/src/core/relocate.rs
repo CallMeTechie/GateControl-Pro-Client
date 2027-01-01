@@ -32,7 +32,7 @@
 //!      zusätzlich im Drive, auf dem Server wird nichts gelöscht.
 
 use super::engine::Engine;
-use super::localfs::{LocalEntry, LocalFs};
+use super::localfs::{CopyStays, LocalEntry, LocalFs};
 use super::names;
 use super::protocol::{KnownFolder, ProtoError};
 use serde::{Deserialize, Serialize};
@@ -116,7 +116,8 @@ fn move_children(fs: &dyn LocalFs, from: &Path, to: &Path, device: &str, progres
         let src = from.join(&c.name);
         let dst = to.join(free_name(fs, to, &c.name, device));
         if let Err(e) = fs.move_path(&src, &dst) {
-            let back = roll_back(fs, &moved);
+            let mut back = roll_back(fs, &moved);
+            back.extend(copy_of(&e, &dst));
             let mut err = fail("move_failed", format!("{}: {e}", src.display()));
             err.data = Some(json!({ "path": src.to_string_lossy(), "rolledBack": back.is_empty(), "left": back }));
             return Err(err);
@@ -125,6 +126,11 @@ fn move_children(fs: &dyn LocalFs, from: &Path, to: &Path, device: &str, progres
         progress("move", i as u64 + 1, total);
     }
     Ok(moved)
+}
+
+/// Die Kopie, die bei diesem Fehler am neuen Ort liegt: Sie kann das einzige Vollständige sein und bleibt.
+fn copy_of(e: &std::io::Error, dst: &Path) -> Option<String> {
+    CopyStays::is(e).then(|| dst.to_string_lossy().to_string())
 }
 
 /// Schiebt zurück; → Pfade, die nicht zurück konnten (sie liegen am neuen Ort, nichts ist weg).
@@ -356,7 +362,9 @@ fn move_loaded(a: &Here, from: &Path, to: &Path, moved: &mut Vec<(PathBuf, PathB
             }
         }
         let dst = to.join(free_name(a.fs, to, &l.name, a.device));
-        a.fs.move_path(&src, &dst).map_err(|e| fail("move_failed", format!("{}: {e}", src.display())).with_data(json!({ "path": src.to_string_lossy() })))?;
+        a.fs.move_path(&src, &dst).map_err(|e| {
+            fail("move_failed", format!("{}: {e}", src.display())).with_data(json!({ "path": src.to_string_lossy(), "copy": copy_of(&e, &dst) }))
+        })?;
         moved.push((src, dst));
     }
     Ok(())
@@ -378,11 +386,15 @@ pub fn restore_loaded(a: &Here, forget: &mut dyn FnMut(&Path) -> Result<(), Prot
     let (mut moved, mut left) = (Vec::new(), Vec::new());
     let done = move_loaded(a, &cur, &dest, &mut moved, &mut left).and_then(|()| a.known.set(a.folder, &dest).map_err(|e| fail("set_failed", e)));
     if let Err(mut e) = done {
-        let back = roll_back(a.fs, &moved);
-        let path = e.data.as_ref().and_then(|d| d.get("path").cloned()).unwrap_or(Value::Null);
+        let mut back = roll_back(a.fs, &moved);
+        let of = |k: &str| e.data.as_ref().and_then(|d| d.get(k).cloned()).unwrap_or(Value::Null);
+        let path = of("path");
+        back.extend(of("copy").as_str().map(str::to_string));
         e.data = Some(json!({ "path": path, "rolledBack": back.is_empty(), "left": back }));
         return Err(e);
     }
+    // und noch einmal: gilt auch, wenn derweil doch jemand den Ordner gelesen hat
+    let _ = forget(&cur);
     rec.remove(a.folder.key());
     let _ = save_records(a.data_dir, &rec);
     let paths: Vec<String> = left.iter().take(20).map(|p| p.strip_prefix(&cur).unwrap_or(p).to_string_lossy().to_string()).collect();

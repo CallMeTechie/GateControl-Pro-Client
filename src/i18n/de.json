@@ -2326,6 +2326,8 @@
           "other": "Lädt {{count}} Dateien"
         },
         "locked": "Von Drive gestoppt: ungewöhnliche Änderungen",
+        "restoring": "Ein Windows-Ordner wird zurückgelegt …",
+        "relocating": "Ein Windows-Ordner wird in den Drive verlegt …",
         "suspect": "Ungewöhnliche Änderungen – bitte entscheiden"
       },
       "busy": {
@@ -2458,6 +2460,7 @@
         "not_restored": "Nicht alles konnte wiederhergestellt werden.",
         "not_relocated": "Der Ordner liegt nicht im Drive",
         "move_failed": "Eine Datei ließ sich nicht verschieben (geöffnet?) – alles ist am alten Ort",
+        "leftAt": "Nicht alles ließ sich verschieben. Gelöscht ist nichts, aber ein Teil liegt jetzt hier: {{paths}}",
         "set_failed": "Windows hat den neuen Ort nicht angenommen – alles ist am alten Ort",
         "hydrate_failed": "Eine Datei ließ sich nicht laden – nichts wurde zurückgelegt",
         "revert_failed": "Eine Datei ließ sich nicht umwandeln – nichts wurde zurückgelegt",

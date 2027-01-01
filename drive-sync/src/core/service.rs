@@ -129,6 +129,10 @@ struct Inner {
     config: Option<Config>,
     runner: Option<Runner>,
     paused: bool,
+    /// Ein Windows-Ordner wird gerade verlegt (`relocating`) oder zurückgelegt (`restoring`): So lange beginnt kein anderer
+    /// Abgleich, er sähe einen halben Ordner. `again`: danach (neu) starten.
+    folder_job: Option<&'static str>,
+    again: bool,
     /// Pro-Client-Exe und Sprache (aus `hello`), für das Kontextmenü.
     app_exe: Option<String>,
     lang: Option<String>,
@@ -162,7 +166,7 @@ impl<P: Platform> Service<P> {
         Arc::new(Service {
             platform,
             remote_factory,
-            inner: Mutex::new(Inner { config: None, runner: None, paused: false, app_exe: None, lang: None }),
+            inner: Mutex::new(Inner { config: None, runner: None, paused: false, folder_job: None, again: false, app_exe: None, lang: None }),
             events: Mutex::new(None),
             quit: AtomicBool::new(false),
             log_file,
@@ -222,6 +226,9 @@ impl<P: Platform> Service<P> {
                 s.mass_delete = r.shared.held.read().ok().and_then(|h| h.clone());
             }
         }
+        if let Some(job) = inner.folder_job {
+            s.state = job.into();
+        }
         s
     }
 
@@ -259,7 +266,11 @@ impl<P: Platform> Service<P> {
                     let mut inner = self.inner.lock().unwrap();
                     let changed = inner.config.as_ref() != Some(&c);
                     inner.config = Some(c);
-                    changed && inner.runner.is_some()
+                    let restart = changed && inner.runner.is_some();
+                    if restart && inner.folder_job.is_some() {
+                        inner.again = true;
+                    }
+                    restart && inner.folder_job.is_none()
                 };
                 if restart {
                     self.stop_runner();
@@ -272,6 +283,7 @@ impl<P: Platform> Service<P> {
                 Ok(serde_json::to_value(self.status()).unwrap_or(Value::Null))
             }
             Command::Stop => {
+                self.inner.lock().unwrap().again = false;
                 self.stop_runner();
                 self.publish();
                 Ok(json!({ "stopped": true }))
@@ -299,6 +311,9 @@ impl<P: Platform> Service<P> {
                 }
             }
             Command::Unregister { force } => {
+                if self.inner.lock().unwrap().folder_job.is_some() {
+                    return Err(ProtoError::new("busy", "ein Windows-Ordner ist unterwegs"));
+                }
                 self.unregister_checked(force)?;
                 Ok(json!({ "unregistered": true }))
             }
@@ -390,13 +405,23 @@ impl<P: Platform> Service<P> {
     }
 
     fn start(self: &Arc<Self>) -> Result<(), ProtoError> {
-        if self.inner.lock().unwrap().runner.is_some() {
+        self.start_with(false)
+    }
+
+    /// `kept`: Hier liegt noch etwas vom bisherigen Zugang, auch wenn es nur Platzhalter sind.
+    fn start_with(self: &Arc<Self>, kept: bool) -> Result<(), ProtoError> {
+        // läuft schon, oder beginnt, sobald der Windows-Ordner an seinem Ort ist
+        let waits = |inner: &mut Inner| {
+            inner.again |= inner.folder_job.is_some() && inner.runner.is_none();
+            inner.folder_job.is_some() || inner.runner.is_some()
+        };
+        if waits(&mut self.inner.lock().unwrap()) {
             return Ok(());
         }
         let aside = self.clear_root()?;
-        let relocated = !self.relocated().is_empty();
+        let relocated = kept || !self.relocated().is_empty();
         let mut inner = self.inner.lock().unwrap();
-        if inner.runner.is_some() {
+        if waits(&mut inner) {
             return Ok(());
         }
         let config = inner.config.clone().ok_or(ProtoError::new("not_configured", "configure first"))?;
@@ -492,44 +517,78 @@ impl<P: Platform> Service<P> {
         self.inner.lock().unwrap().config.as_ref().map(|c| c.device_name.clone()).unwrap_or_else(|| "PC".into())
     }
 
+    /// Einen Windows-Ordner verschieben. Was sich derweil am Zugang ändert, gilt danach.
+    fn folder_job(self: &Arc<Self>, state: &'static str, job: impl FnOnce() -> Result<Value, ProtoError>) -> Result<Value, ProtoError> {
+        {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.folder_job.is_some() {
+                return Err(ProtoError::new("busy", "ein Windows-Ordner ist schon unterwegs"));
+            }
+            inner.folder_job = Some(state);
+            inner.again = false;
+        }
+        self.publish();
+        let r = job();
+        let again = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.folder_job = None;
+            std::mem::take(&mut inner.again) && !self.quit.load(Ordering::SeqCst)
+        };
+        if again {
+            self.stop_runner();
+            if let Err(e) = self.start_with(true) {
+                self.log("warn", &format!("Abgleich nicht gestartet: {} {}", e.code, e.message));
+            }
+        }
+        r
+    }
+
     fn relocate(self: &Arc<Self>, folder: KnownFolder, name: Option<String>) -> Result<Value, ProtoError> {
-        let known = self.platform.known().ok_or(ProtoError::new("unsupported", "known folders"))?;
-        let (data, device, plat) = (self.platform.data_dir(), self.device_name(), self.platform.clone());
-        let progress = self.progress_fn("relocate", Some(folder.key()));
-        self.log("info", &format!("Windows-Ordner {} wird in den Drive verlegt", folder.key()));
-        let r = self.run_job(Box::new(move |eng: &mut Engine| {
-            let args = relocate::RelocateArgs { known: known.as_ref(), data_dir: &data, folder, name, device: &device };
-            let r = relocate::relocate(eng, args, &progress)?;
-            plat.notify_shell(&[PathBuf::from(r["from"].as_str().unwrap_or_default()), PathBuf::from(r["to"].as_str().unwrap_or_default())]);
-            Ok(r)
-        }));
+        let r = self.folder_job("relocating", || self.relocate_now(folder, name));
         self.after_folder_job("verlegt", &r);
         r
     }
 
     fn restore(self: &Arc<Self>, folder: KnownFolder) -> Result<Value, ProtoError> {
+        let r = self.folder_job("restoring", || self.restore_now(folder));
+        self.after_folder_job("zurückgelegt", &r);
+        r
+    }
+
+    fn relocate_now(self: &Arc<Self>, folder: KnownFolder, name: Option<String>) -> Result<Value, ProtoError> {
+        let known = self.platform.known().ok_or(ProtoError::new("unsupported", "known folders"))?;
+        let (data, device, plat) = (self.platform.data_dir(), self.device_name(), self.platform.clone());
+        let progress = self.progress_fn("relocate", Some(folder.key()));
+        self.log("info", &format!("Windows-Ordner {} wird in den Drive verlegt", folder.key()));
+        self.run_job(Box::new(move |eng: &mut Engine| {
+            let args = relocate::RelocateArgs { known: known.as_ref(), data_dir: &data, folder, name, device: &device };
+            let r = relocate::relocate(eng, args, &progress)?;
+            plat.notify_shell(&[PathBuf::from(r["from"].as_str().unwrap_or_default()), PathBuf::from(r["to"].as_str().unwrap_or_default())]);
+            Ok(r)
+        }))
+    }
+
+    fn restore_now(self: &Arc<Self>, folder: KnownFolder) -> Result<Value, ProtoError> {
         let known = self.platform.known().ok_or(ProtoError::new("unsupported", "known folders"))?;
         let (data, device, plat) = (self.platform.data_dir(), self.device_name(), self.platform.clone());
         let progress = self.progress_fn("restore", Some(folder.key()));
         self.log("info", &format!("Windows-Ordner {} wird zurückgelegt", folder.key()));
         let (known2, data2, device2) = (known.clone(), data.clone(), device.clone());
-        let state = state_file(&data, &self.inner.lock().unwrap().config.as_ref().map(|c| c.server_url.clone()).unwrap_or_default());
         let r = self.run_job(Box::new(move |eng: &mut Engine| {
-            if !eng.stands() {
-                return relocate::restore(eng, known.as_ref(), &data, folder, &device, &progress);
+            if eng.stands() {
+                return Err(ProtoError::new("server_reset", "steht still"));
             }
-            let (fs, root) = (eng.fs(), eng.cfg.root.clone());
-            let here = relocate::Here { fs: fs.as_ref(), root: &root, known: known.as_ref(), data_dir: &data, folder, device: &device };
-            relocate::restore_loaded(&here, &mut |cur| {
-                if let Some(id) = cur.strip_prefix(&root).ok().and_then(|r| eng.state.lookup(r)) {
-                    eng.forget_below(id);
-                }
-                eng.state.save(&state).map_err(|e| ProtoError::new("local_io", e.to_string()))
-            })
+            relocate::restore(eng, known.as_ref(), &data, folder, &device, &progress)
         }));
         let r = match r {
-            // Der Ordner gehört zu einem anderen Zugang: Dann arbeitet niemand mit den Zuständen, sie liegen nur auf der Platte
+            // Es steht still: ohne Abgleich, dann arbeitet niemand mit den Zuständen, sie liegen nur auf der Platte
             Err(e) if e.code == "other_account" || e.code == "server_reset" => {
+                {
+                    let mut inner = self.inner.lock().unwrap();
+                    inner.again |= inner.runner.is_some();
+                }
+                self.stop_runner();
+                self.publish();
                 let (fs, root) = (plat.fs(), plat.sync_root());
                 let here = relocate::Here { fs: fs.as_ref(), root: &root, known: known2.as_ref(), data_dir: &data2, folder, device: &device2 };
                 relocate::restore_loaded(&here, &mut |cur| {
@@ -548,7 +607,6 @@ impl<P: Platform> Service<P> {
         if let Ok(r) = &r {
             plat.notify_shell(&[PathBuf::from(r["from"].as_str().unwrap_or_default()), PathBuf::from(r["to"].as_str().unwrap_or_default())]);
         }
-        self.after_folder_job("zurückgelegt", &r);
         r
     }
 

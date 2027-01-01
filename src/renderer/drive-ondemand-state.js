@@ -105,6 +105,8 @@
 			switch (st.state) {
 				case 'starting': out.cls = 'run'; out.text = t('drive.od.state.starting'); break;
 				case 'syncing': out.cls = 'run'; out.text = t('drive.od.state.syncing'); break;
+				case 'restoring':
+				case 'relocating': out.cls = 'run'; out.text = t(`drive.od.state.${st.state}`); break;
 				case 'paused': out.cls = 'pause'; out.text = t('drive.od.state.paused'); break;
 				case 'offline': out.cls = 'warn'; out.text = t('drive.od.state.offline'); break;
 				case 'error':
@@ -245,6 +247,9 @@
 			const n = num(r && r.data && r.data.count);
 			return plural(t, 'drive.od.err.unsynced', n || 1);
 		}
+		// not everything is back where it was: say where it lies
+		const left = r && r.data && Array.isArray(r.data.left) ? r.data.left.map(str).filter(Boolean) : [];
+		if ((code === 'move_failed' || code === 'set_failed') && left.length) return t('drive.od.err.leftAt', { paths: left.slice(0, 3).join(', ') + (left.length > 3 ? ' …' : '') });
 		if (code === 'network') return t('drive.od.err.offline');
 		if (ERRORS.includes(code)) return t(`drive.od.err.${code}`);
 		return t('drive.od.err.generic', { code: code || '?' });

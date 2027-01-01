@@ -2326,6 +2326,8 @@
           "other": "Loading {{count}} files"
         },
         "locked": "Stopped by Drive: unusual changes",
+        "restoring": "A Windows folder is being put back …",
+        "relocating": "A Windows folder is being moved into Drive …",
         "suspect": "Unusual changes – please decide"
       },
       "busy": {
@@ -2458,6 +2460,7 @@
         "not_restored": "Not everything could be restored.",
         "not_relocated": "The folder does not lie in Drive",
         "move_failed": "A file could not be moved (open?) – everything is back where it was",
+        "leftAt": "Not everything could be moved. Nothing is deleted, but a part now lies here: {{paths}}",
         "set_failed": "Windows did not accept the new place – everything is back where it was",
         "hydrate_failed": "A file could not be loaded – nothing was put back",
         "revert_failed": "A file could not be converted – nothing was put back",

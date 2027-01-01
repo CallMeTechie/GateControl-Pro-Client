@@ -135,6 +135,11 @@ describe('errors', () => {
     assert.equal(OS.errorText({ code: 'unsynced', data: { count: 3 } }, t), 'drive.od.err.unsynced.other(count=3)');
     assert.equal(OS.errorText({ code: 'network' }, t), 'drive.od.err.offline');
     assert.equal(OS.errorText({ code: 'boom' }, t), 'drive.od.err.generic(code=boom)');
+    // a folder that did not move: all back, or where the rest lies
+    assert.equal(OS.errorText({ code: 'move_failed', data: { rolledBack: true, left: [] } }, t), 'drive.od.err.move_failed');
+    assert.equal(OS.errorText({ code: 'move_failed', data: { rolledBack: false, left: ['D:\\Musik\\a.mp3'] } }, t), 'drive.od.err.leftAt(paths=D:\\Musik\\a.mp3)');
+    assert.equal(OS.errorText({ code: 'set_failed', data: { left: ['a', 'b', 'c', 'd'] } }, t), 'drive.od.err.leftAt(paths=a, b, c …)');
+    for (const s of ['restoring', 'relocating']) assert.equal(OS.summary({ enabled: true, supported: true, state: s }, { t }).text, `drive.od.state.${s}`);
     assert.deepEqual(OS.unsyncedList({ data: { paths: ['a', 'b', 'c'] } }, 2), ['a', 'b']);
     assert.deepEqual(OS.unsyncedList({}), []);
   });
@@ -172,6 +177,7 @@ describe('the page', () => {
       'other_account', 'server_reset', 'set_aside', 'offline']) keys.add(`drive.od.reason.${r}`);
     for (const k of ['stands.relocated', 'stands.other_account', 'stands.server_reset', 'told.other_account', 'told.server_reset', 'told.set_aside']) keys.add(`drive.od.${k}`);
     for (const p of ['drive.od.pending', 'drive.od.restore.left', 'drive.od.state.loading', 'drive.od.err.unsynced']) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
+    for (const k of ['state.restoring', 'state.relocating']) keys.add(`drive.od.${k}`);
     keys.add('drive.sync.err.in_drive');
     assert.ok(keys.size > 90, `only ${keys.size} keys found`);
     for (const k of keys) {

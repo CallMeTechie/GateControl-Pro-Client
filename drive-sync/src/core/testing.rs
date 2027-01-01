@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub fn sha_hex(data: &[u8]) -> String {
     hex(&Sha256::digest(data))
@@ -614,11 +614,15 @@ struct FNode {
 type Hydrator = Box<dyn Fn(&Identity) -> Option<Vec<u8>> + Send + Sync>;
 
 /// Dateisystem im Speicher mit Platzhaltern (Pfade ohne Groß/Klein).
+/// Vor jedem Verschieben, mit dem Ziel: → `true`: Es wird kopiert, und das Original bleibt liegen.
+type OnMove = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 pub struct FakeFs {
     nodes: Mutex<BTreeMap<String, FNode>>,
     hydrator: Mutex<Option<Hydrator>>,
     pub ops: Mutex<Vec<String>>,
     unreadable: Mutex<HashMap<String, usize>>,
+    on_move: Mutex<Option<OnMove>>,
 }
 
 fn k(p: &Path) -> String {
@@ -635,13 +639,23 @@ fn nf() -> io::Error {
 
 impl FakeFs {
     pub fn new(root: &Path) -> FakeFs {
-        let fs = FakeFs { nodes: Mutex::new(BTreeMap::new()), hydrator: Mutex::new(None), ops: Mutex::new(Vec::new()), unreadable: Mutex::new(HashMap::new()) };
+        let fs = FakeFs {
+            nodes: Mutex::new(BTreeMap::new()),
+            hydrator: Mutex::new(None),
+            ops: Mutex::new(Vec::new()),
+            unreadable: Mutex::new(HashMap::new()),
+            on_move: Mutex::new(None),
+        };
         fs.nodes.lock().unwrap().insert(k(root), FNode { name: "root".into(), is_dir: true, data: vec![], size: 0, mtime_ms: 0, ph: None, locked: false });
         fs
     }
 
     pub fn set_hydrator(&self, f: impl Fn(&Identity) -> Option<Vec<u8>> + Send + Sync + 'static) {
         *self.hydrator.lock().unwrap() = Some(Box::new(f));
+    }
+
+    pub fn on_move(&self, f: impl Fn(&Path) -> bool + Send + Sync + 'static) {
+        *self.on_move.lock().unwrap() = Some(Arc::new(f));
     }
 
     fn op(&self, s: String) {
@@ -912,6 +926,15 @@ impl LocalFs for FakeFs {
         };
         if locked {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, "sharing violation"));
+        }
+        let hook = self.on_move.lock().unwrap().clone();
+        if hook.is_some_and(|f| f(to)) {
+            let mut m = self.nodes.lock().unwrap();
+            let (fk, tk) = (k(from), k(to));
+            let all: Vec<_> =
+                m.iter().filter(|(kk, _)| **kk == fk || kk.starts_with(&format!("{fk}/"))).map(|(kk, n)| (kk.replacen(&fk, &tk, 1), n.clone())).collect();
+            m.extend(all);
+            return Err(io::Error::other(super::localfs::CopyStays(io::Error::other("in use"))));
         }
         self.rename(from, to)
     }
