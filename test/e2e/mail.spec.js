@@ -391,6 +391,34 @@ test.describe('mail', () => {
     await expect(undo).toBeHidden();
   });
 
+  test('an attachment whose mail was deleted: said with its name, taken out, sent without it', async ({ launchApp, mock }, testInfo) => {
+    const m = await mock.setMail();
+    const { page, answerOpenDialogs } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    const root = await openMail(page);
+    await root.locator('.ml-new').click();
+    await root.locator('.ml-rcpt-in').first().fill('tim@firma.de,');
+    await root.locator('.ml-subj-in').fill('Rechnung');
+    const file = testInfo.outputPath('Rechnung.pdf');
+    require('fs').writeFileSync(file, '%PDF-1.4 Rechnung');
+    await answerOpenDialogs([file]);
+    await root.locator('.ml-read-bar .btn-sec').first().click();
+    await page.locator('.ml-menu-item').first().click();
+    const draft = () => [...m.srv.state.drafts.values()].pop();
+    await expect.poll(() => (draft() ? draft().attachments.length : 0)).toBe(1);
+    m.srv.state.fail['POST drafts/:id/send'] = { status: 409, code: 'attachment_gone', extra: { attachmentId: draft().attachments[0].id, name: 'Rechnung.pdf' } };
+    await root.locator('.ml-split .btn-pri').first().click();
+    const dlg = page.locator('.ml-dlg');
+    await expect(dlg).toContainText('Der Anhang „Rechnung.pdf“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.');
+    await page.screenshot({ path: testInfo.outputPath('anhang-weg.png') });
+    expect(m.srv.state.outbox.size).toBe(0);
+    delete m.srv.state.fail['POST drafts/:id/send'];
+    await dlg.locator('.btn-danger').click();
+    await expect.poll(() => m.srv.state.outbox.size).toBe(1);
+    expect(draft().attachments).toEqual([]);
+  });
+
   test('Microsoft account: a file of this PC blocks sending with a hint; a body not on the server yet', async ({ launchApp, mock }, testInfo) => {
     const m = await mock.setMail();
     const { page, answerOpenDialogs } = await launchApp();

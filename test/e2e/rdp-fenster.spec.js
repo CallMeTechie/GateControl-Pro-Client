@@ -299,7 +299,8 @@ test.describe('Remotedesktop im GateControl-Fenster', () => {
     });
     const on = () => page.evaluate(async () => [(await window.gatecontrol.remoteHost.status()).enabled, (await window.gatecontrol.tunnel.getStatus()).rdpAllow]);
     const kept = () => app.evaluate(() => (globalThis.__gcE2E.remoteHost.store.get('remote.owner') || { owner: null }).owner?.name || null);
-    const toasts = () => app.evaluate(() => globalThis.__gcE2E.events.filter((e) => e.type === 'toast.show' && /^Fernzugriff ist aus/.test(e.text)).length);
+    // the title, or on Windows the text of the toast's XML
+    const toasts = () => app.evaluate(() => globalThis.__gcE2E.events.filter((e) => e.type === 'toast.show' && /(^|>)Fernzugriff ist aus[\n<]/.test(e.text)).length);
     const setup = (apiKey) => { mock.addToken(apiKey); return page.evaluate((o) => window.gatecontrol.server.setup(o), { url: mock.url, apiKey }); };
     await page.evaluate(() => window.gatecontrol.rdpAllow.toggle(true));
     await expect.poll(on).toEqual([true, true]);
@@ -313,6 +314,7 @@ test.describe('Remotedesktop im GateControl-Fenster', () => {
     expect((await setup('gc_third_token')).success).toBe(true);
     await expect.poll(on).toEqual([false, false]);
     await expect.poll(toasts).toBe(1);
+    expect(await app.evaluate(() => globalThis.__gcE2E.events.filter((e) => e.type === 'toast.show' && /Fernzugriff/.test(e.text)).length)).toBe(1);
     await page.locator('#nav-settings').click();
     await expect(page.locator('#rdp-allow-toggle')).toHaveAttribute('aria-checked', 'false');
   });

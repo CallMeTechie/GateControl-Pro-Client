@@ -4137,6 +4137,7 @@
       "back": "Zurück in den Entwürfen"
     },
     "compose": {
+      "goneTitle": "Ein Anhang fehlt",
       "new": "Neue Mail",
       "reply": "Antworten",
       "replyAll": "Allen antworten",
@@ -4310,6 +4311,8 @@
       "confirmDeleteHint": "Gilt für die Schnellaktionen und für mehrere Mails. Aus: Du kannst kurz „Rückgängig“ klicken. Mails im Papierkorb fragen immer."
     },
     "err": {
+      "attachment_gone": "Der Anhang „{{name}}“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.",
+      "attachment_gone_one": "Ein Anhang ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.",
       "disk_full": "Auf diesem PC ist kein Speicherplatz mehr frei.",
       "file_access": "Die Datei auf diesem PC ließ sich nicht lesen oder schreiben.",
       "offline": "Der Server ist gerade nicht erreichbar.",

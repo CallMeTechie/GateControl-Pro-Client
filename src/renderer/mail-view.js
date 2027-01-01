@@ -2429,7 +2429,7 @@
 			if (!S.outbox.length) rows.append(el('div', { class: 'ml-empty' }, [icon('check', 26), el('p', { class: 'ml-p', text: t('mail.outbox.empty') })]));
 			for (const x of S.outbox) {
 				const acc = MS.accountOf(S.me, x.accountId);
-				const st = x.state === 'failed' ? t('mail.outbox.failed', { error: MS.outboxError(x.error, t) }) : x.state === 'sending' ? t('mail.outbox.sending') : t('mail.outbox.waiting', { at: MS.fullDate(x.sendAt, lang()) });
+				const st = x.state === 'failed' ? t('mail.outbox.failed', { error: MS.outboxError(x.error, t, x.errorName) }) : x.state === 'sending' ? t('mail.outbox.sending') : t('mail.outbox.waiting', { at: MS.fullDate(x.sendAt, lang()) });
 				rows.append(el('div', { class: `ml-card ml-file${x.state === 'failed' ? ' is-failed' : ''}` }, [
 					el('div', { class: 'ml-att-top' }, [icon(x.state === 'failed' ? 'alert' : 'clock', 18), el('span', { class: 'ml-att-tx' }, [
 						el('span', { class: 'ml-att-name', text: x.subject || t('mail.noSubject') }),
@@ -2637,7 +2637,7 @@
 			const r = await call(api.send(d.id, sendAt));
 			C.busy = false;
 			if (r && r.code === 'attachments_unsupported') { C.unsupported = true; renderComposeParts(); toast(t('mail.compose.msUnsupported'), 'error'); return; }
-			if (r && r.code === 'attachment_blocked') { askRemoveBlocked(r, sendAt); return; }
+			if (r && (r.code === 'attachment_blocked' || r.code === 'attachment_gone')) { askRemoveBlocked(r, sendAt); return; }
 			if (!r || !r.ok) { toast(errText(r), 'error'); renderComposeParts(); return; }
 			closeCompose();
 			startUndo(r);
@@ -2762,10 +2762,13 @@
 			clear(composeParts.warn);
 			for (const w of C.warnings) {
 				// Mail 1.8: an attachment the virus scan blocks — „Entfernen“ takes it out of the draft
-				const blockedAtt = w.kind === 'attachment_blocked' ? C.atts.find((a) => (w.attachmentId ? a.id === w.attachmentId : MS.attScan(a, t).blocked)) : null;
-				composeParts.warn.append(el('div', { class: `ml-banner${w.kind === 'too_large' ? ' is-info' : w.kind === 'attachment_blocked' ? ' is-err' : ''}` }, [
+				// Mail 1.20.1: one whose mail was deleted — the same way out
+				const gone = w.kind === 'attachment_gone';
+				const blockedAtt = gone ? C.atts.find((a) => a.id && a.id === w.attachmentId)
+					: w.kind === 'attachment_blocked' ? C.atts.find((a) => (w.attachmentId ? a.id === w.attachmentId : MS.attScan(a, t).blocked)) : null;
+				composeParts.warn.append(el('div', { class: `ml-banner${w.kind === 'too_large' ? ' is-info' : gone || w.kind === 'attachment_blocked' ? ' is-err' : ''}` }, [
 					icon(w.kind === 'attachment_blocked' ? 'shield' : 'alert', 14),
-					el('span', { class: 'ml-grow', text: w.text || t(`mail.warn.${w.kind}`) }),
+					el('span', { class: 'ml-grow', text: gone ? MS.goneText(w.name || (blockedAtt && blockedAtt.name), t) : w.text || t(`mail.warn.${w.kind}`) }),
 					blockedAtt ? el('button', { type: 'button', class: 'btn btn-sec btn-xs', 'data-del': 'mail-blocked', 'data-del-id': blockedAtt.id || blockedAtt.name, text: t('scan.remove'), on: { click: () => removeAtt(blockedAtt) } }) : null,
 				]));
 			}
@@ -2786,7 +2789,7 @@
 			const C = S.compose;
 			if (!C) return;
 			C.atts = C.atts.filter((x) => x !== a && !(a.id && x.id === a.id));
-			C.warnings = C.warnings.filter((w) => !(w.kind === 'attachment_blocked' && (!w.attachmentId || w.attachmentId === a.id)));
+			C.warnings = C.warnings.filter((w) => !(/^attachment_/.test(w.kind) && (!w.attachmentId || w.attachmentId === a.id)));
 			renderComposeParts();
 			return saveDraft();
 		}
@@ -2802,8 +2805,8 @@
 			const att = C.atts.find((a) => a.id && a.id === aid) || null;
 			if (att && r.scan) att.scan = r.scan;
 			renderComposeParts();
-			const dlg = openDialog({ title: t('scan.fileBlocked'), closeLabel: t('mail.close') });
-			dlg.body.append(el('p', { class: 'ml-p', text: errText(r) }));
+			const dlg = openDialog({ title: t(r.code === 'attachment_gone' ? 'mail.compose.goneTitle' : 'scan.fileBlocked'), closeLabel: t('mail.close') });
+			dlg.body.append(el('p', { class: 'ml-p', text: r.code === 'attachment_gone' ? MS.goneText(r.name || (r.detail && r.detail.name) || (att && att.name), t) : errText(r) }));
 			dlg.foot.append(...[
 				el('button', { type: 'button', class: 'btn btn-sec', text: t('mail.cancel'), on: { click: () => dlg.close() } }),
 				att ? el('button', { type: 'button', class: 'btn btn-danger', text: t('scan.remove'), on: { click: async () => {

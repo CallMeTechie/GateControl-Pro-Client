@@ -4137,6 +4137,7 @@
       "back": "Back in the drafts"
     },
     "compose": {
+      "goneTitle": "An attachment is missing",
       "new": "New mail",
       "reply": "Reply",
       "replyAll": "Reply all",
@@ -4310,6 +4311,8 @@
       "confirmDeleteHint": "For the quick actions and for several mails. Off: you can click “Undo” for a moment. Mails in the trash always ask."
     },
     "err": {
+      "attachment_gone": "The attachment “{{name}}” is no longer there because its mail was deleted. Remove it and send again.",
+      "attachment_gone_one": "An attachment is no longer there because its mail was deleted. Remove it and send again.",
       "disk_full": "There is no free space left on this PC.",
       "file_access": "The file on this PC could not be read or written.",
       "offline": "The server cannot be reached right now.",
