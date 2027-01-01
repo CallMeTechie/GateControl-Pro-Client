@@ -865,7 +865,11 @@ async function showUnsent() {
       });
       if (response === 2 || !(await answer[kind](q.id, response === 0))) later.add(q.id);
     }
-  } catch (err) { log.warn(`What waited could not be settled: ${err.message}`); } finally { unsentDialog = null; }
+  } catch (err) {
+    log.warn(`What waited could not be settled: ${err.message}`);
+    // without a connection nobody can say whose it is: the question stays open
+    dialog.showMessageBox(mainWindow, { type: 'warning', noLink: true, buttons: [t('ui.unsent.ok')], message: t('ui.unsent.failed'), detail: t('ui.unsent.failedText') }).catch(() => {});
+  } finally { unsentDialog = null; }
 }
 
 /** What was not sent when another server or token was set up: how many, never what. */
@@ -1998,6 +2002,14 @@ async function checkSystemDns() {
 // validated config imports, setup codes incl. setup QR, https-only server
 // setup, http(s)-only shell:open-external); Pro adds/overrides the rest.
 function registerIpcHandlers() {
+  // Another server or token (only after a setup that worked): remote desktops belong to the access before. Terminal and files: ./terminal.js. The same access set up once more: they stay.
+  const accessNow = () => `${store.get('server.url', '')}\n${store.get('server.apiKey', '')}`;
+  let access = accessNow();
+  const endSessionsOfBefore = () => {
+    if (accessNow() === access) return;
+    access = accessNow();
+    try { rdpManager?.serverChanged(); } catch (err) { log.error(`The remote desktops of the access before: ${err.message}`); }
+  };
   const ctx = {
     openedDir: openedDirOf,
     app,
@@ -2018,7 +2030,10 @@ function registerIpcHandlers() {
     restartTunnel,
     showUnsent,
     // set up at a server (again): a tunnel that is up or being built belongs to the old one
-    onServerChanged: () => (flow.busy || flow.up || autoConnect.active ? restartTunnel() : undefined),
+    onServerChanged: () => {
+      endSessionsOfBefore();
+      return flow.busy || flow.up || autoConnect.active ? restartTunnel() : undefined;
+    },
     toggleKillSwitch,
     toggleRdpAllow: async (enabled) => {
       try {

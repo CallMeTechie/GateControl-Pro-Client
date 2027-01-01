@@ -24,6 +24,8 @@ const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.le
 const addressOf = (r) => { const { server, fallbackServer } = targetOf(r); return String(fallbackServer || server || '').toLowerCase(); };
 const userOf = (name) => { const m = /^([^\\]+)\\(.+)$/.exec(name); return m ? { domain: m[1], username: m[2] } : { domain: null, username: name }; };
 
+const ACCESS_CHANGED = 'Der Zugang wurde inzwischen gewechselt.';
+
 /**
  * RDP Manager -- Orchestrates the full RDP connection lifecycle.
  *
@@ -106,6 +108,7 @@ class RdpManager extends EventEmitter {
 
     this.entries = new Map(); // name of our entry in Windows → sessions that use it
     this.closed = false;
+    this.access = 0; // another server or token: what was begun for the one before goes no further
 
     // Cached RDP services list
     this.rdpServices = [];
@@ -223,6 +226,8 @@ class RdpManager extends EventEmitter {
       return { success: true, via: 'window', focused: true };
     }
 
+    const access = this.access;
+    const gone = () => this.access !== access;
     const held = []; // our entries in Windows for this session
     const release = () => { for (const h of held.splice(0)) this._release(h); };
     try {
@@ -237,6 +242,7 @@ class RdpManager extends EventEmitter {
       this.log.info(`Fetching connection data for route ${routeId}...`);
       const { publicKey: ecdhPublicKey } = this.credentialHandler.generateKeyPair();
       const connectData = await this.api.getRdpConnect(routeId, { ecdhPublicKey });
+      if (gone()) return { success: false, error: ACCESS_CHANGED };
       this.log.info(`Connection data received: host=${connectData?.host}, port=${connectData?.port}, mode=${connectData?.credential_mode}, e2ee=${!!connectData?.credentials_e2ee}`);
       if (!connectData || !connectData.host) {
         // names only: the answer may hold a password
@@ -421,9 +427,10 @@ class RdpManager extends EventEmitter {
         const wanted = GCRdpLocal.openMode({ via: opts.via, local, global: this.getOpenIn(), route: {}, hostAvailable: true });
         if (wanted.mode === 'window') this.emit('notice', { routeId, kind: mode.reason });
       }
+      if (gone()) return { success: false, error: ACCESS_CHANGED };
       if (mode.mode === 'window') {
-        const result = await this._connectWindow(routeId, route, { username, password, domain }, local, opts);
-        if (!result.fallback) {
+        const result = await this._connectWindow(routeId, route, { username, password, domain }, local, gone);
+        if (!result.fallback || gone()) {
           password = null;
           return result;
         }
@@ -530,6 +537,12 @@ class RdpManager extends EventEmitter {
       // ── Step 5: Start mstsc.exe ─────────────────────────
       this._emitProgress(routeId, 'mstsc', 'active');
 
+      if (gone()) {
+        release();
+        this.configBuilder.cleanup(rdpFile);
+        return { success: false, error: ACCESS_CHANGED };
+      }
+
       // Notify server: session start (audit)
       let sessionData;
       try {
@@ -545,11 +558,11 @@ class RdpManager extends EventEmitter {
         mstscArgs.push('/admin');
       }
 
-      // the app was closed in the meantime
-      if (this.closed) {
+      // the app was closed, or has another access, in the meantime
+      if (this.closed || gone()) {
         release();
         this.configBuilder.cleanup(rdpFile);
-        return { success: false, error: 'app_exit' };
+        return { success: false, error: this.closed ? 'app_exit' : ACCESS_CHANGED };
       }
 
       return await new Promise((resolve) => {
@@ -564,7 +577,8 @@ class RdpManager extends EventEmitter {
 
           // ── Step 6: Cleanup ───────────────────────────
           release();
-          this._cleanupSession(routeId, rdpFile, duration, exitCode);
+          if (gone()) this.configBuilder.cleanup(rdpFile); // ended by serverChanged()
+          else this._cleanupSession(routeId, rdpFile, duration, exitCode);
         });
 
         if (!proc || !proc.pid) {
@@ -764,7 +778,7 @@ class RdpManager extends EventEmitter {
    * Starts (or reuses, for "Erneut verbinden") the window of a route and connects it.
    * @returns {Promise<{success: boolean, via?: string, fallback?: boolean, error?: string}>}
    */
-  async _connectWindow(routeId, route, creds, local, opts) {
+  async _connectWindow(routeId, route, creds, local, gone) {
     this._emitProgress(routeId, 'window', 'active');
     let hs = this.hostSessions.get(routeId);
     if (hs && hs.exited) { this.hostSessions.delete(routeId); hs = null; }
@@ -774,8 +788,9 @@ class RdpManager extends EventEmitter {
         const ready = await hs.start();
         this.log.info(`gc-rdp-host ready for route ${routeId} (pid ${ready.pid}, host ${ready.version}, mstscax ${ready.mstscax})`);
       } catch (err) {
-        return { success: false, fallback: true, error: err.code || err.message };
+        return gone() ? { success: false, error: ACCESS_CHANGED } : { success: false, fallback: true, error: err.code || err.message };
       }
+      if (gone()) { hs.end(); return { success: false, error: ACCESS_CHANGED }; }
       this.hostSessions.set(routeId, hs);
       this._wireHost(routeId, hs);
     }
@@ -787,6 +802,8 @@ class RdpManager extends EventEmitter {
     } catch (err) {
       this.log.warn('Failed to register session start:', err.message);
     }
+
+    if (gone()) { creds.password = null; hs.end(); return { success: false, error: ACCESS_CHANGED }; }
 
     const msg = buildConnect(route, creds, local, { theme: this.getTheme(), texts: hostTexts(this.t) });
     creds.password = null;
@@ -882,6 +899,28 @@ class RdpManager extends EventEmitter {
       const n = this.mstsc.removeOwn();
       if (n) this.log.info(`Remotedesktop: ${n} own entries removed`);
     } catch (err) { this.log.warn(`Remotedesktop: own entries not removed: ${err.message}`); }
+  }
+
+  /**
+   * Another server or token: every session and window belongs to the one before and ends. The server of now is told nothing
+   * about them; the PC at the other end keeps what is open there, as with every disconnect.
+   */
+  serverChanged() {
+    this.access++;
+    const sessions = [...this.activeSessions];
+    const windows = [...this.hostSessions.values()];
+    this.activeSessions.clear(); // first: what ends now is not reported any more
+    this.hostSessions.clear();
+    this.rdpServices = [];
+    for (const hs of windows) hs.end();
+    for (const [routeId, session] of sessions) {
+      this.monitor.stopTracking(routeId);
+      if (session.via !== 'window') {
+        try { process.kill(session.pid, 'SIGTERM'); } catch (err) { this.log.debug(`PID ${session.pid}: ${err.message}`); }
+      }
+      this.emit('session-end', { routeId, duration: Math.floor((Date.now() - session.startTime) / 1000), exitCode: 0, via: session.via });
+    }
+    if (sessions.length) this.log.info(`RDP: ${sessions.length} session(s) of the access before ended`);
   }
 
   /**

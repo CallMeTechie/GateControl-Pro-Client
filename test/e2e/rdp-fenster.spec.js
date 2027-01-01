@@ -244,4 +244,27 @@ test.describe('Remotedesktop im GateControl-Fenster', () => {
     expect((await fake(app)).stored).toHaveLength(0);
     await app.evaluate(() => globalThis.__gcE2E.rdpHostFake.endMstsc());
   });
+
+  test('the app gets another sign-in: the window ends, after a setup that failed it stays', async ({ launchApp, mock }) => {
+    const rdp = mock.setRdp({ routes: ROUTES });
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await openRemote(page, 7);
+    await page.locator('#rdp-connect').click();
+    await expect(page.locator('#rdp-show-window')).toBeVisible();
+    await expect.poll(() => rdp.sessions.filter((s) => s.op === 'start').length).toBe(1);
+    const setup = () => page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+
+    expect((await setup()).success).toBe(false);
+    await expect(page.locator('#rdp-show-window')).toBeVisible();
+    expect((await fake(app)).children.map((c) => c.exited)).toEqual([false]);
+
+    mock.addToken('gc_another_token');
+    expect((await setup()).success).toBe(true);
+    await expect.poll(async () => (await fake(app)).children.map((c) => c.exited)).toEqual([true]);
+    await expect(page.locator('#rdp-show-window')).toHaveCount(0);
+    await expect(page.locator('#side-sessions-list')).not.toContainText('im Fenster');
+    // the access of now hears nothing of the session before
+    expect(rdp.sessions.filter((s) => s.op !== 'start')).toEqual([]);
+  });
 });

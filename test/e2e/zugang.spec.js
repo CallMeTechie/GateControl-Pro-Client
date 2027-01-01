@@ -167,6 +167,21 @@ test('what waits is asked about from the notification and from the overview, and
   ]);
 });
 
+test('the answer does not get through: it is said, and the question stays', async ({ launchApp, mock }) => {
+  const { app, page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await german(page);
+  await app.evaluate(() => {
+    const e = globalThis.__gcE2E;
+    e.notes.answerLeft = () => { throw Object.assign(new Error('no connection'), { code: 'network' }); };
+    e.dialogAnswers.push(0, 0); // „es gehört mir“, and the one that says it did not get through
+    e.notes.emit('question', { id: 'one', count: 1, was: 'Max Muster', now: 'Jenny Muster', why: 'name' });
+  });
+  await page.locator('#waiting-show').click();
+  await expect.poll(() => app.evaluate(() => globalThis.__gcE2E.dialogs.map((d) => d.message))).toEqual([expect.any(String), 'Deine Antwort ist nicht angekommen']);
+  await expect(page.locator('#waiting-banner')).toBeVisible();
+});
+
 test('another access while the question is shown: it closes, its answer counts for nothing, the new one comes', async ({ launchApp, mock }) => {
   const { app, page } = await launchApp();
   await setupWithApiKey(page, mock);

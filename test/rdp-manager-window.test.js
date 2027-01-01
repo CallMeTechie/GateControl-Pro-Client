@@ -72,6 +72,33 @@ afterEach(() => {
 });
 
 describe('RdpManager: GateControl window', () => {
+  it('another server or token: every session ends, the server of now is told nothing', async () => {
+    const { m, fake, calls, events } = setup();
+    assert.equal((await m.connect(7)).success, true);
+    m.serverChanged();
+    await tick();
+    assert.deepEqual([fake.children.map((c) => c.exited), m.getActiveSessions(), m.hostSessions.size], [[true], [], 0]);
+    assert.deepEqual(calls, [['start', 7]]);
+    assert.equal(events.filter(([e]) => e === 'session-end').length, 1);
+    assert.equal((await m.connect(7)).success, true); // and with the new one it goes on
+  });
+
+  it('another server or token while it connects: nothing opens for the one before', async () => {
+    for (const via of ['window', 'mstsc']) {
+      for (const at of ['getRdpConnect', '_tcpCheck', 'startRdpSession']) {
+        const { m, fake } = setup();
+        const o = at === '_tcpCheck' ? m : m.api;
+        const real = o[at].bind(o);
+        o[at] = async (...a) => { const r = await real(...a); m.serverChanged(); return r; };
+        const r = await m.connect(7, { via });
+        await tick();
+        assert.deepEqual([via, at, r.success, r.error], [via, at, false, 'Der Zugang wurde inzwischen gewechselt.']);
+        assert.deepEqual([fake.received.filter((x) => x.type === 'connect').length, fake.mstsc.length, m.activeSessions.size, m.entries.size], [0, 0, 0, 0], `${via} ${at}`);
+        assert.ok(fake.children.every((c) => c.exited));
+      }
+    }
+  });
+
   it('opens the window by default, credentials only over stdin', async () => {
     const { m, fake, calls, events } = setup();
     const r = await m.connect(7);

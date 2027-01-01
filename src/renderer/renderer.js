@@ -3152,11 +3152,14 @@ function renderExpiry() {
 	banner.hidden = false;
 }
 
+function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+
 /** state.redirectedTo: the address the server sends the app to (from outside: shown as text, never as a link). */
 function renderRedirect() {
+	// only what is new: screen readers read a status again whenever it is set
 	const to = typeof state.redirectedTo === 'string' ? state.redirectedTo : '';
 	$('#redirect-banner').hidden = !to;
-	$('#redirect-text').textContent = to ? t('ui.redirect.text', { address: to }) : '';
+	setText($('#redirect-text'), to ? t('ui.redirect.text', { address: to }) : '');
 }
 $('#redirect-settings').addEventListener('click', () => navigateTo('settings', { tab: 'conn' }));
 
@@ -3164,7 +3167,7 @@ $('#redirect-settings').addEventListener('click', () => navigateTo('settings', {
 function renderWaiting() {
 	const open = Array.isArray(state.waiting) ? state.waiting : [];
 	$('#waiting-banner').hidden = !open.length;
-	$('#waiting-title').textContent = open.map((w) => t(`ui.unsent.wait.${w.kind}${w.count === 1 ? 'One' : ''}`, { n: w.count })).join(' · ');
+	setText($('#waiting-title'), open.map((w) => t(`ui.unsent.wait.${w.kind}${w.count === 1 ? 'One' : ''}`, { n: w.count })).join(' · '));
 }
 $('#waiting-show').addEventListener('click', () => window.gatecontrol.showUnsent());
 

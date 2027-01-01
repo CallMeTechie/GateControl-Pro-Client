@@ -195,7 +195,14 @@ test('the app gets another sign-in: the sessions end, the window says why', asyn
   await expect(win.locator('#st-state')).toHaveText('Verbunden');
   const { connects } = term.srv;
   const before = connects.length;
-  await page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+  const setup = () => page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+  // a setup that does not work changes nothing: what runs goes on
+  expect((await setup()).success).toBe(false);
+  await expect(win.locator('#tab-list .tab')).toHaveCount(1);
+  await expect(win.locator('#st-state')).toHaveText('Verbunden');
+  expect([term.srv.received.some((m) => m.t === 'bye'), connects.length]).toEqual([false, before]);
+  mock.addToken('gc_another_token');
+  expect((await setup()).success).toBe(true);
   await expect(win.locator('#dlg-title')).toHaveText('Die Sitzungen sind beendet');
   await expect(win.locator('#tab-list .tab')).toHaveCount(0);
   await expect.poll(() => term.srv.received.some((m) => m.t === 'bye')).toBe(true);
