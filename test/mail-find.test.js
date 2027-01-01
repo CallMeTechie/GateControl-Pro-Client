@@ -222,7 +222,7 @@ test('feste Regel: unter jedem Satz der KI steht sein Zitat mit Absender und Dat
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
   const view = read('src', 'renderer', 'mail-view.js');
   const claim = view.slice(view.indexOf('const proven = (s) =>'), view.indexOf("el('ul', { class: 'ml-ask-claims' }"));
-  for (const part of ['text: s.text', "class: 'ml-ask-quote', text: s.quote", "'mail.search.ask.by'"]) assert.ok(claim.includes(part), part);
+  for (const part of ['text: upright(s.text)', "class: 'ml-ask-quote', text: upright(s.quote)", 'whose(m.from)', "'mail.search.ask.by'"]) assert.ok(claim.includes(part), part);
   assert.ok(view.includes("'mail.search.ask.careful'"));
   const css = read('src', 'renderer', 'styles', 'mail.css').split('\n').filter((x) => /ml-ask-(?:claim|quote|by|src)/.test(x)).join('\n');
   assert.doesNotMatch(css, /display: none|visibility|opacity|max-height|ellipsis|line-clamp|nowrap|overflow: hidden/);

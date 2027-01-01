@@ -34,8 +34,14 @@ test.describe('mail: KI-Suche', () => {
     expect(asked(m, '/search/understand')).toHaveLength(1);
     expect(Object.keys(asked(m, '/search/understand')[0].body).sort()).toEqual(['q', 'today']);
     await expect.poll(() => asked(m, '/api/search').some((r) => r.query.f === '{"words":[["Rechnung"]],"from":[]}' && !r.query.q)).toBe(true);
-    await root.locator('.ml-ki-x').click();
+    // Entf auf einem Filterknopf nimmt den Knopf weg, nie eine angehakte Mail
+    await root.locator('.ml-row[data-id="101"]').hover();
+    await root.locator('.ml-row[data-id="101"] .ml-row-pick').click();
+    await expect(root.locator('.ml-row.is-picked')).toHaveCount(1);
+    await root.locator('.ml-ki-x').focus();
+    await p.keyboard.press('Delete');
     await expect(root.locator('.ml-ki-card')).toHaveCount(0);
+    expect(asked(m, '/messages/delete')).toHaveLength(0);
   });
 
   test('Antwort aus den Treffern: erst der Knopf sendet, das Zitat steht unter dem Satz', async ({ launchApp, mock }) => {
@@ -53,7 +59,7 @@ test.describe('mail: KI-Suche', () => {
     await expect(claim).toHaveCount(1);
     await expect(claim.locator('.ml-ask-quote')).toBeVisible();
     await expect(claim.locator('.ml-ask-quote')).toHaveText('Mindestlaufzeit 24 Monate');
-    await expect(claim.locator('.ml-ask-by').first()).toHaveText(/.+, .*\d{4}/);
+    await expect(claim.locator('.ml-ask-by').first()).toHaveText(/.+\(.+@.+\), .*\d{4}/);
     await expect(root.locator('.ml-ask-careful')).toBeVisible();
     const sent = asked(m, '/search/answer')[0].body;
     expect(sent.ids).toEqual([101]);
