@@ -494,7 +494,7 @@
 
 	async function paste(tab) {
 		const text = await api.clipRead();
-		if (text) pasteText(tab, text);
+		if (typeof text === 'string' && text) pasteText(tab, text);
 	}
 
 	function pasteText(tab, text) {
