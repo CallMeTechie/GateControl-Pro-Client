@@ -166,6 +166,19 @@ test('ein Abgleich im Hintergrund: Neues oben dazu, Verschwundenes weg, der Rest
   assert.deepEqual(ids(r.st), [1, 50]);
 });
 
+test('Filter mit Auswahl statt Wörtern („Mit KI“): sofort, bis zum Anbieter, beim Weitertippen wieder die Wörter', async () => {
+  const r = rig();
+  r.f.type('Rechnung vom Amt'); await r.pass(100);
+  r.f.chosen('Rechnung vom Amt', { f: { words: [['Rechnung']], from: [] }, unread: true }); await r.flush();
+  assert.deepEqual([r.asked.length, r.asked[0].q, r.asked[0].f, r.asked[0].unread], [1, undefined, { words: [['Rechnung']], from: [] }, true]);
+  await r.asked[0].answer({ items: [m(1)] });
+  assert.deepEqual([r.asked[1].stage, r.asked[1].f.words.length], ['far', 1]);
+  await r.asked[1].answer({ far: null });
+  assert.deepEqual([r.st.done, r.st.far, r.st.q], [true, null, 'Rechnung vom Amt']);
+  r.f.type('Rechnung vom Am', {}); await r.pass(300);
+  assert.deepEqual([r.asked[2].q, r.asked[2].f], ['Rechnung vom Am', undefined]);
+});
+
 test('Fundstellen: Umlaute und ß in jeder Schreibweise, mehrere Wörter, nie HTML', () => {
   const hits = (t, q) => F.marks(t, q).filter((x) => x.hit).map((x) => x.text);
   assert.deepEqual(hits('Frau MÜLLER und joerg.mueller@x', 'müll'), ['MÜLL', 'muell']);
@@ -176,6 +189,7 @@ test('Fundstellen: Umlaute und ß in jeder Schreibweise, mehrere Wörter, nie HT
   assert.deepEqual(F.marks('<b>x</b>', 'x'), [{ text: '<b>', hit: false }, { text: 'x', hit: true }, { text: '</b>', hit: false }]);
   assert.deepEqual(F.marks('', 'x'), [{ text: '', hit: false }]);
   assert.equal(F.marks('wie es war', '').length, 1);
+  assert.deepEqual(hits('Die Abrechnung der Stadtwerke', ['Rechnung', 'stadtwerke']), ['rechnung', 'Stadtwerke']);
 });
 
 test('die Seite: das Skript vor mail-view.js, jeder Text in beiden Sprachen, Treffer nie als HTML', () => {
@@ -190,4 +204,26 @@ test('die Seite: das Skript vor mail-view.js, jeder Text in beiden Sprachen, Tre
   assert.ok(keys.size > 15);
   for (const l of ['de', 'en']) { const d = JSON.parse(read('src', 'i18n', `${l}.json`)).mail.search; for (const k of keys) assert.equal(typeof d[k], 'string', `${l}: mail.search.${k}`); }
   assert.ok(!/innerHTML\s*=/.test(view));
+  assert.ok(at('mail-findai.js') > 0 && at('mail-findai.js') < at('mail-view.js'));
+  const deep = new Set([...view.matchAll(/'mail\.search\.((?:ki|ask)\.[A-Za-z]+)'/g)].map((x) => x[1]));
+  assert.ok(deep.size > 55, String(deep.size));
+  for (const l of ['de', 'en']) {
+    const d = JSON.parse(read('src', 'i18n', `${l}.json`)).mail.search;
+    for (const k of deep) { const v = k.split('.').reduce((o, x) => o && o[x], d); assert.ok(typeof v === 'string' || (v && typeof v.one === 'string' && typeof v.other === 'string'), `${l}: mail.search.${k}`); }
+    // the home network: no word of a provider
+    for (const k of ['onlyHome']) assert.doesNotMatch(d.ki[k], /anbieter|provider/i);
+    for (const k of ['warnHome', 'whichHome']) assert.doesNotMatch(d.ask[k], /anbieter|provider/i);
+  }
+});
+
+test('feste Regel: unter jedem Satz der KI steht sein Zitat mit Absender und Datum, nie versteckt, gekürzt oder erst beim Überfahren', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+  const view = read('src', 'renderer', 'mail-view.js');
+  const claim = view.slice(view.indexOf('const proven = (s) =>'), view.indexOf("el('ul', { class: 'ml-ask-claims' }"));
+  for (const part of ['text: upright(s.text)', "class: 'ml-ask-quote', text: upright(s.quote)", 'whose(m.from)', "'mail.search.ask.by'"]) assert.ok(claim.includes(part), part);
+  assert.ok(view.includes("'mail.search.ask.careful'"));
+  const css = read('src', 'renderer', 'styles', 'mail.css').split('\n').filter((x) => /ml-ask-(?:claim|quote|by|src)/.test(x)).join('\n');
+  assert.doesNotMatch(css, /display: none|visibility|opacity|max-height|ellipsis|line-clamp|nowrap|overflow: hidden/);
 });

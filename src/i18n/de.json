@@ -4068,6 +4068,88 @@
       "failed": "Die Suche hat nicht geklappt.",
       "partText": "Im Text der Mail",
       "farDone": "Auch beim Mailanbieter gesucht",
+      "ki": {
+        "go": "Mit KI",
+        "goHint": "Die KI macht aus deinem Satz Suchfilter (Strg+Enter)",
+        "working": "Die KI liest deinen Satz …",
+        "title": "So verstanden",
+        "reset": "Zurücksetzen",
+        "words": "Wörter",
+        "from": "Von",
+        "time": "Zeit",
+        "timeBoth": "{{after}} bis {{before}}",
+        "timeAfter": "ab {{day}}",
+        "timeBefore": "bis {{day}}",
+        "first": "Erster Tag",
+        "last": "Letzter Tag",
+        "add": "+ Filter",
+        "change": "Ändern",
+        "remove": "{{what}} entfernen",
+        "take": "Übernehmen",
+        "wordsHint": "Mehrere mit Komma, eines davon genügt",
+        "relaxed": "Von „{{from}}“ gab es nichts. Gesucht wird ohne Absender.",
+        "only": "An die KI ging nur dein Satz, keine Mail.",
+        "onlyNamed": "An {{who}} ging nur dein Satz, keine Mail.",
+        "onlyHome": "Die KI läuft bei dir zu Hause. Sie bekam nur deinen Satz, keine Mail.",
+        "home": "die KI bei dir zu Hause",
+        "other": "einen weiteren KI-Anbieter",
+        "or": " oder ",
+        "budget": "Die KI-Suche macht Pause: Das Monatslimit ist erreicht. Die normale Suche geht wie gewohnt.",
+        "hour": "Genug KI-Suchen für den Moment. In spätestens einer Stunde geht es weiter, die normale Suche geht wie gewohnt.",
+        "nothing": "Daraus konnte die KI keine Filter machen. Die normale Suche geht wie gewohnt.",
+        "down": "Die KI ist gerade nicht erreichbar. Die normale Suche geht wie gewohnt."
+      },
+      "ask": {
+        "open": "Antwort aus den Treffern",
+        "back": "Zur Antwort",
+        "close": "Zurück",
+        "placeholder": "Zum Beispiel: Wann läuft mein Vertrag aus?",
+        "question": "Deine Frage zu diesen Mails",
+        "which": "Diese Mails gehen an die KI",
+        "whichHome": "Diese Mails liest die KI",
+        "excluded": "Dieses Konto ist von der KI ausgenommen",
+        "warn": "Absender, Betreff, Datum und Text dieser Mails gehen an den KI-Anbieter, der in GateControl eingestellt ist. Anhänge bleiben hier und werden nicht gelesen.",
+        "warnNamed": "Absender, Betreff, Datum und Text dieser Mails gehen an {{who}}. Anhänge bleiben hier und werden nicht gelesen.",
+        "warnHome": "Die KI läuft bei dir zu Hause, die Mails bleiben im Haus. Anhänge werden nicht gelesen.",
+        "go": {
+          "one": "{{count}} Mail senden und fragen",
+          "other": "{{count}} Mails senden und fragen"
+        },
+        "goHome": {
+          "one": "Zu {{count}} Mail fragen",
+          "other": "Zu {{count}} Mails fragen"
+        },
+        "goNone": "Wähle mindestens eine Mail",
+        "working": {
+          "one": "Die KI liest {{count}} Mail …",
+          "other": "Die KI liest {{count}} Mails …"
+        },
+        "again": "Neu fragen",
+        "answer": "Antwort der KI",
+        "none": "Das steht nicht in diesen Mails.",
+        "noneHint": "Vielleicht steht es in einem Anhang oder in einer anderen Mail. Anhänge liest die KI nicht.",
+        "careful": "Die KI kann sich irren. Vergleiche die Sätze mit den Zitaten und prüfe wichtige Angaben in den Mails.",
+        "dropped": "Ein Teil der Antwort ließ sich in den Mails nicht belegen und fehlt deshalb.",
+        "openMail": "Mail öffnen",
+        "by": "{{name}}, {{date}}",
+        "sent": {
+          "one": "{{count}} Mail ging an die KI.",
+          "other": "{{count}} Mails gingen an die KI."
+        },
+        "sentHome": {
+          "one": "Die KI zu Hause hat {{count}} Mail gelesen.",
+          "other": "Die KI zu Hause hat {{count}} Mails gelesen."
+        },
+        "used": "Die Antwort stützt sich auf {{count}}.",
+        "changed": "Der KI-Anbieter hat sich gerade geändert. Es wurde nichts gesendet. Sieh nach, an wen die Mails jetzt gehen.",
+        "budget": "Das Monatslimit für die KI ist erreicht. Die Suche selbst geht weiter.",
+        "hour": "Genug Fragen für den Moment. In spätestens einer Stunde geht es weiter.",
+        "busy": "Die KI arbeitet noch an deiner letzten Anfrage.",
+        "off": "Die KI ist für eine dieser Mails oder ganz ausgeschaltet. Es wurde nichts gesendet.",
+        "gone": "Eine dieser Mails gibt es nicht mehr. Such noch einmal.",
+        "noText": "Der Text einer dieser Mails ließ sich nicht laden. Wähle sie ab oder versuch es später.",
+        "down": "Die KI ist gerade nicht erreichbar."
+      },
       "partFar": "Beim Mailanbieter gefunden"
     },
     "role": {
