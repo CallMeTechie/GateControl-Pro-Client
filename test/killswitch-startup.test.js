@@ -20,7 +20,7 @@ describe('main.js kill-switch wiring', () => {
 
   it('runs the startup recovery before auto-connect', () => {
     assert.match(main, /recoverKillSwitch\(\{ killSwitch: killSwitchSvc, store, wgService, log \}\)/);
-    assert.match(main, /await killSwitchRecovery;\s*if \(flow\.stops !== stops\) return;\s*try \{\s*await connectTunnel\(\)/);
+    assert.match(main, /await killSwitchRecovery;[\s\S]{0,300}?if \(flow\.stops !== stops \|\|[^\n]*return; \}\s*const trying = autoConnect\.run\(/);
   });
 
   it('does not rely on an async will-quit handler (Electron does not await it)', () => {

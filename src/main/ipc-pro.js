@@ -88,6 +88,7 @@ function registerProIpc(ipcMain, ctx) {
 
     // ── Pro overrides of core channels ─────────────────────
     // disconnect and connect as one: who disconnects meanwhile wins
+    'tunnel:status': () => ctx.connectionState(),
     'tunnel:reconnect': () => ctx.restartTunnel(),
     // Renderer expects the raw server answer (vpnDns) and combines it with
     // dns:check-system itself.
@@ -96,6 +97,7 @@ function registerProIpc(ipcMain, ctx) {
     'update:check': async () => {
       const updater = getUpdater();
       if (!updater) return null;
+      await ctx.mayAsk?.();
       return updater.check();
     },
     // requireAdministrator: login items don't start elevated apps → schtasks.

@@ -409,7 +409,7 @@ describe('main.js notification wiring', () => {
 
   it('tells the push client about tunnel up/down where tunnel-state is sent', () => {
     const fn = MAIN_JS.slice(index('function broadcastState('), index('function createFlow()'));
-    assert.match(fn, /webContents\.send\('tunnel-state', state\);\s*\/\/[^\n]*\n[^\n]*\n\s*notifications\?\.tunnelChanged\(tunnelState\.connected\);/);
+    assert.match(fn, /webContents\.send\('tunnel-state', connectionState\(status, error\)\);\s*\/\/[^\n]*\n[^\n]*\n\s*notifications\?\.tunnelChanged\(tunnelState\.connected\);/);
   });
 
   it('second-instance: toast button first, otherwise bring the window up', () => {
@@ -451,7 +451,7 @@ describe('main.js notification wiring', () => {
     const made = MAIN_JS.slice(index('system = createSystem('), index('system = createSystem(') + 1200);
     assert.match(made, /const wgConfig = await wgService\.readConfig\(WG_CONFIG_FILE\);[^;]*return flow\.up \? \{ internalDns: store\.get\('tunnel\.internalDns'\), wgConfig \} : null;/);
     assert.match(MAIN_JS, /syncPeerDnsRules\(\{ force: true \}\)\.catch/);
-    const down = MAIN_JS.slice(index('async function takeTunnelDown()'), index('async function takeTunnelDown()') + 1000);
+    const down = MAIN_JS.slice(index('async function takeTunnelDown('), index('async function takeTunnelDown(') + 1000);
     assert.match(down, /if \(!peerZones\) return;\s*await system\.names\.clear\(\);/);
     assert.ok(down.indexOf('system.names.clear()') < down.indexOf('wgService.disconnect()'));
     // Remote Desktop asks the same rules which name of the target it may use

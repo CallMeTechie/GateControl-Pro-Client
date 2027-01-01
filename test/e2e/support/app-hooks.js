@@ -66,7 +66,7 @@ function install({ app, env }) {
   fs.mkdirSync(dir, { recursive: true });
 
   const eventsFile = path.join(dir, 'events.jsonl');
-  const state = { dir, events: [], trayMenu: null, updater: null, installerLaunch: 'ok' };
+  const state = { dir, events: [], trayMenu: null, updater: null, installerLaunch: 'ok', ...JSON.parse(env.GC_E2E_STATE || '{}') };
 
   function record(type, data = {}) {
     const event = { type, t: Date.now(), ...data };
@@ -88,7 +88,7 @@ function install({ app, env }) {
   const coreFile = (p) => require.resolve(`@gatecontrol/client-core/${p}`, { paths: [APP_ROOT] });
 
   class FakeWireGuardService {
-    constructor() { this.connected = false; }
+    constructor() { this.connected = false; state.wg = this; }
     async writeConfig(configPath, content) {
       await fs.promises.mkdir(path.dirname(configPath), { recursive: true });
       await fs.promises.writeFile(configPath, content, { mode: 0o600 });
@@ -115,21 +115,26 @@ function install({ app, env }) {
     async isInstalled() { return true; }
     async getVersion() { return 'e2e-stub'; }
     // state.noHandshake: the tunnel is there, the other end does not answer
-    async getStats() { record('wg.stats'); return this.connected && state.noHandshake ? { connected: true, handshake: 0, handshakeTimestamp: 0, rxBytes: 0, txBytes: 0 } : this.connected ? { connected: true, handshake: Date.now(), handshakeTimestamp: Math.floor(Date.now() / 1000), rxBytes: 0, txBytes: 0 } : null; }
+    // state.answersTo: only with this in the configuration
+    async getStats() { record('wg.stats'); return this.connected && (state.noHandshake || (state.answersTo && !fs.readFileSync(path.join(dir, 'userData', 'wireguard', 'gatecontrol0.conf'), 'utf8').includes(state.answersTo))) ? { connected: true, handshake: 0, handshakeTimestamp: 0, rxBytes: 0, txBytes: 0 } : this.connected ? { connected: true, handshake: Date.now(), handshakeTimestamp: Math.floor(Date.now() / 1000), rxBytes: 0, txBytes: 0 } : null; }
   }
 
   class FakeKillSwitch {
-    constructor() { this.enabled = false; this.queue = Promise.resolve(); }
+    constructor() { this.enabled = false; this.queue = Promise.resolve(); state.killSwitch = this; }
     // one order after the other, as the real one
     serial(fn) { const run = this.queue.then(fn); this.queue = run.catch(() => {}); return run; }
     enable() {
       return this.serial(async () => {
         record('killswitch.enable');
+        // state.killSwitchSilent: no answer, for as long as it takes
+        if (state.killSwitchSilent) await new Promise(() => {});
         // state.killSwitchSlow: ms it takes; state.killSwitchOpen: it is on and blocks nothing
         if (state.killSwitchSlow) await new Promise((r) => setTimeout(r, state.killSwitchSlow));
         // state.killSwitchRefused = 'open' | 'blocking': it cannot be turned on, and what is so then
         if (state.killSwitchRefused) { this.enabled = state.killSwitchRefused === 'blocking'; throw new Error('E2E: refused'); }
         this.enabled = !state.killSwitchOpen;
+        // state.startThrows: an error from nowhere, before the window is there
+        if (state.startThrows) setImmediate(() => { throw new Error('E2E: thrown while starting'); });
       });
     }
     disable() {
@@ -165,6 +170,8 @@ function install({ app, env }) {
 
   stubModule(coreFile('src/system/wireguard-native'), FakeWireGuardService);
   stubModule(coreFile('src/system/killswitch'), FakeKillSwitch);
+  // state.onlyOldAddress: the name of the VPN server cannot be resolved
+  stubModule(coreFile('src/system/server-address'), class { get onlyOld() { return state.onlyOldAddress === true; } });
   stubModule(coreFile('src/system/rdp-allow'), FakeRdpAllow);
   stubModule(coreFile('src/system/dns-policy'), FakeDnsPolicy);
 
@@ -175,10 +182,20 @@ function install({ app, env }) {
     runRdpTrustMigration: async () => { record('rdpTrustMigration.skipped'); return 'skipped'; },
   });
 
+  // state.serverBehindBlock: the kill switch does not let the app through to the server (another address than the VPN's)
+  const { prototype: api } = require(coreFile('src/services/api-client'));
+  for (const name of ['fetchConfig', 'checkConfigUpdate']) {
+    const real = api[name];
+    api[name] = async function behindBlock(...args) {
+      if (state.serverBehindBlock && state.killSwitch?.enabled && !state.wg?.connected) { record('api.blocked', { name }); throw new Error('E2E: connect EACCES'); }
+      return real.apply(this, args);
+    };
+  }
+
   // ── The real monitor, its instance exposed: a test says that the connection was lost or the device disabled ──
   const monitorFile = coreFile('src/services/connection-monitor');
   const RealMonitor = require(monitorFile);
-  stubModule(monitorFile, class E2EMonitor extends RealMonitor { constructor(opts) { super(opts); state.monitor = this; } });
+  stubModule(monitorFile, class E2EMonitor extends RealMonitor { constructor(opts) { if (state.servicesFail) throw new Error('E2E: the services fail'); super(opts); state.monitor = this; } });
 
   // ── Map tiles / addresses from the mock server, not OpenStreetMap ──
   const mapFile = coreFile('src/services/map-service');
@@ -256,6 +273,12 @@ function install({ app, env }) {
     },
   });
 
+  // state.startFails: after the kill switch, before the window. Last of all: this file loads others, which must find the
+  // stand-ins above (the map would ask the real OpenStreetMap otherwise)
+  const ipcModule = require(coreFile('src/ipc/base-handlers'));
+  const realRegister = ipcModule.registerBaseHandlers;
+  ipcModule.registerBaseHandlers = (...args) => { if (state.startFails) throw new Error('E2E: the start fails'); return realRegister(...args); };
+
   // ── Linux runs (xvfb, no keyring): safeStorage with its in-memory key, so the DPAPI-bound parts (Drive vault
   // device key, "Angemeldet bleiben") work there as on Windows; e2e only, never in a packaged app ──
   const { safeStorage } = require('electron');
@@ -286,6 +309,7 @@ function install({ app, env }) {
   const realShowMessageBox = dialog.showMessageBox.bind(dialog);
   state.dialogAnswers = [];
   state.dialogs = [];
+  dialog.showErrorBox = (title, content) => { record('dialog.error', { title, content, blocking: state.killSwitch?.enabled === true }); };
   dialog.showMessageBox = async (...args) => {
     if (!state.dialogAnswers.length) return realShowMessageBox(...args);
     const opts = args[args.length - 1] || {};
