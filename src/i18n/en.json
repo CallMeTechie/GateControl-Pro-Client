@@ -138,6 +138,8 @@
   },
   "ui": {
     "open": {
+      "copyTitle": "Only for viewing",
+      "copy": "This copy is only for viewing. To edit it, use “Save as”.",
       "title": "Opening did not work",
       "failed": "Windows did not open it. Try again.",
       "desktop": "The Windows desktop does not answer yet, for example shortly after signing in. Wait a moment, then try again."
@@ -5178,6 +5180,7 @@
   "notes": {
     "tresorCopy": "This copy is only for viewing, changes in it are lost. To edit it, use “Save as”.",
     "oldCopiesTitle": "Older copies of attachments",
+    "oldCopiesOther": "Opened attachments of Notes from earlier versions ({{n}}) are still here: {{dir}}. The folder belongs to the Windows account GateControl runs as. Some may come from a vault. Look at each file before you delete it.",
     "oldCopies": "Attachments from Notes that earlier versions opened are still on this PC: {{n}}. GateControl cannot tell for sure whether they come from a vault. Click here to open the folder. It also holds ordinary attachments, perhaps with changes of yours: look at each file before you delete it.",
     "title": "Notes & Tasks",
     "details": "Details",

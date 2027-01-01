@@ -138,6 +138,8 @@
   },
   "ui": {
     "open": {
+      "copyTitle": "Nur zum Ansehen",
+      "copy": "Diese Kopie ist nur zum Ansehen. Zum Bearbeiten nimm „Speichern unter“.",
       "title": "Öffnen hat nicht geklappt",
       "failed": "Windows hat das nicht geöffnet. Versuch es noch einmal.",
       "desktop": "Der Desktop von Windows antwortet noch nicht, zum Beispiel kurz nach dem Anmelden. Warte einen Moment und versuch es dann noch einmal."
@@ -5178,6 +5180,7 @@
   "notes": {
     "tresorCopy": "Diese Kopie ist nur zum Ansehen, Änderungen darin gehen verloren. Zum Bearbeiten nimm „Speichern unter“.",
     "oldCopiesTitle": "Ältere Kopien von Anhängen",
+    "oldCopiesOther": "Aus früheren Versionen liegen hier noch geöffnete Anhänge aus Notizen ({{n}}): {{dir}}. Der Ordner gehört dem Windows-Konto, unter dem GateControl läuft. Manche können aus einem Tresor stammen. Sieh dir jede Datei an, bevor du sie löschst.",
     "oldCopies": "Aus früheren Versionen liegen noch geöffnete Anhänge aus Notizen auf dem PC: {{n}}. GateControl kann nicht sicher sagen, ob sie aus einem Tresor stammen. Klicke hier, um den Ordner zu öffnen. Darin liegen auch gewöhnliche Anhänge, vielleicht mit deinen Änderungen: Sieh dir jede Datei an, bevor du sie löschst.",
     "title": "Notizen & Aufgaben",
     "details": "Details",
