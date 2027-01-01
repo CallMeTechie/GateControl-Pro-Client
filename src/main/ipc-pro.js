@@ -97,6 +97,7 @@ function registerProIpc(ipcMain, ctx) {
     'update:check': async () => {
       const updater = getUpdater();
       if (!updater) return null;
+      await ctx.mayAsk?.();
       return updater.check();
     },
     // requireAdministrator: login items don't start elevated apps → schtasks.

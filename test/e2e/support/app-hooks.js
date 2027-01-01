@@ -133,6 +133,8 @@ function install({ app, env }) {
         // state.killSwitchRefused = 'open' | 'blocking': it cannot be turned on, and what is so then
         if (state.killSwitchRefused) { this.enabled = state.killSwitchRefused === 'blocking'; throw new Error('E2E: refused'); }
         this.enabled = !state.killSwitchOpen;
+        // state.startThrows: an error from nowhere, before the window is there
+        if (state.startThrows) setImmediate(() => { throw new Error('E2E: thrown while starting'); });
       });
     }
     disable() {

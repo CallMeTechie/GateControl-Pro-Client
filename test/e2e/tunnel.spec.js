@@ -442,6 +442,62 @@ test.describe('connect and disconnect', () => {
     }
   });
 
+  test('an error nobody catches, after the block and before the window: lifted, said, ended', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const seen = one.events().length;
+    const broken = await launchApp({ again: one.dir, state: { tunnelWorks: true, startThrows: true }, window: false });
+    expect(await broken.exited).toBe(1);
+    const since = one.events().slice(seen);
+    expect(since.findLast((e) => /^killswitch/.test(e.type)).type).toBe('killswitch.disable');
+    expect(since.filter((e) => e.type === 'dialog.error')).toMatchObject([{ blocking: false, content: expect.stringMatching(/Das Internet ist nicht gesperrt|The internet is not blocked/) }]);
+  });
+
+  test('quit while it blocks at the start: nothing stays blocked, nothing connects', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const seen = one.events().length;
+    const next = await launchApp({ again: one.dir, state: { tunnelWorks: true, killSwitchSlow: 4000 } });
+    next.app.evaluate(({ app }) => { app.quit(); }).catch(() => {});
+    expect(await next.exited).toBe(0);
+    const since = one.events().slice(seen).map((e) => e.type).filter((t) => /^(killswitch|wg\.connect)/.test(t));
+    expect(since).toContain('killswitch.enable');
+    expect(since.at(-1)).toBe('killswitch.disable');
+    expect(since).not.toContain('wg.connect');
+  });
+
+  test('„connect automatically“ off while it blocks at the start: lifted, nothing connects', async ({ launchApp, mock }) => {
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const seen = one.events().length;
+    const { page } = await launchApp({ again: one.dir, state: { tunnelWorks: true, killSwitchSlow: 4000 } });
+    await page.evaluate(() => window.gatecontrol.config.set('tunnel.autoConnect', false));
+    await expect.poll(() => one.events().slice(seen).some((e) => e.type === 'killswitch.disable'), { timeout: 15000 }).toBe(true);
+    await page.waitForTimeout(2000);
+    expect(await status(page)).toMatchObject({ connected: false, blocking: false });
+    expect(one.events().slice(seen).map((e) => e.type)).not.toContain('wg.connect');
+  });
+
+  test('at the start push, chats, updates and what the window asks for wait for the block, at most 5 seconds; the window does not', async ({ launchApp, mock }) => {
+    test.setTimeout(90000);
+    const one = await up(launchApp, mock, { killSwitch: true });
+    await one.app.close();
+    const asked = () => mock.requests.length;
+    for (const [state, waits] of [[{ killSwitchSlow: 3000 }, 'for the block'], [{ killSwitchSilent: true }, '5 seconds']]) {
+      const before = asked();
+      const seen = one.events().length;
+      const { app, page } = await launchApp({ again: one.dir, state: { tunnelWorks: true, ...state } });
+      await expect(page.locator(MAIN)).toHaveText(/Abbrechen|Cancel/);
+      const at = one.events().slice(seen).find((e) => e.type === 'killswitch.enable').t;
+      await expect.poll(asked, { timeout: 15000, intervals: [50] }).toBeGreaterThan(before);
+      const after = Date.now() - at;
+      expect(after, waits).toBeGreaterThan(waits === '5 seconds' ? 4500 : 2900);
+      expect(after, waits).toBeLessThan(waits === '5 seconds' ? 9000 : 4900);
+      await expect.poll(() => mock.requests.slice(before).some((q) => q.path === '/api/v1/client/push')).toBe(true);
+      if (waits !== '5 seconds') await app.close();
+    }
+  });
+
   test('the services do not even start: what a crash left blocked is lifted, and it is said', async ({ launchApp, mock }) => {
     const one = await up(launchApp, mock, { killSwitch: true });
     await one.app.close();

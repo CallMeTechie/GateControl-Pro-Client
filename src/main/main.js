@@ -15,8 +15,10 @@ function writeCrashLog(label, err) {
   } catch {}
 }
 
+let starting = false; // until the window is there startBroke deals with an error: it lifts the block, says it and ends the app
 process.on('uncaughtException', (err) => {
   writeCrashLog('uncaughtException', err);
+  if (starting) return;
   try {
     const { dialog: d } = require('electron');
     d.showErrorBox('GateControl Pro Error', `${err.message}\n\n${err.stack}`);
@@ -1688,7 +1690,10 @@ function initializeServices() {
   flow = createFlow();
   autoConnect = createAutoConnect({ flow, handlers: connecting, wanted: () => store.get('tunnel.autoConnect', true) === true, log });
   // „connect automatically“ turned off: attempts that are only made for it end
-  store.onDidChange('tunnel.autoConnect', () => { if (autoConnect.wantsNoMore()) disconnectTunnel(); });
+  store.onDidChange('tunnel.autoConnect', (on) => {
+    const notYet = connectsSoon?.stops === flow.stops && on !== true && !flow.busy && !flow.up; // it still blocks, before the first one
+    if (autoConnect.wantsNoMore() || notYet) disconnectTunnel();
+  });
   connectionMonitor = new ConnectionMonitor({
     interval: store.get('app.checkInterval', 30) * 1000,
     apiClient,
@@ -1841,6 +1846,7 @@ function registerIpcHandlers() {
     killSwitch: killSwitchSvc,
     clientPolicy,
     getUpdater: () => updater,
+    mayAsk: () => startBlocks,
     log,
     connectTunnel,
     disconnectTunnel,
@@ -1939,12 +1945,15 @@ function registerIpcHandlers() {
 // ── App Lifecycle ────────────────────────────────────────────
 // The kill switch may block before there is a window: a start that fails then lifts that, says so and ends (start-guard.js).
 let startGuard = null;
+let startBlocks = Promise.resolve(); // over when it blocks at the start, or after 5 seconds: then servers may be asked
+let firewallSteps = 0; // … that are under way: quitting waits for them
 let killSwitchRecovery = Promise.resolve(); // blocking at the start, or cleaning up what a crash left
 const startBroke = (err) => { startGuard.fail(err instanceof Error ? err : new Error(String(err))); };
 /** The window is there, or somebody ends the app: from now on it can be seen what is so. */
 function startIsOver() {
   startGuard?.over();
-  process.off('uncaughtException', startBroke);
+  starting = !!startGuard && !startGuard.isOver; // it is just ending the app: that goes on
+  if (!starting) process.off('uncaughtException', startBroke);
 }
 
 app.on('ready', () => {
@@ -1965,6 +1974,7 @@ app.on('ready', () => {
     end: () => { quitCleanupDone = true; app.exit(1); },
   });
   process.on('uncaughtException', startBroke);
+  starting = true;
   try { startApp(); } catch (err) { startBroke(err); }
 });
 
@@ -1999,10 +2009,11 @@ function startApp() {
   // Kam der letzte Start danach nicht bis zum Fenster, kommt diesmal erst das Fenster.
   const blocksNow = store.get('tunnel.killSwitch', false) && store.get('tunnel.autoConnect', true) && fsSync.existsSync(WG_CONFIG_FILE);
   const windowFirst = blocksNow && !killSwitchRequired() && !startGuard.blocksNow(); // eine vorgeschriebene Sperre geht dafür nicht auf
+  const firewall = (fn) => async () => { firewallSteps++; try { await fn(); } finally { firewallSteps--; } };
   killSwitchRecovery = (async () => {
     // it did not work: once more when connecting, then it is said
-    if (blocksNow && !windowFirst && await startGuard.step('kill switch', () => killSwitchSvc.enable()) !== 'failed') return;
-    await startGuard.step('kill switch, cleaning up', () => recoverKillSwitch({ killSwitch: killSwitchSvc, store, wgService, log }));
+    if (blocksNow && !windowFirst && await startGuard.step('kill switch', firewall(() => killSwitchSvc.enable())) !== 'failed') return;
+    await startGuard.step('kill switch, cleaning up', firewall(() => recoverKillSwitch({ killSwitch: killSwitchSvc, store, wgService, log })));
   })();
 
   // RDP-Freigabe mit der Einstellung abgleichen (verwaiste Regel nach
@@ -2018,9 +2029,8 @@ function startApp() {
       .then((active) => { if (rdpWanted && !active) store.set('tunnel.rdpAllow', false); })
       .catch(err => log.warn('RDP allow reconcile failed:', err.message));
   }
-  // Last known client policy first (works offline), then ask the server.
+  // Last known client policy first (works offline); startServices() asks the server.
   applyClientPolicy({ startup: true }).catch((err) => log.warn('Client policy apply failed:', err.message));
-  clientPolicy.start();
 
   // Always-on policy: bring the tunnel back when it is down (e.g. after the
   // reconnect loop gave up). Checked once a minute.
@@ -2038,63 +2048,32 @@ function startApp() {
   windowLoaded.then(startIsOver);
   createTray();
 
-  // Push stream (no-op while switched off or without a server).
-  notifications.start();
-  // Always scheduled: without a tunnel (or a server) the check does nothing.
-  scheduleConfigPoll();
-  // Started by a toast button while the app was not running: the URL is in
-  // argv; its one-time token is unknown to this process, so the inbox opens.
-  if (notifications.handleArgv(process.argv)) log.info('Started from a notification');
-  // Chats: availability check, live events, chat toasts.
-  chats.start();
-  // Schule: availability check, push → page.
-  school?.start();
-  // Familie: member of a family? push → page.
-  familie?.start();
-  mediaSources?.start();
-  mediaCast?.start();
-  // DNS-Schutz: does the server report one? Its state for the card and the tray.
-  dnsProtect?.start();
-  // Drucken: is the plugin there for the apps? print pushes → page.
-  print?.start();
-  // Drive: availability check (the page shows while the server lists the plugin).
-  drive?.start();
   // Drive plugin 1.22: the vault viewer's bytes (gcvault:) — only tokens the page opened, revoked on close and lock
   if (drive && typeof drive.handleVaultProtocol === 'function' && protocol && typeof protocol.handle === 'function') {
     try { protocol.handle(DriveService.VaultViews.SCHEME, (req) => drive.handleVaultProtocol(req)); } catch (err) { log.warn(`Vault viewer protocol not registered: ${err.message}`); }
   }
-  // Mail: pictures of the reading frame (gcmail:), availability, live events.
+  // Mail: pictures of the reading frame (gcmail:)
   if (mail && protocol && typeof protocol.handle === 'function') {
     try { protocol.handle(MailService.SCHEME, (req) => mail.handleProtocol(req)); } catch (err) { log.warn(`Mail protocol not registered: ${err.message}`); }
   }
-  mail?.start();
-  notes?.start();
-  // Kameras: media of the page (gccam:), availability, camera pushes → page / toast picture.
+  // Kameras: media of the page (gccam:)
   if (cameras && protocol && typeof protocol.handle === 'function') {
     try { protocol.handle(CamerasService.SCHEME, (req) => cameras.handleProtocol(req)); } catch (err) { log.warn(`Camera protocol not registered: ${err.message}`); }
   }
-  cameras?.start();
   // Drive 1.21: pictures and videos of the large view (gcdrive:), streamed from the own server with Range.
   if (driveStream && protocol && typeof protocol.handle === 'function') {
     try { protocol.handle(DriveStreamService.SCHEME, (req) => driveStream.handleProtocol(req)); } catch (err) { log.warn(`Drive protocol not registered: ${err.message}`); }
   }
-  // Medien: posters, video and HLS of Jellyfin and the NAS shares (gcmedia:); the network watched for home / away.
+  // Medien: posters, video and HLS of Jellyfin and the NAS shares (gcmedia:)
   if (media && MediaStreamService && protocol && typeof protocol.handle === 'function') {
     try { protocol.handle(MediaStreamService.SCHEME, (req) => media.stream.handleProtocol(req)); } catch (err) { log.warn(`Medien protocol not registered: ${err.message}`); }
   }
-  watchMediaNetwork();
-  // "Ordner sichern": watches the folders, a full run shortly after start and every 15 min.
-  driveSync?.start();
-  // Drive „Dateien bei Bedarf“: startet gc-drive-sync.exe nur, wenn eingeschaltet.
-  driveOnDemand?.start().catch((err) => log.warn(`Drive on demand start failed: ${err.message}`));
-  if (handleDriveActionArgv(process.argv)) log.info('Started from the Explorer menu "GateControl Drive"');
-  // Vault: availability, sync, auto-lock; Strg+Alt+P while the server offers it.
-  vault?.start();
-  vaultQuick?.start();
-  // GateDrop: availability, presence, LAN listener; started by
-  // "Senden an → GateDrop" → the send dialog opens once the window is ready.
-  gatedrop?.start();
-  if (gatedrop?.handleArgv(process.argv)) log.info('Started from "Senden an → GateDrop"');
+  // What talks to a server waits until the kill switch blocks, at most 5 seconds; the window does not.
+  if (blocksNow && !windowFirst) {
+    startBlocks = Promise.race([killSwitchRecovery, new Promise((r) => { setTimeout(r, 5000); })]);
+    apiClient.client?.interceptors.request.use(async (config) => { await startBlocks; return config; }); // what the window asks for
+    startBlocks.then(() => { if (!app.isQuitting) startServices(); }).catch(startBroke);
+  } else startServices();
 
   // Autostart mit Windows synchronisieren (Task Scheduler; nicht im E2E-Test)
   if (!e2e && (store.get('app.startWithWindows', true) || !autostartAvailable())) {
@@ -2118,7 +2097,7 @@ function startApp() {
         await startGuard.step('window', () => windowLoaded);
         notify(t('ui.start.blockedLater'), { title: t('killswitch.label'), force: true });
       }
-      if (flow.stops !== stops) return;
+      if (flow.stops !== stops || app.isQuitting || store.get('tunnel.autoConnect', true) !== true) { connectsSoon = null; return; }
       const trying = autoConnect.run();
       connectsSoon = null;
       await trying;
@@ -2126,6 +2105,52 @@ function startApp() {
   } else {
     log.info(`Auto-connect skipped: autoConnect=${store.get('tunnel.autoConnect', true)}, server=${!!hasServer}, configPath=${hasConfig}`);
   }
+}
+
+/** Push, chats, plugins, updates: everything that asks a server without being asked for it. */
+function startServices() {
+  // the last known client policy applies already; now the server is asked
+  clientPolicy.start();
+  // Push stream (no-op while switched off or without a server).
+  notifications.start();
+  // Always scheduled: without a tunnel (or a server) the check does nothing.
+  scheduleConfigPoll();
+  // Started by a toast button while the app was not running: the URL is in
+  // argv; its one-time token is unknown to this process, so the inbox opens.
+  if (notifications.handleArgv(process.argv)) log.info('Started from a notification');
+  // Chats: availability check, live events, chat toasts.
+  chats.start();
+  // Schule: availability check, push → page.
+  school?.start();
+  // Familie: member of a family? push → page.
+  familie?.start();
+  mediaSources?.start();
+  mediaCast?.start();
+  // DNS-Schutz: does the server report one? Its state for the card and the tray.
+  dnsProtect?.start();
+  // Drucken: is the plugin there for the apps? print pushes → page.
+  print?.start();
+  // Drive: availability check (the page shows while the server lists the plugin).
+  drive?.start();
+  // Mail: availability, live events.
+  mail?.start();
+  notes?.start();
+  // Kameras: availability, camera pushes → page / toast picture.
+  cameras?.start();
+  // Medien: the network watched for home / away.
+  watchMediaNetwork();
+  // "Ordner sichern": watches the folders, a full run shortly after start and every 15 min.
+  driveSync?.start();
+  // Drive „Dateien bei Bedarf“: startet gc-drive-sync.exe nur, wenn eingeschaltet.
+  driveOnDemand?.start().catch((err) => log.warn(`Drive on demand start failed: ${err.message}`));
+  if (handleDriveActionArgv(process.argv)) log.info('Started from the Explorer menu "GateControl Drive"');
+  // Vault: availability, sync, auto-lock; Strg+Alt+P while the server offers it.
+  vault?.start();
+  vaultQuick?.start();
+  // GateDrop: availability, presence, LAN listener; started by
+  // "Senden an → GateDrop" → the send dialog opens once the window is ready.
+  gatedrop?.start();
+  if (gatedrop?.handleArgv(process.argv)) log.info('Started from "Senden an → GateDrop"');
 
   // Auto-Update (the updater exists from initializeServices on, so a setup
   // done later — e.g. with a setup code — configures it; checks without a
@@ -2224,7 +2249,7 @@ async function releaseFirewallOnQuit() {
     const off = flow.disconnect(() => wgService.disconnect()).catch((err) => log.error('Connecting could not be ended on quit:', err.message));
     await Promise.race([off, new Promise((r) => setTimeout(r, 8000))]);
   }
-  if (killSwitchSvc?.enabled || wasConnecting) {
+  if (killSwitchSvc?.enabled || wasConnecting || firewallSteps) { // after a block that is just being made
     try {
       await killSwitchSvc.disable();
     } catch (err) {
@@ -2290,7 +2315,7 @@ app.on('before-quit', (e) => {
     rdpManager.cleanupAll();
   }
 
-  if (!killSwitchSvc?.enabled && !rdpAllowSvc?.enabled && !flow?.busy) return;
+  if (!killSwitchSvc?.enabled && !rdpAllowSvc?.enabled && !flow?.busy && !autoConnect?.active && !firewallSteps) return;
   e.preventDefault();
   const timeout = new Promise((resolve) => setTimeout(resolve, 15000));
   Promise.race([Promise.all([releaseFirewallOnQuit(), releaseRdpOnQuit()]), timeout]).finally(() => app.quit());
