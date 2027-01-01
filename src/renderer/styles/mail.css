@@ -891,3 +891,24 @@
 .ml-find.is-err svg { color: var(--warn); flex-shrink: 0; }
 .ml-find-part { padding: 12px 16px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .ml-find.is-busy::before { animation: none; } }
+
+/* „Mit KI“: the button in the field, the filters of a sentence as chips */
+.ml .ml-ki-go { display: inline-flex; align-items: center; gap: 5px; height: 24px; margin-right: -4px; padding: 0 9px; border: 0; border-radius: 7px; background: var(--acc-bg); color: var(--acc-t); font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0; cursor: pointer; }
+.ml .ml-ki-go[hidden] { display: none; }
+.ml .ml-ki-go:disabled { opacity: .55; cursor: default; }
+.ml-ki-card { display: flex; flex-direction: column; gap: 8px; margin: 2px 16px 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.ml-ki-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--acc-t); }
+.ml .ml-ki-reset { padding: 2px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; }
+.ml-ki-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ml-ki-chip { display: inline-flex; align-items: center; max-width: 100%; min-height: 28px; border: 1px solid var(--acc); border-radius: 8px; background: var(--acc-bg); font-size: 12.5px; }
+.ml .ml-ki-val { min-width: 0; padding: 4px 2px 4px 10px; border: 0; background: transparent; color: var(--text); font-size: 12.5px; font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+.ml button.ml-ki-val { cursor: pointer; }
+.ml-ki-kind { margin-right: 6px; color: var(--muted); font-weight: 400; }
+.ml .ml-ki-x { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex-shrink: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+.ml .ml-ki-x:hover, .ml .ml-ki-reset:hover { color: var(--text); }
+.ml .ml-ki-add { min-height: 28px; padding: 0 10px; border: 1px dashed var(--line2); border-radius: 8px; background: transparent; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+.ml-ki-edit { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 6px; }
+.ml-ki-edit > .ml-input { flex: 1 1 150px; min-width: 0; }
+.ml-ki-day { display: flex; flex-direction: column; gap: 2px; flex: 1 1 118px; min-width: 0; }
+.ml-ki-go:focus-visible, .ml-ki-val:focus-visible, .ml-ki-x:focus-visible, .ml-ki-add:focus-visible, .ml-ki-reset:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+.ml-ki-card .ml-note { color: var(--muted); }
