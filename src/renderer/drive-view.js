@@ -492,6 +492,7 @@
 		refs.side = el('nav', { class: 'dv-side scroll' });
 		refs.bar = el('div', { class: 'dv-bar' });
 		refs.note = el('div', { class: 'dv-note', hidden: true });
+		refs.keyBar = el('div', { class: 'dv-keybar', hidden: true });
 		refs.list = el('div', { class: 'dv-list card', role: 'list' });
 		// files dragged in from the Explorer: the zone says where they go (the folder shown, or the row's folder)
 		refs.dropZone = el('div', { class: 'dv-drop-zone', 'aria-hidden': 'true' }, [icon('upload', 15), el('span', { class: 'dv-drop-zone-tx' })]);
@@ -659,7 +660,7 @@
 			saveAs: (n) => saveAs(n),
 			print: printHook,
 		}) : null;
-		refs.pane = el('section', { class: 'dv-pane' }, [refs.bar, refs.note, refs.selBar, refs.listWrap, refs.keys, ki ? ki.bar : null, refs.transfers, syncView ? syncView.el : null, photosView ? photosView.el : null, storageView ? storageView.el : null, settingsView ? settingsView.el : null, overviewView ? overviewView.el : null, memoriesView ? memoriesView.el : null]);
+		refs.pane = el('section', { class: 'dv-pane' }, [refs.bar, refs.keyBar, refs.note, refs.selBar, refs.listWrap, refs.keys, ki ? ki.bar : null, refs.transfers, syncView ? syncView.el : null, photosView ? photosView.el : null, storageView ? storageView.el : null, settingsView ? settingsView.el : null, overviewView ? overviewView.el : null, memoriesView ? memoriesView.el : null]);
 		refs.empty = el('div', { class: 'dv-gate', hidden: true });
 		refs.main = el('div', { class: 'dv-main' }, [refs.side, refs.pane]);
 		rootEl.append(
@@ -795,6 +796,7 @@
 			api.vault.onLock((e) => {
 				if (S.lock) S.lock = { ...S.lock, unlocked: !(e && e.locked) };
 				if (!e || !e.locked) return;
+				if (vaultUi) vaultUi.closeKeys();
 				// an open vault folder closes to its card; the menu shows the vaults locked again
 				const fv = S.folder && S.folder.vault;
 				if (fv) {
@@ -1012,6 +1014,8 @@
 					const up = MS.ancestorsOf(r).filter((x) => !S.open.has(x));
 					if (up.length) { for (const x of up) S.open.add(x); keepOpen(); }
 				}
+				// the list of vaults is from before this one was opened: its name, devices waiting, a key to be checked
+				if (r.vault && r.vault.state === 'open' && (vaultOf(r.vault.id) || {}).state !== 'open') loadVaults().then(() => { if (S.view === 'folder' && S.folderId === id) render(); });
 			} else if (fallback && fallback !== id && r && (r.code === 'not_found' || r.code === 'forbidden')) {
 				await loadFolder(fallback);
 				return;
@@ -2532,6 +2536,8 @@
 			clear(refs.bar);
 			refs.note.hidden = true;
 			refs.note.classList.remove('is-warn');
+			refs.keyBar.hidden = true;
+			refs.keyBar.replaceChildren();
 			const a = area();
 			if (S.view === 'folder') {
 				const cr = DS.crumbs(S.folder, a, t);
@@ -2554,12 +2560,14 @@
 				const plus = w ? el('button', { type: 'button', class: 'btn btn-sec btn-sm dv-new', 'aria-haspopup': 'menu', on: { click: (e) => newMenu(e.currentTarget) } }, [icon('plus', 14), el('span', { text: t('drive.new.button') }), icon('chevDown', 13)]) : null;
 				refs.bar.append(...[nav, el('span', { class: 'dv-grow' }), sort,
 					tt ? el('button', { type: 'button', class: 'dv-ib dv-tt-btn', title: t('drive.tt.menu'), 'aria-label': t('drive.tt.menu'), on: { click: () => timeTravelDialog(S.folder.node) } }, [icon('restore', 16)]) : null,
-					fv && fv.state === 'open' && vaultUi ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-vault-devices', on: { click: () => vaultUi.devicesDialog(fv.id, { onRotate: () => vaultUi.rotateDialog(fv.id) }) } }, [icon('device', 14), el('span', { text: t('drive.vault.devices.button') }), vInfo && vInfo.pending ? el('span', { class: 'dv-count', text: String(vInfo.pending) }) : null]) : null,
+					fv && fv.state === 'open' && vaultUi ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-vault-devices', on: { click: () => vaultUi.devicesDialog(fv.id, { onRotate: () => vaultUi.rotateDialog(fv.id, (vaultOf(fv.id) || {}).name || '') }) } }, [icon('device', 14), el('span', { text: t('drive.vault.devices.button') }), vInfo && vInfo.pending ? el('span', { class: 'dv-count', text: String(vInfo.pending) }) : null]) : null,
 					fv && fv.state === 'open' && S.lock && S.lock.enforced && api.vault && typeof api.vault.lock === 'function' ? el('button', { type: 'button', class: 'dv-ib dv-vault-lock', title: t('drive.lock.now'), 'aria-label': t('drive.lock.now'), on: { click: () => Promise.resolve(api.vault.lock()).catch(() => {}) } }, [icon('lock', 16)]) : null,
 					// Drive 1.35: the vault's menu ("Tresor löschen …"), also while this PC cannot open it
 					fv && canDeleteVault() ? el('button', { type: 'button', class: 'dv-ib dv-vault-more', title: t('drive.vault.del.menuTitle'), 'aria-label': t('drive.vault.del.menuTitle'), 'aria-haspopup': 'menu', on: { click: (e) => vaultMenu(fv.id, e.currentTarget) } }, [icon('more', 16)]) : null,
 					plus,
 					w ? el('button', { type: 'button', class: `btn btn-pri btn-sm dv-upload${fv ? ' is-move' : ''}`, ...(fv ? { title: t('drive.vault.move.title') } : {}), on: { click: pickAndUpload } }, [icon('upload', 14), el('span', { text: t(fv ? 'drive.vault.move.button' : 'drive.upload.button') })]) : null].filter(Boolean));
+				const kb = fv && fv.state === 'open' && vaultUi ? vaultUi.keyBar(vInfo) : null;
+				if (kb) { refs.keyBar.appendChild(kb); refs.keyBar.hidden = false; }
 				if (fv && fv.state === 'open') { refs.note.hidden = false; refs.note.textContent = root.GCDriveVaultState.folderNote(vInfo, { t }); refs.note.classList.toggle('is-warn', !!(vInfo && vInfo.needsRotation)); }
 				else if (a && a.kind === 'child' && a.via === 'parent') { refs.note.hidden = false; refs.note.textContent = t('drive.childNote'); }
 				else if (S.folder && !S.folder.writable) { refs.note.hidden = false; refs.note.textContent = t('drive.readOnly'); }
@@ -2841,7 +2849,7 @@
 				} else if (c.kind === 'vault' && c.nodeId) {
 					await loadVaults();
 					await loadFolder(c.nodeId);
-					if (c.event === 'request' && vaultUi && S.folder && S.folder.vault && S.folder.vault.state === 'open') vaultUi.devicesDialog(c.vaultId, { onRotate: () => vaultUi.rotateDialog(c.vaultId) });
+					if (c.event === 'request' && vaultUi && S.folder && S.folder.vault && S.folder.vault.state === 'open') vaultUi.devicesDialog(c.vaultId, { onRotate: () => vaultUi.rotateDialog(c.vaultId, (vaultOf(c.vaultId) || {}).name || '') });
 				}
 			},
 			/**
