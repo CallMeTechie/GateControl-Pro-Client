@@ -36,7 +36,7 @@ let setupRemoteHost; // ./remote-host.js (loaded with the other services)
 let setupTerminal; // ./terminal.js — Fernzugriff stage 3, the SSH terminal window with tabs
 let createMediaAwake; // ./media-awake.js — no sleep while a film or a video plays
 let setupScreenBar; // ./screen-bar.js — Fernzugriff stage 7, the bar at the top while "Bildschirm teilen" runs
-let Store, log, validateWgConfig, registerProIpc, WireGuardService, KillSwitch, RdpAllowSvc, ApiClientPro, Updater, ConnectionMonitor, DnsPolicy, RdpManager, runRdpTrustMigration, RdpWolClient;
+let Store, log, validateWgConfig, registerProIpc, WireGuardService, KillSwitch, RdpAllowSvc, ApiClientPro, Updater, ConnectionMonitor, createSystem, dnsRules, RdpManager, runRdpTrustMigration, RdpWolClient;
 let ClientPolicyService, clientPolicyUtil, applyPolicyToStore;
 let createUpdateInstaller, installErrorText;
 let PushClient, NotificationCenter, PushControl, notifyMenuItems, notificationsSchema, setupNotifications;
@@ -54,7 +54,7 @@ let CamerasService;
 let DriveStreamService;
 let MediaService, MediaStore, MediaStreamService, MediaServerSources, MediaCastReceiver;
 let VaultService, windowsHello, windowsOcr, setupVaultQuick;
-let GateDropService, GateDropFirewall, gatedropShell, setupGateDrop;
+let GateDropService, gatedropShell, setupGateDrop;
 let createDriveOnDemand, driveOnDemandExePath, parseDriveActionArgv, drivePathsOverlap;
 let getMachineFingerprint, collectSupportBundle, shortDeviceId, withDeviceId;
 let installWindowGuard, autostartTask, createAutostart;
@@ -106,7 +106,8 @@ try {
   ({ updateMenuItems, updateToast } = require('@gatecontrol/client-core/src/utils/update-notice'));
   ({ createUpdateInstaller, installErrorText } = require('@gatecontrol/client-core/src/utils/update-install'));
   ConnectionMonitor = require('@gatecontrol/client-core/src/services/connection-monitor');
-  DnsPolicy = require('@gatecontrol/client-core/src/services/dns-policy');
+  ({ createSystem } = require('@gatecontrol/client-core/src/system'));
+  dnsRules = require('@gatecontrol/client-core/src/utils/dns-rules');
   // Client policies from the server (kill switch / auto-connect / autostart /
   // split modes / settings + server lock), cached for offline use.
   ClientPolicyService = require('@gatecontrol/client-core/src/services/client-policy');
@@ -161,7 +162,7 @@ try {
   ({ setupVaultQuick } = require('./vault-quick'));
   // GateDrop (plugin gatecontrol-gatedrop): send / receive files, LAN listener,
   // "Senden an" in the Explorer (core services/gatedrop.js).
-  ({ GateDropService, GateDropFirewall, gatedropShell } = require('@gatecontrol/client-core'));
+  ({ GateDropService, gatedropShell } = require('@gatecontrol/client-core'));
   ({ setupGateDrop } = require('./gatedrop'));
   // Drive „Dateien bei Bedarf“: gc-drive-sync.exe (drive-sync/), standardmäßig aus.
   ({ createDriveOnDemand, defaultExePath: driveOnDemandExePath, parseActionArgv: parseDriveActionArgv, overlaps: drivePathsOverlap } = require('./drive-ondemand'));
@@ -363,7 +364,8 @@ let terminal = null; // Fernzugriff stage 3: the SSH terminal window (./terminal
 let apiClient = null;
 let connectionMonitor = null;
 let updater = null;
-let dnsPolicy = null;
+let system = null; // what needs administrator rights (core src/system)
+let peerZones = null; // the zones of device names with a DNS rule now; null: no tunnel yet since the start, nothing to remove
 let clientPolicy = null;
 let rdpManager = null;
 let rdpWolClient = null;
@@ -475,7 +477,7 @@ async function applyServerConfigChange() {
     // config (the admin can change them, the config hash stays the same).
     if (apiClient.internalDns !== undefined) rememberInternalDns();
     if (!config) {
-      if (dnsPolicy && tunnelState.connected) await syncPeerDnsRules();
+      if (peerZones && tunnelState.connected) await syncPeerDnsRules();
       return;
     }
     const validation = validateWgConfig(config);
@@ -965,17 +967,11 @@ async function connectTunnel() {
     // that a public resolver returns first — which was exactly why the
     // RDP cred-SSP target (desktop-xxx.gc.internal) previously failed
     // to resolve and mstsc fell back to the IP (SPN mismatch again).
-    try {
-      if (DnsPolicy && !dnsPolicy) dnsPolicy = new DnsPolicy(log);
-      if (dnsPolicy) {
-        // force: also replaces rules a killed process left behind and the
-        // legacy comment (pre-1.17 'GateControl' tag) — see client-core dns-policy.js.
-        syncPeerDnsRules({ force: true }).catch((e) =>
-          log.debug('NRPT install failed:', e && e.message));
-      }
-    } catch (err) {
-      log.debug('NRPT skipped:', err.message);
-    }
+    // force: also replaces rules a killed process left behind and the
+    // legacy comment (pre-1.17 'GateControl' tag) — see client-core system/dns-policy.js.
+    peerZones = peerZones || [];
+    syncPeerDnsRules({ force: true }).catch((e) =>
+      log.debug('NRPT install failed:', e && e.message));
 
   } catch (err) {
     log.error('Tunnel connection failed:', err.message);
@@ -995,16 +991,11 @@ function rememberInternalDns() {
 }
 
 // Peer hostnames (<host>.<zone>) → the server's dnsmasq, with the zones and
-// resolver of this server (client-core DnsPolicy.rulesFor), not fixed values:
+// resolver of this server (client-core utils/dns-rules.js), not fixed values:
 // one rule per zone, own rules for zones no longer listed are removed.
 async function syncPeerDnsRules({ force = false } = {}) {
-  const rules = DnsPolicy.rulesFor({
-    internalDns: store.get('tunnel.internalDns'),
-    wgConfig: await wgService.readConfig(WG_CONFIG_FILE),
-  });
-  // The tunnel may have gone down while the config was read.
-  if (!tunnelState.connected) return;
-  await dnsPolicy.sync(rules, { force });
+  const r = await system.names.update({ force });
+  if (r.ok) peerZones = r.zones;
 }
 
 async function disconnectTunnel() {
@@ -1015,8 +1006,9 @@ async function disconnectTunnel() {
 
     // Strip NRPT rule first so a stale *.<domain> -> resolver pin
     // doesn't linger after the tunnel is torn down (would block DNS).
-    if (dnsPolicy) {
-      try { await dnsPolicy.removeAll(); } catch (e) { log.debug('NRPT cleanup:', e.message); }
+    if (peerZones) {
+      await system.names.clear();
+      peerZones = [];
     }
 
     await wgService.disconnect();
@@ -1141,6 +1133,21 @@ function installUpdateFromToast() {
 
 // ── Services initialisieren ──────────────────────────────────
 function initializeServices() {
+  // What needs administrator rights, behind one interface (core src/system). The orders carry no names or addresses:
+  // where the DNS rules for device names come from is said here, once.
+  system = createSystem({
+    log,
+    edition: 'pro',
+    exePath: process.execPath,
+    source: {
+      names: async () => {
+        const wgConfig = await wgService.readConfig(WG_CONFIG_FILE);
+        // The tunnel may have gone down while the config was read.
+        return tunnelState.connected ? { internalDns: store.get('tunnel.internalDns'), wgConfig } : null;
+      },
+    },
+  });
+
   const serverUrl = store.get('server.url', '');
   const apiKey = store.get('server.apiKey', '');
   const peerId = store.get('server.peerId', '');
@@ -1329,6 +1336,7 @@ function initializeServices() {
       client: 'GateControl Pro',
       version: require('../../package.json').version,
       deviceName: () => _os.hostname().slice(0, 64) || 'PC',
+      system,
       // Ordner (4h): "In anderer App öffnen" hands an SMB file's UNC path to Windows' app for its type
       openPath: (target) => shell.openPath(target),
       // the plugin's network rule: away a source goes only through the tunnel — opening or playing starts it
@@ -1473,8 +1481,7 @@ function initializeServices() {
     GateDropService, gatedropShell,
     // Windows Firewall check / repair of the inbound rule (not in e2e runs:
     // they must not touch the firewall of the test machine).
-    GateDropFirewall: e2e ? null : GateDropFirewall,
-    edition: 'pro',
+    firewall: e2e ? null : system.gatedrop,
     shell, clipboard, dialog, t,
     protocol: 'gatecontrol-pro',
     toastImagePath: path.join(RESOURCES_PATH, 'icons', 'app-icon.png'),
@@ -1530,7 +1537,7 @@ function initializeServices() {
     getTunnelState: () => tunnelState,
     getPeerInfo: () => apiClient.getPeerInfo(),
     // „Namen im VPN“: a name of the chosen zone only when Windows is pinned to the VPN resolver for it.
-    hasDnsRuleFor: (name) => !!(dnsPolicy && dnsPolicy.coversName(name)),
+    hasDnsRuleFor: (name) => dnsRules.covers(name, peerZones || []),
     // Remotedesktop im GateControl-Fenster: gc-rdp-host.exe (resources\rdp-host, extraResources)
     hostExePath: app.isPackaged
       ? path.join(process.resourcesPath, 'rdp-host', 'gc-rdp-host.exe')

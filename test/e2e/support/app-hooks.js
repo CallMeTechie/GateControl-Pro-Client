@@ -138,7 +138,7 @@ function install({ app, env }) {
   stubModule(coreFile('src/services/wireguard-native'), FakeWireGuardService);
   stubModule(coreFile('src/services/killswitch'), FakeKillSwitch);
   stubModule(coreFile('src/services/rdp-allow'), FakeRdpAllow);
-  stubModule(coreFile('src/services/dns-policy'), FakeDnsPolicy);
+  stubModule(coreFile('src/system/dns-policy'), FakeDnsPolicy);
 
   // Pro: one-time registry/cert-store cleanup of old versions — skipped.
   const migrationFile = require.resolve(path.join(APP_ROOT, 'src', 'services', 'rdp', 'rdp-trust-migration'));
