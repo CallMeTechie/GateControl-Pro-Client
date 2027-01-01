@@ -102,8 +102,6 @@ function install({ app, env }) {
       // Medien (the plugin's network rule: away only through the VPN): a test may let the tunnel come up
       // (globalThis.__gcE2E.tunnelWorks = true) — no adapter, just a handshake for the app's state.
       if (state.tunnelWorks === true) { this.connected = true; return; }
-      // state.wgWaits: connecting takes until somebody disconnects, and ends as in the core then
-      if (state.wgWaits) await new Promise((_resolve, reject) => { this.stop = () => reject(Object.assign(new Error('E2E: aborted'), { reason: 'aborted' })); });
       throw new Error('E2E: WireGuard tunnel is stubbed');
     }
     async disconnect() {
