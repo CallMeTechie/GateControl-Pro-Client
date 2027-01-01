@@ -91,11 +91,20 @@ test.describe('drive on demand', () => {
     await expect(known.locator('[data-known="documents"] .dsv-path')).toHaveText(/GateControl Drive.(Meine Dateien|My files)?.*(Dokumente|Documents)$/);
 
     // mass delete in the Explorer → question → "Wiederherstellen"
+    // (a click in the moment it appears was meant for something else)
+    await page.evaluate(() => {
+      const box = document.querySelector('.dod');
+      new MutationObserver((_, o) => {
+        const b = box.querySelector('[data-key="od-ask-apply"]');
+        if (b) { o.disconnect(); window.early = true; b.click(); }
+      }).observe(box, { childList: true });
+    });
     await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.massDelete(640));
     const ask = card.locator('.dod-ask');
     await expect(ask).toBeVisible();
     await expect(ask.locator('.dsv-ask-h')).toHaveText(/640/);
     await expect(card.locator('.dsv-pill')).toHaveText(/Antwort|answer/);
+    expect(await page.evaluate(() => window.early)).toBe(true);
     await ask.locator('[data-key="od-ask-restore"]').click();
     await expect(ask).toHaveCount(0);
     expect((await fake(app)).received.find((m) => m.cmd === 'deletes').decision).toBe('restore');

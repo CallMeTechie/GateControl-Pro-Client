@@ -191,6 +191,7 @@
 			v.detail.push(at ? plural(t, 'drive.sync.pendingDeletesAt', f.pendingDeletes, { date: at }) : plural(t, 'drive.sync.pendingDeletes', f.pendingDeletes));
 		}
 		if (num(f.held) > 0) v.detail.push(plural(t, 'drive.sync.held', f.held));
+		if (num(f.waits) > 0) v.detail.push(plural(t, 'drive.sync.waits', f.waits));
 		if (num(f.conflicts) > 0) v.detail.push(plural(t, 'drive.sync.conflicts', f.conflicts));
 		if (num(f.skipped) > 0) v.detail.push(skippedText(f, t));
 		// Drive 1.19: files the virus scan blocks are not loaded onto this PC (no failure)
@@ -242,22 +243,27 @@
 		return folders.filter((f) => !known.has(f.id));
 	}
 
-	/** The folders waiting for an answer about a mass delete → [{ id, name, count, total }] */
+	/** The folders waiting for an answer about a mass delete → [{ id, name, count, total, mode, from, also, sum }] */
 	function confirms(st) {
 		const folders = st && Array.isArray(st.folders) ? st.folders : [];
-		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc', also: num(f.confirm.also) }));
+		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc', also: num(f.confirm.also), sum: str(f.confirm.sum) }));
 	}
 
-	const sameQuestion = (a, b) => ['count', 'total', 'from', 'also'].every((k) => a[k] === b[k]);
-
 	/**
-	 * May the answer to the question `shown` go out, with the status `st` of now? Only while it still asks the same, and not
-	 * for a click that was meant for the one before (`since`: ms since it took that one's place, null: it did not).
+	 * The questions of the page as they stand under each other: whenever the list changes, no answer counts for a moment
+	 * (a click may have been meant for the question that was in that place before).
 	 */
-	function mayAnswer(shown, st, since = null) {
-		if (since !== null && since < 700) return false;
-		const c = confirms(st).find((x) => x.id === shown.id);
-		return !!c && sameQuestion(shown, c);
+	function askLock(now, ms = 700) {
+		let key = '';
+		let until = 0;
+		return {
+			/** The list as it is shown now → ms until an answer counts */
+			seen(k) {
+				if (k !== key) { key = k; until = now() + ms; }
+				return Math.max(0, until - now());
+			},
+			locked: () => now() < until,
+		};
 	}
 
 	/** The question to one of them → { title, text, both }: both: it names the files deleted on either side, the answer is for all. */
@@ -317,8 +323,7 @@
 		otherFolders,
 		confirms,
 		askText,
-		sameQuestion,
-		mayAnswer,
+		askLock,
 		suspects,
 		addCheck,
 		errorText,
