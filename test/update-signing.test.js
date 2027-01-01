@@ -44,7 +44,7 @@ function findCore() {
     return path.dirname(require.resolve('@gatecontrol/client-core/package.json', { paths: [ROOT] }));
   } catch { /* not installed */ }
   for (const dir of [path.join(ROOT, '.core'), path.join(ROOT, '..', 'gatecontrol-client-core')]) {
-    if (fs.existsSync(path.join(dir, 'src', 'services', 'updater.js'))) return dir;
+    if (fs.existsSync(path.join(dir, 'src', 'system', 'updater.js'))) return dir;
   }
   return null;
 }
@@ -73,10 +73,11 @@ describe('update public key', () => {
 
   it('main.js hands the public key and product to the Updater', () => {
     const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
-    const call = main.match(/new Updater\(\{([\s\S]*?)\}\)/);
-    assert.ok(call, 'new Updater({...}) not found');
+    const call = main.match(/createSystem\(\{([\s\S]*?)\n {2}\}\);/);
+    assert.ok(call, 'createSystem({...}) not found');
+    assert.match(main, /updater = new UpdateControl\(system\.update, \{ log \}\);/);
     assert.match(call[1], /publicKey:\s*loadUpdatePublicKey\(\{ appRoot: path\.join\(__dirname, '\.\.', '\.\.'\)/);
-    assert.match(call[1], new RegExp(`product:\\s*'${PRODUCT}'`));
+    assert.match(call[1], new RegExp(`edition:\\s*'${PRODUCT}'`));
     assert.match(main, /loadUpdatePublicKey[\s\S]*?require\('@gatecontrol\/client-core[^']*'\)/);
   });
 
@@ -180,7 +181,7 @@ describe('scripts/sign-update.js', () => {
         return realResolve.call(this, request, ...rest);
       };
       try {
-        const Updater = require(path.join(coreDir, 'src', 'services', 'updater.js'));
+        const Updater = require(path.join(coreDir, 'src', 'system', 'updater.js'));
         if (typeof Updater.verifyUpdateManifest === 'function') {
           const res = Updater.verifyUpdateManifest({
             manifest, signature: sig, publicKey: f.keys.pub, product: PRODUCT,
