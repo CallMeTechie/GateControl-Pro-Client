@@ -66,7 +66,7 @@ async function start({ launchApp, mock }, opts = {}, sel = '#ssh-connect') {
 }
 /** The X of the window. */
 const closeWindow = (app) => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((w) => /terminal\.html/.test(w.webContents.getURL())).close(); });
-const row = (area, name) => area.locator('.rf-row', { has: area.page().locator('.rf-nm b', { hasText: new RegExp(`^${name.replace(/[.()]/g, '\\$&')}$`) }) });
+const row = (area, name) => area.locator('.rf-row', { has: area.page().locator('.rf-nm').getByText(name, { exact: true }) });
 const names = (area) => area.locator('.rf-row:not(.is-head) .rf-nm b').allTextContents();
 
 test('an older GateControl: no button, neither on the page nor in the window', async ({ launchApp, mock }) => {
