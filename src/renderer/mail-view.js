@@ -602,8 +602,24 @@
 			} else if (e.key === 'Escape' && V.view.reading === 'off' && S.pane === 'read' && !S.sel && !document.querySelector('.ml-scrim, .ml-menu-layer')) {
 				e.preventDefault();
 				backToList();
+			} else if (S.sel && !typing(e.target) && !document.querySelector('.ml-scrim, .ml-menu-layer')) {
+				// Entf and Esc for the ticked mails wherever the focus is: ticking with the mouse or a button of the bar that was
+				// drawn again leaves it outside the list
+				const k = MB.keyAction(e);
+				if (k === 'delete') { e.preventDefault(); runBar('delete'); } else if (k === 'clear') { e.preventDefault(); clearSel(); }
 			}
 		});
+
+		/** Is this a place where keys write, or a dialog of its own? */
+		function typing(n) {
+			return !!(n && n.closest && n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"]'));
+		}
+
+		/** The list gets the keyboard (ticked with the mouse: Umschalt+arrows, Strg+A and Entf go on from there). */
+		function focusList() {
+			const rows = listCol.querySelector('.ml-rows');
+			if (rows) rows.focus({ preventScroll: true });
+		}
 
 		/** "Lesebereich aus": back from the mail to the list (also Esc). */
 		function backToList() {
@@ -1039,6 +1055,8 @@
 			const oldRows = listCol.querySelector('.ml-rows');
 			// the list had the keyboard (arrows, Strg+A, Esc): it keeps it when drawn again
 			const hadFocus = !!(oldRows && oldRows.contains(document.activeElement));
+			// a filter switched by the keyboard keeps it too
+			const filterFocus = listCol.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
 			const reset = !oldRows || S.resetScroll;
 			const keepScroll = reset ? 0 : oldRows.scrollTop;
 			S.resetScroll = false;
@@ -1082,7 +1100,8 @@
 			if (v.kind === 'box') {
 				const f = el('div', { class: 'ml-filters', role: 'group', 'aria-label': t('mail.filter.label') });
 				for (const k of ['unread', 'flagged', 'attachments']) {
-					f.append(el('button', { type: 'button', class: `ml-filter${S.filter[k] ? ' on' : ''}`, 'aria-pressed': S.filter[k] ? 'true' : 'false', text: t(`mail.filter.${k}`), on: { click: () => { S.filter[k] = !S.filter[k]; loadList(); } } }));
+					// switched on: the green of the account chip and a tick, so it does not hang on the colour alone
+					f.append(el('button', { type: 'button', class: `ml-filter${S.filter[k] ? ' on' : ''}`, 'data-filter': k, 'aria-pressed': S.filter[k] ? 'true' : 'false', on: { click: () => { S.filter[k] = !S.filter[k]; loadList(); } } }, [S.filter[k] ? icon('check', 12, '3') : null, el('span', { text: t(`mail.filter.${k}`) })]));
 				}
 				listCol.append(f);
 			}
@@ -1119,6 +1138,8 @@
 			}
 			listCol.append(rows);
 			if (hadFocus) rows.focus({ preventScroll: true });
+			const filterBtn = filterFocus && listCol.querySelector(`.ml-filter[data-filter="${filterFocus}"]`);
+			if (filterBtn) filterBtn.focus({ preventScroll: true });
 			const kept = !fresh.toTop && anchor && rows.querySelector(`.ml-row[data-id="${anchor.id}"]`);
 			if (kept) rows.scrollTop = kept.getBoundingClientRect().top - rows.getBoundingClientRect().top - anchor.off;
 			else if (keepScroll && !fresh.toTop) rows.scrollTop = keepScroll;
@@ -1471,11 +1492,12 @@
 			const r = MB.toggle(S.sel, id, { current: S.pane === 'read' ? S.selectedId : null, ids: S.items.map((x) => x.id) });
 			S.sel = r && r.ids.size ? { ...r, focus: id } : null;
 			renderList();
+			focusList();
 		}
 
 		/** "Alle N auswählen": every mail of the list on the server (Mail 1.13 `bulkAll`), else the loaded ones. */
 		async function selectEvery() {
-			if (!has('bulkAll') || S.view.kind !== 'box') { S.sel = MB.selectLoaded(S.items); renderList(); return; }
+			if (!has('bulkAll') || S.view.kind !== 'box') { S.sel = MB.selectLoaded(S.items); renderList(); focusList(); return; }
 			const q = MS.listQuery(S.view, S.folders, S.tab, S.filter);
 			delete q.limit;
 			S.selLoading = true;
@@ -1485,6 +1507,7 @@
 			if (!r || !r.ok) { toast(errText(r), 'error'); renderList(); return; }
 			S.sel = MB.selectAll(r, S.items);
 			renderList();
+			focusList();
 		}
 
 		/** The bar of the ticked mails (mockup 1 / portal): the count, "Alle N auswählen", the actions, "Auswahl aufheben". */
@@ -1497,7 +1520,7 @@
 			head.append(
 				el('button', {
 					type: 'button', class: `ml-selbar-cb is-${state}`, role: 'checkbox', 'aria-checked': state === 'all' ? 'true' : 'mixed', title: t(allLoaded ? 'mail.bulk.none' : 'mail.bulk.allLoaded'), 'aria-label': t(allLoaded ? 'mail.bulk.none' : 'mail.bulk.allLoaded'),
-					on: { click: () => { if (allLoaded) clearSel(); else { S.sel = MB.selectLoaded(S.items); renderList(); } } },
+					on: { click: () => { if (allLoaded) clearSel(); else { S.sel = MB.selectLoaded(S.items); renderList(); } focusList(); } },
 				}, [el('span', { class: 'ml-cb' }, [icon(state === 'all' ? 'check' : 'minus', 13, '3')])]),
 				el('span', { class: 'ml-selbar-n', text: t('mail.bulk.count', { count: f.count }) }),
 			);
