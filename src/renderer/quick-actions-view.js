@@ -132,7 +132,7 @@
 			if (res && res.ok) {
 				apply(a, res);
 				if (res.message) o.toast(t('home.qa.error.message', { name: title, message: res.message }), 'info');
-				else if (!QS.isToggle(a)) o.toast(t('home.qa.done', { name: title }), 'success');
+				else if (!QS.isToggle(a)) o.toast(t(res.pending === true ? 'home.qa.pending' : 'home.qa.done', { name: title }), res.pending === true ? 'info' : 'success');
 			} else {
 				o.toast(QS.failureText(res, title, t), 'error');
 			}

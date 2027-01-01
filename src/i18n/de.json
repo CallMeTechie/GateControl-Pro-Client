@@ -5060,6 +5060,7 @@
       "unreachable": "Gerade nicht erreichbar.",
       "offline": "Offline – letzter Stand",
       "done": "„{{name}}“: erledigt",
+      "pending": "„{{name}}“: unterwegs",
       "inside": "Innen {{value}}",
       "outside": "Außen {{value}}",
       "decrease": "{{name}} verringern",
