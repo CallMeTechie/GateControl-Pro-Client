@@ -541,6 +541,7 @@ function connectedSeconds() {
 tunnel.onState((newState) => {
 	const was = connState();
 	state = { ...state, ...newState };
+	renderRedirect();
 	updateUI();
 	// Kameras: live video only through the VPN — the server decides anew when it comes up / goes down
 	const now = connState();
@@ -551,6 +552,7 @@ tunnel.onState((newState) => {
 tunnel.getStatus().then(async (s) => {
 	if (s) {
 		state = { ...state, ...s };
+		renderRedirect();
 		updateUI();
 		if (s.connected) {
 			await loadPermissions();
@@ -3145,6 +3147,14 @@ function renderExpiry() {
 	$('#expiry-text').textContent = msg;
 	banner.hidden = false;
 }
+
+/** state.redirectedTo: the address the server sends the app to (from outside: shown as text, never as a link). */
+function renderRedirect() {
+	const to = typeof state.redirectedTo === 'string' ? state.redirectedTo : '';
+	$('#redirect-banner').hidden = !to;
+	$('#redirect-text').textContent = to ? t('ui.redirect.text', { address: to }) : '';
+}
+$('#redirect-settings').addEventListener('click', () => navigateTo('settings', { tab: 'conn' }));
 
 $('#expiry-dismiss').addEventListener('click', () => { expiryHidden = true; renderExpiry(); });
 

@@ -137,6 +137,34 @@
     "reconnectFailed": "Reconnect failed — please reconnect manually"
   },
   "ui": {
+    "redirect": {
+      "title": "The server redirects to another address",
+      "text": "It points to {{address}}. The app does not follow it, so there is no data from the server. If the address belongs to your server, enter it in the settings.",
+      "open": "Server settings"
+    },
+    "unsent": {
+      "title": "Not sent any more",
+      "askTitle": "Not sent yet",
+      "ask": "{{what}}. It is not certain that this belongs to the new sign-in. Click here.",
+      "question": "{{what}}. Is this yours?",
+      "names": "It was stored for {{was}}. {{now}} is signed in now.",
+      "unknown": "It is not known for whom it was stored.",
+      "send": "Keep sending",
+      "drop": "Do not send",
+      "later": "Later",
+      "wait": {
+        "notesOne": "1 change to shopping lists or events is waiting",
+        "notes": "{{n}} changes to shopping lists or events are waiting",
+        "driveOne": "1 file for Drive is waiting",
+        "drive": "{{n}} files for Drive are waiting"
+      },
+      "chatsOne": "1 chat message was not sent because another sign-in was set up.",
+      "chats": "{{n}} chat messages were not sent because another sign-in was set up.",
+      "notesOne": "1 change to shopping lists or events was not sent because another sign-in was set up.",
+      "notes": "{{n}} changes to shopping lists or events were not sent because another sign-in was set up.",
+      "driveOne": "1 file was not uploaded to Drive because another sign-in was set up. It is still on this PC.",
+      "drive": "{{n}} files were not uploaded to Drive because another sign-in was set up. They are still on this PC."
+    },
     "open": {
       "copyTitle": "Only for viewing",
       "copy": "This copy is only for viewing. To edit it, use “Save as”.",
@@ -2032,6 +2060,19 @@
       "resume": "Resume",
       "openLocal": "Open in Explorer",
       "remove": "Remove",
+      "stopped": {
+        "title": "Folder is no longer backed up",
+        "other_server": "“{{name}}” belongs to another server and has not been backed up since the change.",
+        "other_person": "“{{name}}” belongs to another person. {{person}} is signed in now. The folder is not backed up.",
+        "other_person_unknown": "“{{name}}” belongs to another person and is not backed up.",
+        "unsure": "It is not certain that “{{name}}” belongs to the new sign-in. Confirm it in Drive under “Back up folders”."
+      },
+      "again": {
+        "title": "Continue backing up “{{name}}”?",
+        "text": "The folder has stood still since this PC got a new sign-in. If it is your backup, it continues there. Files that are the same are not uploaded again, nothing is deleted.",
+        "go": "Continue backup",
+        "other": "This folder does not exist in Drive for your sign-in. Remove it here and add it again."
+      },
       "removeTitle": "Stop backing up “{{name}}”?",
       "removeText": "The folder is no longer backed up. Nothing is deleted – neither on this PC nor in Drive ({{target}}).",
       "removeTextSync": "The folder is no longer synced. Nothing is deleted – neither on this PC nor in Drive ({{target}}).",
@@ -2052,6 +2093,9 @@
         "unavailable": "Drive is not available",
         "not_home": "not on the home network",
         "no_vpn": "VPN not connected",
+        "other_person": "belongs to another person, {{person}} is signed in",
+        "other_person_unknown": "belongs to another person",
+        "unsure": "not certain that it belongs to the new sign-in",
         "other_server": "belongs to another server",
         "folder_missing": "folder not found on this PC",
         "target_gone": "the Drive folder no longer exists",

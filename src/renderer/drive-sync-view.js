@@ -207,6 +207,13 @@
 			apply(await Promise.resolve(api.status()).catch(fail));
 		}
 
+		/** "Weiter sichern": refused when the folder in Drive is not there for this access. */
+		async function goOn(c) {
+			const r = await Promise.resolve(api.continue(c.id)).catch(fail);
+			if (r && r.code === 'target_other') { toast(t('drive.sync.again.other'), 'error'); return; }
+			await call(() => r);
+		}
+
 		function renderAsks() {
 			clear(asks);
 			for (const c of SS.suspects(st)) {
@@ -219,6 +226,16 @@
 					]),
 					el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-key': `sus-keep-${c.id}`, text: t('drive.sync.suspect.keep'), on: { click: () => send(c.id, () => call(() => api.suspect(c.id, 'keep'))) } }),
 					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `sus-upload-${c.id}`, text: t('drive.sync.suspect.upload'), on: { click: () => send(c.id, () => call(() => api.suspect(c.id, 'upload'))) } }),
+				]));
+			}
+			for (const c of SS.unsure(st)) {
+				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert', 'data-ask': c.id }, [
+					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
+					el('div', { class: 'dsv-ask-tx' }, [
+						el('div', { class: 'dsv-ask-h', text: t('drive.sync.again.title', { name: c.name }) }),
+						el('div', { class: 'dv-p', text: t('drive.sync.again.text') }),
+					]),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-again-${c.id}`, text: t('drive.sync.again.go'), on: { click: () => send(c.id, () => goOn(c)) } }),
 				]));
 			}
 			for (const c of SS.confirms(st)) {

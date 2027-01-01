@@ -35,7 +35,7 @@ process.on('unhandledRejection', (reason) => {
 writeCrashLog('STARTUP', 'Process starting...');
 
 let app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, Notification, screen, shell, clipboard, safeStorage, powerMonitor, globalShortcut, protocol, powerSaveBlocker;
-let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, personDir, openedDir, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
+let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, personDir, openedDir, runAs, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
 let e2e = null; // E2E test hooks (unpackaged dev runs only, see e2e-guard.js)
 let setupRemoteHost; // ./remote-host.js (loaded with the other services)
 let setupTerminal; // ./terminal.js — Fernzugriff stage 3, the SSH terminal window with tabs
@@ -105,6 +105,7 @@ try {
   ({ reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake } = require('@gatecontrol/client-core/src/utils/tunnel-logic'));
   ({ networkAddresses } = require('@gatecontrol/client-core/src/utils/network-addresses'));
   ({ personDir, openedDir } = require('@gatecontrol/client-core/src/utils/admin-dir'));
+  ({ runAs } = require('@gatecontrol/client-core/src/utils/session-user'));
   // files, folders and links through the desktop of the person
   ({ explorerShell } = require('@gatecontrol/client-core/src/utils/reveal'));
   // the folders of the person signed in, also when another Windows user runs the app (UAC with an admin account)
@@ -314,6 +315,7 @@ const proSchema = {
       url:    { type: 'string', default: '' },
       apiKey: { type: 'string', default: '' },
       peerId: { type: 'string', default: '' },
+      scopeUrl: { type: 'string' }, // the address before it became https (core ApiClient.onHttps)
     },
     default: {},
   },
@@ -824,6 +826,37 @@ async function applyClientPolicy({ startup = false } = {}) {
   mainWindow?.webContents.send('policy:changed', clientPolicy.getState());
 }
 
+/**
+ * Something waits, and whether it belongs to the person of now is not certain (core 'ask'): a notification, and a click on it
+ * asks. "Später": it goes on waiting and is asked again after the next start.
+ */
+function askUnsent(kind, { count, was, now }, answer) {
+  const what = t(`ui.unsent.wait.${kind}${count === 1 ? 'One' : ''}`, { n: count });
+  let open = false;
+  notify(t('ui.unsent.ask', { what }), {
+    title: t('ui.unsent.askTitle'), collapseKey: `unsent-ask-${kind}`, force: true,
+    onClick: async () => {
+      if (open) return;
+      open = true;
+      try {
+        showWindow();
+        const { response } = await dialog.showMessageBox(mainWindow, {
+          type: 'question', noLink: true, defaultId: 2, cancelId: 2,
+          buttons: [t('ui.unsent.send'), t('ui.unsent.drop'), t('ui.unsent.later')],
+          message: t('ui.unsent.question', { what }),
+          detail: t(was && now ? 'ui.unsent.names' : 'ui.unsent.unknown', { was, now }),
+        });
+        if (response !== 2) await answer(response === 0);
+      } catch (err) { log.warn(`What waited could not be settled: ${err.message}`); } finally { open = false; }
+    },
+  });
+}
+
+/** What was not sent when another server or token was set up: how many, never what. */
+function notifyDropped(kind, count) {
+  notify(t(`ui.unsent.${kind}${count === 1 ? 'One' : ''}`, { n: count }), { title: t('ui.unsent.title'), collapseKey: `unsent-${kind}`, force: true });
+}
+
 /** What the window shows when something else changed: a connection being made is not „disconnected“. */
 // „GateControl Drive im Explorer“ stands still, or its files of before lie beside it now: said once, the card says it as long as it lasts
 const driveFolderTold = new Set();
@@ -864,6 +897,7 @@ function connectionState(status, error = null) {
     killSwitch: store.get('tunnel.killSwitch', false),
     blocking: killSwitchSvc?.enabled === true, // the kill switch blocks now
     rdpAllow: store.get('tunnel.rdpAllow', false),
+    redirectedTo: apiClient?.redirectedTo || null, // the server sends the app to another address, and it does not follow
   };
 }
 
@@ -1366,7 +1400,12 @@ function initializeServices() {
   apiClient = new ApiClientPro(serverUrl, apiKey, log, peerId, {
     clientVersion: require('../../package.json').version,
     clientType: 'pro',
+    scopeUrl: store.get('server.scopeUrl', '') || null,
   });
+
+  // The server only became https: both addresses are kept together, for what is stored with the first one it is the same server.
+  apiClient.onHttps = ({ url, before }) => { store.set('server', { ...store.get('server'), url, scopeUrl: before }); };
+  apiClient.onRedirect = () => broadcastState(tunnelStatus());
 
   updater = new UpdateControl(system.update, { log });
 
@@ -1408,6 +1447,10 @@ function initializeServices() {
     getMainWindow: () => mainWindow,
     onChange: () => updateTray(trayState),
   });
+  // taken here, before any window asks (chat:status): said once; what was there before this listener too
+  const chatsDropped = () => { const n = chats.messenger.takeDropped(); if (n) notifyDropped('chats', n); };
+  chats.messenger.on('dropped', chatsDropped);
+  chatsDropped();
 
   // Schule: shown while the server lists the plugin; its toasts open the page.
   school = SchoolService ? new SchoolService({
@@ -1519,11 +1562,16 @@ function initializeServices() {
     // erkannter Text auf Bildern für die Suche (Windows.Media.Ocr, wenn eine OCR-Sprache da ist)
     ocr: windowsOcr && typeof windowsOcr.createWindowsOcr === 'function' ? windowsOcr.createWindowsOcr({ log }) : null,
   }) : null;
+  notes?.on('dropped', ({ count }) => notifyDropped('notes', count));
+  drive?.on('dropped', ({ count }) => notifyDropped('drive', count));
+  notes?.on('ask', (e) => askUnsent('notes', e, (yes) => notes.answerLeft(yes)));
+  drive?.on('ask', (e) => askUnsent('drive', e, (yes) => drive.answerHeld(yes)));
 
   // once: what versions before left of opened attachments and nobody can assign (core notes-old-copies.js)
   notes?.on('oldCopies', ({ count, dir }) => {
     // they lie with the Windows user who runs the app: when that is somebody else, the person cannot open the folder
-    const other = openedDirOf() !== app.getPath('temp') && !dir.startsWith(openedDirOf() + path.sep);
+    const own = openedDirOf() !== app.getPath('temp') && dir.startsWith(openedDirOf() + path.sep);
+    const other = !own && runAs().differs === true;
     if (other) notify(t('notes.oldCopiesOther', { n: count, dir }), { title: t('notes.oldCopiesTitle'), force: true });
     else notify(t('notes.oldCopies', { n: count }), { title: t('notes.oldCopiesTitle'), force: true, onClick: () => { shell.openPath(dir).catch(() => {}); } });
   });
@@ -1614,6 +1662,10 @@ function initializeServices() {
   // The tray entry (pause / resume) follows the folders and the pause.
   const driveSyncTrayKey = (st) => (st && st.folders && st.folders.length ? (st.paused ? 'resume' : 'pause') : '');
   if (driveSync) driveSyncTray = driveSyncTrayKey(driveSync.status());
+  // A folder stands still since another access was set up: said once, the page says it for as long as it lasts
+  driveSync?.on('stopped', ({ reason, name, person }) => notify(t(`drive.sync.stopped.${reason === 'other_person' && !person ? 'other_person_unknown' : reason}`, { name, person }), {
+    title: t('drive.sync.stopped.title'), force: true, onClick: () => { showWindow(); mainWindow?.webContents.send('navigate', 'drive'); },
+  }));
   driveSync?.on('change', (st) => {
     const key = driveSyncTrayKey(st);
     if (key !== driveSyncTray) { driveSyncTray = key; updateTray(trayState); }

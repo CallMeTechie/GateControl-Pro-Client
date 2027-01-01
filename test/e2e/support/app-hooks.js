@@ -450,6 +450,22 @@ function install({ app, env }) {
     return { exe: process.execPath, spawn: (...a) => options(downloads, state.filesHelper || '').spawn(...a) };
   };
 
+  // the connection to the server as the app has it (state.apiClient)
+  const RealApiClient = require(coreFile('src/services/api-client'));
+  const createClient = RealApiClient.prototype._createClient;
+  RealApiClient.prototype._createClient = function (...a) { state.apiClient = this; return createClient.apply(this, a); };
+  const RealDriveSync = require(coreFile('src/services/drive-sync'));
+  const startSync = RealDriveSync.prototype.start;
+  RealDriveSync.prototype.start = function (...a) { state.driveSync = this; return startSync.apply(this, a); };
+
+  const RealMessenger = require(coreFile('src/services/messenger'));
+  const startChats = RealMessenger.prototype.start;
+  RealMessenger.prototype.start = function (...x) { state.messenger = this; return startChats.apply(this, x); };
+
+  const RealNotes = require(coreFile('src/services/notes'));
+  const startNotes = RealNotes.prototype.start;
+  RealNotes.prototype.start = function (...x) { state.notes = this; return startNotes.apply(this, x); };
+
   globalThis.__gcE2E = state;
   record('e2e.installed', { pid: process.pid });
   return state;
