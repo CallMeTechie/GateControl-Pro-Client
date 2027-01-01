@@ -219,7 +219,7 @@
 		}
 
 		function unpinButton(key, name) {
-			return el('button', { type: 'button', class: 'btn btn-ghost home-x', 'data-fk': 'unpin', title: t('home.qa.unpin', { name }), 'aria-label': t('home.qa.unpin', { name }),
+			return el('button', { type: 'button', class: 'btn btn-ghost home-x', 'data-fk': 'unpin', 'data-del': 'home-devices', 'data-del-id': key, title: t('home.qa.unpin', { name }), 'aria-label': t('home.qa.unpin', { name }),
 				on: { click: () => pins.pinDevice(key, null, false) } }, [icon('close', 13)]);
 		}
 

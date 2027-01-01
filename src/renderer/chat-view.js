@@ -1270,7 +1270,7 @@
 						icon('thumbtack', 16),
 						el('span', { class: 'cv-bar-tx' }, [el('b', { text: pins.length > 1 ? t('chat.pin.titleN', { i: i + 1, n: pins.length }) : t('chat.pin.title') }), el('span', { text })]),
 					]),
-					c.can && c.can.pin ? iconBtn('close', t('chat.pin.unpin'), () => pinMsg(c, id, false), 'cv-ib-flat cv-ib-sm') : null,
+					c.can && c.can.pin ? iconBtn('close', t('chat.pin.unpin'), () => pinMsg(c, id, false), 'cv-ib-flat cv-ib-sm', { 'data-del': 'chat-pins', 'data-del-id': id }) : null,
 				]));
 			}
 			refs.bars.hidden = !refs.bars.childNodes.length;

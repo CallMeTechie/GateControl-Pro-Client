@@ -390,9 +390,9 @@
 					icon('alert', 15),
 					el('span', { class: 'ml-grow con-cf-tx', text: ct.text }),
 					el('span', { class: 'con-cf-acts' }, [
-						el('button', { type: 'button', class: 'btn btn-pri btn-xs con-cf-accept', disabled: off || null, text: t('mail.con.cf.accept'), on: { click: () => resolveConflict(c, x, 'accept', x.replaces ? 'replace' : null) } }),
-						ct.canAdd ? el('button', { type: 'button', class: 'btn btn-sec btn-xs con-cf-add', disabled: off || null, text: t('mail.con.cf.add'), on: { click: () => resolveConflict(c, x, 'accept', 'add') } }) : null,
-						el('button', { type: 'button', class: 'btn btn-ghost btn-xs con-cf-dismiss', disabled: off || null, text: t('mail.con.cf.dismiss'), on: { click: () => resolveConflict(c, x, 'dismiss') } }),
+						el('button', { type: 'button', class: 'btn btn-pri btn-xs con-cf-accept', 'data-del': 'con-conflicts', 'data-del-id': x.id, disabled: off || null, text: t('mail.con.cf.accept'), on: { click: () => resolveConflict(c, x, 'accept', x.replaces ? 'replace' : null) } }),
+						ct.canAdd ? el('button', { type: 'button', class: 'btn btn-sec btn-xs con-cf-add', 'data-del': 'con-conflicts', 'data-del-id': x.id, disabled: off || null, text: t('mail.con.cf.add'), on: { click: () => resolveConflict(c, x, 'accept', 'add') } }) : null,
+						el('button', { type: 'button', class: 'btn btn-ghost btn-xs con-cf-dismiss', 'data-del': 'con-conflicts', 'data-del-id': x.id, disabled: off || null, text: t('mail.con.cf.dismiss'), on: { click: () => resolveConflict(c, x, 'dismiss') } }),
 					]),
 				]));
 			}
@@ -642,7 +642,7 @@
 						typeSel.addEventListener('change', () => { x.type = typeSel.value; });
 						const v = el('input', { type: inputType, class: 'ml-input', value: x.value, maxlength: kind === 'email' ? '320' : '60', 'aria-label': label, spellcheck: 'false' });
 						v.addEventListener('input', () => { x.value = v.value; });
-						rows.append(el('div', { class: 'con-multi' }, [typeSel, v, el('button', { type: 'button', class: 'ml-rcpt-x', 'aria-label': t('mail.con.remove'), on: { click: () => { F[listKey].splice(i, 1); draw(); } } }, [icon('close', 11)])]));
+						rows.append(el('div', { class: 'con-multi' }, [typeSel, v, el('button', { type: 'button', class: 'ml-rcpt-x', 'data-del': `con-${listKey}`, 'data-del-id': i, 'aria-label': t('mail.con.remove'), on: { click: () => { F[listKey].splice(i, 1); draw(); } } }, [icon('close', 11)])]));
 					});
 				};
 				draw();
@@ -660,7 +660,7 @@
 					const typeSel = el('select', { class: 'ml-input ml-input-sm con-type', 'aria-label': t('mail.con.kind') }, ['home', 'work', 'other'].map((ty) => el('option', { value: ty, text: typeLabel('address', ty), selected: ty === a.type || null })));
 					typeSel.addEventListener('change', () => { a.type = typeSel.value; });
 					addrBox.append(el('div', { class: 'con-addr-edit' }, [
-						el('div', { class: 'con-multi' }, [typeSel, el('span', { class: 'ml-grow' }), el('button', { type: 'button', class: 'ml-rcpt-x', 'aria-label': t('mail.con.remove'), on: { click: () => { F.addresses.splice(i, 1); drawAddr(); } } }, [icon('close', 11)])]),
+						el('div', { class: 'con-multi' }, [typeSel, el('span', { class: 'ml-grow' }), el('button', { type: 'button', class: 'ml-rcpt-x', 'data-del': 'con-addresses', 'data-del-id': i, 'aria-label': t('mail.con.remove'), on: { click: () => { F.addresses.splice(i, 1); drawAddr(); } } }, [icon('close', 11)])]),
 						f('street', t('mail.con.street'), 300),
 						el('div', { class: 'cal-pair' }, [f('postalCode', t('mail.con.zip'), 20), f('city', t('mail.con.city'))]),
 						el('div', { class: 'cal-pair' }, [f('region', t('mail.con.region')), f('country', t('mail.con.country'))]),
@@ -778,7 +778,7 @@
 				list.append(el('div', { class: 'con-member' }, [
 					avatar({ name: m.name || m.email, emails: [m.email || ''] }, 30),
 					el('button', { type: 'button', class: 'con-row-tx con-member-tx', on: { click: () => { if (m.contactId) openCard(m.contactId); } } }, [el('span', { class: 'con-row-name', text: m.name || m.email || '' }), m.email && m.name ? el('span', { class: 'ml-sub', text: m.email }) : null]),
-					el('button', { type: 'button', class: 'ml-rcpt-x', disabled: off || null, 'aria-label': t('mail.con.removeMember', { name: m.name || m.email || '' }), on: { click: async () => {
+					el('button', { type: 'button', class: 'ml-rcpt-x', 'data-del': 'con-members', 'data-del-id': m.id, disabled: off || null, 'aria-label': t('mail.con.removeMember', { name: m.name || m.email || '' }), on: { click: async () => {
 						const r = await call(api.groupMembers(P.id, { remove: [m.id] }));
 						if (!r || !r.ok) { toast(errText(r), 'error'); return; }
 						P.members = r.members;

@@ -6,7 +6,8 @@
  * data-del="<list>" and data-del-id="<row>". For a moment after a row of a
  * list went, a click on another row of the same list does not count if it
  * can only be meant for the row before: the pointer is where it was, or it is
- * the second click of a double click. With the keyboard: the focus went there
+ * the second click of a double click. The same row
+ * counts once for a double click. With the keyboard: the focus went there
  * by itself (no Tab, no arrow key since), or the key is held down. Whoever
  * goes on to the next row on purpose is not slowed down.
  *
@@ -27,7 +28,7 @@
 
 	/** The rule, without DOM. */
 	function create({ now = () => Date.now() } = {}) {
-		let last = null; // the click that counted last: { list, id, x, y, keys, nav, known, rows, at }
+		let last = null; // the click that counted last: { list, id, x, y, keys, nav, known, rows, at, since }
 		const seen = (ids) => {
 			if (!last) return;
 			const went = last.rows.some((x) => !ids.includes(x));
@@ -40,15 +41,18 @@
 			key(k) { if (last && !STAY_KEYS.includes(k)) last.nav = true; },
 			/** The rows of the list of the last click, after the page changed */
 			rows: seen,
+			/** Nobody watches the rows any more: the next click stands for itself. */
+			forget() { last = null; },
 			/** Does this click count? c: { list, id, x, y, detail } (detail 0: keyboard), rows: the rows as they are */
 			click(c, rows) {
 				const keys = !c.detail;
 				if (last && last.list === c.list) seen(rows);
-				if (last && last.list === c.list && last.id !== c.id && last.at !== null && now() - last.at < REST_MS) {
+				const from = last && last.list === c.list ? (last.id === c.id ? last.since : last.at) : null;
+				if (from !== null && now() - from < REST_MS) {
 					const stayed = keys ? !last.nav : c.detail > 1 || (!last.keys && Math.hypot(c.x - last.x, c.y - last.y) <= NEAR_PX);
 					if (stayed) return false;
 				}
-				last = { list: c.list, id: c.id, x: c.x, y: c.y, keys, nav: false, known: rows, rows, at: null };
+				last = { list: c.list, id: c.id, x: c.x, y: c.y, keys, nav: false, known: rows, rows, at: null, since: now() };
 				return true;
 			},
 		};
@@ -74,7 +78,7 @@
 			clearTimeout(end);
 			watch = new MutationObserver(() => g.rows(rowsOf(list)));
 			watch.observe(doc.body, { childList: true, subtree: true });
-			end = setTimeout(() => watch.disconnect(), WATCH_MS);
+			end = setTimeout(() => { watch.disconnect(); g.forget(); }, WATCH_MS);
 		}, true);
 	}
 

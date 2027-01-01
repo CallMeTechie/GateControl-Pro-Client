@@ -35,6 +35,7 @@
 	'use strict';
 
 	const SS = root.GCDriveSyncState;
+	const ANSWER_MS = 30000;
 	const fail = (err) => ({ ok: false, code: (err && err.code) || 'failed', error: err && err.message });
 	let uid = 0;
 	const nextId = (p) => `${p}-${++uid}`;
@@ -77,7 +78,7 @@
 		const od = o.onDemandApi && root.GCDriveOnDemandView ? root.GCDriveOnDemandView.mount({
 			api: o.onDemandApi, t, getLocale: o.getLocale, toast, host, ui: o.ui,
 			onRender: () => lockAsks(),
-			send: (ask, fn) => send(ask, fn),
+			send: (ask, fn) => send(ask, fn, true),
 			onKnown: () => { if (shown && st) keepFocus(renderKnown); },
 		}) : null;
 		// Drive 1.11: the settings are in the Drive settings; a line leads there
@@ -169,7 +170,7 @@
 
 		// The questions, here and in the card "Im Explorer" below: when one goes or comes, the others move under the pointer
 		const lock = SS.askLock(now);
-		const sending = new Set(); // questions (data-ask) whose answer is on its way
+		const sending = new Map(); // question (data-ask) → its answer on the way
 		const waits = (b) => lock.locked() || sending.has(b.closest('.dsv-ask').getAttribute('data-ask'));
 		let lockTimer = null;
 
@@ -185,11 +186,17 @@
 			if (b && waits(b)) { e.preventDefault(); e.stopPropagation(); }
 		}, true);
 
-		/** One answer to a question at a time: its buttons wait until this one is through. */
-		async function send(ask, fn) {
-			sending.add(ask);
+		/** One answer to a question at a time: its buttons wait until this one is through, but not for ever. hold: only until then (a second answer is no good there). */
+		async function send(ask, fn, hold = false) {
+			const mine = {};
+			const free = () => { if (sending.get(ask) !== mine) return false; sending.delete(ask); lockAsks(); return true; };
+			sending.set(ask, mine);
 			lockAsks();
-			try { return await fn(); } finally { sending.delete(ask); lockAsks(); }
+			const long = setTimeout(() => {
+				if (hold) toast(t('drive.od.ask.long'), 'info');
+				else if (free()) toast(t('drive.sync.ask.long'), 'info');
+			}, ANSWER_MS);
+			try { return await fn(); } finally { clearTimeout(long); free(); }
 		}
 
 		/** The answer to the question as it was shown; it is about other files by now: that one is shown instead. */

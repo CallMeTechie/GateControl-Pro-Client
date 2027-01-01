@@ -72,7 +72,7 @@
 				if (n.key && seen(n.key)) continue;
 				body.appendChild(el('div', { class: `note ${n.cls} md-server-note`, role: 'status' }, [
 					el('span', { class: 'md-grow', text: n.text }),
-					n.key ? el('button', { type: 'button', class: 'btn btn-ghost btn-xs md-note-ok', text: t('media.server.ok'), on: { click: () => dismiss(n.key) } }) : null,
+					n.key ? el('button', { type: 'button', class: 'btn btn-ghost btn-xs md-note-ok', 'data-del': 'media-notes', 'data-del-id': n.key, text: t('media.server.ok'), on: { click: () => dismiss(n.key) } }) : null,
 				]));
 			}
 

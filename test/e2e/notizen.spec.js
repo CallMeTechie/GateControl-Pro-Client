@@ -563,6 +563,36 @@ test.describe('notizen', () => {
     expect(posted(n, /\/api\/(shopping|parse)/)).toEqual([]);
   });
 
+  test('a shopping list: a double click on "delete" takes one item, going on to the next one counts at once', async ({ launchApp, mock }) => {
+    const n = await mock.setNotes({ features: stage2() });
+    seedShopping(n);
+    const { page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    const root = await openNotes(page);
+    await root.locator(`.nz-it[data-view="shopping:${EINKAUF}"]`).click();
+    const rows = root.locator('.nz-shop-row');
+    await expect(rows).toHaveCount(8);
+    const names = POINTS.map((x) => x[0]);
+    const middle = async (i) => {
+      await rows.nth(i).hover();
+      const b = await rows.nth(i).locator('[data-act="shop-delete"]').boundingBox();
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    };
+    const at = await middle(0);
+    await page.mouse.click(...at);
+    await page.waitForTimeout(150);
+    await page.mouse.click(...at);
+    await page.waitForTimeout(1000);
+    await expect(rows.locator('.nz-row-title')).toHaveText(names.slice(1));
+    // on purpose from the last one up, without a wait
+    const last = await middle(6);
+    const above = await middle(5);
+    await page.mouse.click(...last);
+    await page.mouse.click(...above);
+    await expect(rows.locator('.nz-row-title')).toHaveText(names.slice(1, 6));
+    await expect.poll(() => names.filter((x) => shopItem(n, x))).toEqual(names.slice(1, 6));
+  });
+
   test('plugin 1.4.0: a shopping list — ticked off, items added, changed and deleted; "Alles abgehakt" completes the task, and back', async ({ launchApp, mock }) => {
     const n = await mock.setNotes({ features: stage2() });
     const { list, task } = seedShopping(n);

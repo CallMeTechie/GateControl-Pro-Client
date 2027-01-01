@@ -133,4 +133,17 @@ test('an answer goes out once; when it is about other files by now, the page say
   expect(answers.map((a) => a.decision)).toEqual(['apply']);
   expect(answers[0].sum).toMatch(/^[0-9a-f]{16}$/);
   await expect(apply).not.toHaveAttribute('aria-disabled', 'true');
+  // no answer at all: the buttons are free again after a while
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('drive:sync:deletes');
+    ipcMain.handle('drive:sync:deletes', () => new Promise(() => {}));
+  });
+  await page.clock.install();
+  await apply.click();
+  await expect(apply).toHaveAttribute('aria-disabled', 'true');
+  await page.clock.fastForward(29000);
+  await expect(apply).toHaveAttribute('aria-disabled', 'true');
+  await page.clock.fastForward(2000);
+  await expect(page.locator('.toast-text').last()).toHaveText(/^Dauert noch/);
+  await expect(apply).not.toHaveAttribute('aria-disabled', 'true');
 });

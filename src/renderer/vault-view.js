@@ -2480,7 +2480,7 @@
 				dr.urls.forEach((u, i) => {
 					box.appendChild(el('div', { class: 'field-row' }, [
 						text(`vault-edit-url-${i}`, u, (v) => { dr.urls[i] = v; }, { placeholder: 'https://', 'aria-label': t('vault.field.url') }),
-						dr.urls.length > 1 ? iconBtn('btn-ghost', 'close', t('vault.removeUrl'), () => { dr.urls.splice(i, 1); buildEdit(); }) : null,
+						dr.urls.length > 1 ? iconBtn('btn-ghost', 'close', t('vault.removeUrl'), () => { dr.urls.splice(i, 1); buildEdit(); }, { 'data-del': 'vault-urls', 'data-del-id': i }) : null,
 					]));
 				});
 				box.appendChild(btn('btn-ghost btn-sm', [icon('plus', 14), el('span', { text: t('vault.addUrl') })], () => { dr.urls.push(''); buildEdit(); }));
@@ -2494,7 +2494,7 @@
 					const apps = el('div', { class: 'vt-list-edit' });
 					dr.apps.forEach((a, i) => apps.appendChild(el('div', { class: 'field-row' }, [
 						text(`vault-edit-app-${i}`, a, (v) => { dr.apps[i] = v; }, { 'aria-label': t('vault.field.app') }),
-						iconBtn('btn-ghost', 'close', t('vault.removeUrl'), () => { dr.apps.splice(i, 1); buildEdit(); }),
+						iconBtn('btn-ghost', 'close', t('vault.removeUrl'), () => { dr.apps.splice(i, 1); buildEdit(); }, { 'data-del': 'vault-apps', 'data-del-id': i }),
 					])));
 					form.appendChild(el('div', { class: 'field' }, [el('label', { text: t('vault.field.apps') }), apps]));
 				}
@@ -2511,7 +2511,7 @@
 					text(`vault-edit-custom-name-${i}`, c.name, (v) => { c.name = v; }, { 'aria-label': t('vault.custom.name'), placeholder: t('vault.custom.name') }),
 					val,
 					el('label', { class: 'vt-check' }, [el('input', { type: 'checkbox', checked: c.secret, on: { change: (e) => { c.secret = e.target.checked; buildEdit(); } } }), el('span', { text: t('vault.custom.secret') })]),
-					iconBtn('btn-ghost', 'close', t('vault.custom.remove'), () => { dr.custom.splice(i, 1); buildEdit(); }),
+					iconBtn('btn-ghost', 'close', t('vault.custom.remove'), () => { dr.custom.splice(i, 1); buildEdit(); }, { 'data-del': 'vault-custom', 'data-del-id': i }),
 				]));
 			});
 			const addRow = el('div', { class: 'vt-form-acts vt-acts-left' }, [
@@ -2593,7 +2593,7 @@
 				clear(chips);
 				dr.tags.forEach((x, i) => {
 					chips.appendChild(el('span', { class: 'chip vt-tagchip', 'data-tag': x }, [el('span', { text: x }), el('button', {
-						type: 'button', class: 'vt-tagchip-x', title: t('vault.tags.removeOne', { tag: x }), 'aria-label': t('vault.tags.removeOne', { tag: x }),
+						type: 'button', class: 'vt-tagchip-x', 'data-del': 'vault-tags', 'data-del-id': x, title: t('vault.tags.removeOne', { tag: x }), 'aria-label': t('vault.tags.removeOne', { tag: x }),
 						on: { click: () => { dr.tags.splice(i, 1); draw(); input.focus(); } },
 					}, [icon('close', 12, '2.2')])]));
 				});
@@ -2852,7 +2852,7 @@
 			dr.urls.forEach((u, i) => {
 				box.appendChild(el('div', { class: 'field-row' }, [
 					text(`vault-edit-url-${i}`, u, (v) => { dr.urls[i] = v; }, { placeholder: t('vault.apikey.form.urlPh'), 'aria-label': t('vault.field.url') }),
-					dr.urls.length > 1 ? iconBtn('btn-ghost', 'close', t('vault.removeUrl'), () => { dr.urls.splice(i, 1); buildEdit(); }) : null,
+					dr.urls.length > 1 ? iconBtn('btn-ghost', 'close', t('vault.removeUrl'), () => { dr.urls.splice(i, 1); buildEdit(); }, { 'data-del': 'vault-urls', 'data-del-id': i }) : null,
 				]));
 			});
 			box.appendChild(btn('btn-ghost btn-sm', [icon('plus', 14), el('span', { text: t('vault.addUrl') })], () => { dr.urls.push(''); buildEdit(); }));

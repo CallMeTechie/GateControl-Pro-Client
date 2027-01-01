@@ -11,6 +11,8 @@
  * Tests steer it through globalThis.__gcE2E.driveSyncFake (electronApp.evaluate):
  *   received            commands seen ({ cmd, … }, never the token)
  *   massDelete(files)   status event with a held mass delete
+ *   silent = true       `deletes` / `suspect` get no answer
+ *   crash()             the program ends by itself
  *   action(a, node)     Explorer menu event (share | versions | portal)
  *   unsynced = n        `unregister` without force fails with n paths
  */
@@ -32,6 +34,8 @@ function createDriveSyncFake({ dir }) {
   const fake = {
     received: [],
     unsynced: 0,
+    silent: false,
+    crash() { if (fake.conn) fake.conn.destroy(); if (fake.child) fake.child.emit('exit', 1); return true; },
     // Map: folder names come over the pipe, never used as object keys
     known: new Map(KNOWN.map((k) => [k, { path: [profile, LEAF[k]].join(sep), inDrive: false, from: null }])),
     status: { state: 'stopped', pending: 0, transferring: 0, errors: [], lastSync: null, syncRoot: root, registered: false, massDelete: null, elevated: false },
@@ -45,6 +49,7 @@ function createDriveSyncFake({ dir }) {
   function handle(msg, reply, fail) {
     const { token, ...seen } = msg; // eslint-disable-line no-unused-vars
     fake.received.push(seen);
+    if (fake.silent && (msg.cmd === 'deletes' || msg.cmd === 'suspect')) return undefined;
     switch (msg.cmd) {
       case 'hello': return reply({ protocol: 2, version: '0.1.0', pid: 4242, syncRoot: root, state: fake.status.state, elevated: false, knownFolders: true });
       case 'configure': return reply({ configured: true });
@@ -103,6 +108,7 @@ function createDriveSyncFake({ dir }) {
 
   function spawn(_exe, args) {
     const child = new EventEmitter();
+    fake.child = child;
     child.stdout = new PassThrough();
     child.stderr = new PassThrough();
     child.kill = () => { setImmediate(() => child.emit('exit', 1)); return true; };

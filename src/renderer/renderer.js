@@ -1968,6 +1968,8 @@ function renderSessions() {
 		}
 		const endBtn = h('button', 'btn btn-ghost btn-xs', t('ui.rdp.endSession'));
 		endBtn.type = 'button';
+		endBtn.dataset.del = 'rdp-sessions';
+		endBtn.dataset.delId = String(s.routeId);
 		endBtn.addEventListener('click', async () => {
 			await rdp.disconnect(s.routeId);
 			loadRdpSessions().then(renderRdp);
@@ -2464,6 +2466,8 @@ function renderSplit() {
 		item.appendChild(h('span', 'mono', value));
 		const rm = h('button', 'btn btn-ghost');
 		rm.type = 'button';
+		rm.dataset.del = 'split-routes';
+		rm.dataset.delId = String(i);
 		rm.setAttribute('aria-label', t('ui.split.remove', { value }));
 		rm.title = t('ui.split.remove', { value });
 		setStaticIcon(rm, 'trash'); // SAFE: static SVG

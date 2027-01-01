@@ -144,4 +144,34 @@ test.describe('drive on demand', () => {
     expect(unreg.map((m) => m.force)).toEqual([false, false, true]);
     await expect(known).toBeHidden();
   });
+
+  test('no answer for a while: said, one answer only; free again when the program ends', async ({ launchApp, mock }) => {
+    await mock.setDrive();
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    const { card } = await openSync(page);
+    await card.locator('.dsv-card-head .sw').click();
+    await expect(card.locator('.dsv-pill')).toHaveText(/^(Aktuell|Up to date)$/);
+    await app.evaluate(() => { globalThis.__gcE2E.driveSyncFake.silent = true; });
+    const answers = async (cmd) => (await fake(app)).received.filter((m) => m.cmd === cmd).length;
+    await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.pushStatus({ state: 'suspect', suspect: { count: 60, sample: ['a.docx'], why: 'entropy' } }));
+    await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.massDelete(640));
+    const held = [card.locator('[data-key="od-ask-restore"]'), card.locator('[data-key="od-ask-apply"]'), card.locator('[data-key="od-sus-keep"]'), card.locator('[data-key="od-sus-upload"]')];
+    for (const b of held) await expect(b).not.toHaveAttribute('aria-disabled', 'true');
+    await page.clock.install();
+    await held[0].click();
+    await held[2].click();
+    await page.clock.fastForward(31000);
+    await expect(page.locator('.toast-text').last()).toHaveText(/^(Dauert noch\.|Still working on it\.)$/);
+    for (const b of held) {
+      await expect(b).toHaveAttribute('aria-disabled', 'true');
+      await b.evaluate((n) => n.click());
+    }
+    await page.clock.fastForward(600000);
+    for (const b of held) await expect(b).toHaveAttribute('aria-disabled', 'true');
+    expect([await answers('deletes'), await answers('suspect')]).toEqual([1, 1]);
+    await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.crash());
+    await page.clock.runFor(1000);
+    for (const b of held) await expect(b).not.toHaveAttribute('aria-disabled', 'true');
+  });
 });

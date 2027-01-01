@@ -766,7 +766,7 @@
 						icon('file', 14),
 						el('span', { class: 'gd-file-name', text: f.name, title: f.name }),
 						el('span', { class: 'gd-file-size', text: GS.formatBytes(f.size, locale()) }),
-						el('button', { type: 'button', class: 'gd-file-x', 'aria-label': t('gatedrop.dialog.remove', { name: f.name }), disabled: D.busy, on: { click: () => { D.files = D.files.filter((x) => x.id !== f.id); renderDialog(); } } }, [icon('close', 12)]),
+						el('button', { type: 'button', class: 'gd-file-x', 'data-del': 'gatedrop-files', 'data-del-id': f.id, 'aria-label': t('gatedrop.dialog.remove', { name: f.name }), disabled: D.busy, on: { click: () => { D.files = D.files.filter((x) => x.id !== f.id); renderDialog(); } } }, [icon('close', 12)]),
 					]));
 				}
 				body.appendChild(list);
