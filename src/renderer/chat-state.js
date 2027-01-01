@@ -164,6 +164,8 @@
 				? t('chat.sys.actionRunAs', { name: nameOf(c, s.userId, ctx), label: str(s.label), as: nameOf(c, s.asUserId, ctx) })
 				: t('chat.sys.actionRun', { name: nameOf(c, s.userId, ctx), label: str(s.label) });
 			case 'action_denied': return t('chat.sys.actionDenied', { name: who, label: str(s.label) });
+			// Messenger 1.5: a shared device at the end of the sharing; 1.28.4: pending, switching off is only under way
+			case 'grant_off': return t(`chat.sys.${s.ok === false ? 'grantOffFailed' : (s.pending === true ? 'grantOffPending' : 'grantOff')}`, { label: str(s.label) });
 			// Messenger 1.14: a note of the bridge itself — under the service's name, not GateControl's
 			case 'bridge_notice': return [t('chat.bc.notice', { network: bridgeLabel(c) || bridgeName(s.network) }), str(m && m.text)].filter(Boolean).join(': ');
 			default: return str(m && m.text) || t('chat.sys.unknown');
@@ -2112,7 +2114,7 @@
 		if (a.mode === 'grant' && a.grant) {
 			sub = t('chat.action.grantTo', { name: nameOf(c, a.grant.toUserId, ctx), time: hm(a.grant.until, ctx.locale) });
 		}
-		const stateText = state === 'open' ? (a.mode === 'request' ? t('chat.action.waiting') : '') : t(`chat.action.state.${state}`);
+		const stateText = state === 'open' ? (a.mode === 'request' ? t('chat.action.waiting') : '') : t(`chat.action.state.${state === 'done' && a.result && a.result.pending === true ? 'allowed' : state}`); // under way (Messenger 1.28.4): allowed, not done
 		const open = state === 'open';
 		return {
 			head, label, sub, state, stateText,

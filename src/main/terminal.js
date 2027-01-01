@@ -28,6 +28,7 @@
 const path = require('path');
 const { fileURLToPath, pathToFileURL } = require('url');
 const { setupFiles } = require('./terminal-files');
+const { guardIpc } = require('@gatecontrol/client-core/src/ipc/sender');
 
 const FONT_MIN = 9;
 const FONT_MAX = 28;
@@ -93,7 +94,7 @@ function mayLoad(address, root) {
  * @param {() => string} [o.locale] - 'de' | 'en'
  * @param {object} [o.remoteFiles] - a RemoteFiles (tests)
  */
-function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain, clipboard, preload, html, getMainWindow, showMain = () => {}, getTheme = () => 'dark', term = null,
+function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain: electronIpc, clipboard, preload, html, getMainWindow, showMain = () => {}, getTheme = () => 'dark', term = null,
   dialog = null, userFiles = null, session = null, startDir = undefined, fileTexts = () => ({}), locale = () => 'de', remoteFiles = null }) {
   const rt = term || new core.RemoteTerm({ apiClient, serverUrl: () => (apiClient && apiClient.serverUrl) || '', log });
   let win = null;
@@ -105,7 +106,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   let nextPending = 1;
 
   // only the page of the terminal itself: its window, and no frame inside it
-  const fromWin = (e) => !!(win && !win.isDestroyed() && e && e.sender === win.webContents && (!e.senderFrame || e.senderFrame === win.webContents.mainFrame));
+  const ipcMain = guardIpc(electronIpc, () => win, { log });
   const toWin = (ch, payload) => { if (win && !win.isDestroyed() && ready) win.webContents.send(ch, payload); };
   const toMain = (ch, payload) => { const w = getMainWindow(); if (w && !w.isDestroyed?.()) w.webContents.send(ch, payload); };
 
@@ -333,10 +334,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   };
 
   for (const [ch, fn] of Object.entries(handlers)) {
-    ipcMain.handle(ch, (e, ...args) => {
-      if (!fromWin(e)) throw new Error('not the terminal window');
-      return fn(e, ...args);
-    });
+    ipcMain.handle(ch, fn);
   }
 
   // the main window (./ipc-pro.js registers these)

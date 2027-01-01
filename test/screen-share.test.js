@@ -6,6 +6,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const { from } = require('./ipc-window');
 const { setupRemoteHost } = require('../src/main/remote-host');
 const { setupScreenBar } = require('../src/main/screen-bar');
 
@@ -85,7 +86,7 @@ function fakeElectron() {
       this.sent = [];
       this.visible = false;
       this.destroyedFlag = false;
-      this.webContents = { send: (c, p) => this.sent.push([c, p]) };
+      this.webContents = { mainFrame: {}, send: (c, p) => this.sent.push([c, p]) };
       wins.push(this);
     }
     setAlwaysOnTop(on, level) { this.level = level; }
@@ -120,7 +121,7 @@ test('the bar: on top, not focusable, sandboxed; shows while the session runs, h
   bar.onStop(() => stopped++);
   e.ipcMain.emit('screen-bar:stop', { sender: { other: true } });
   assert.equal(stopped, 0, 'not from another window');
-  e.ipcMain.emit('screen-bar:stop', { sender: w.webContents });
+  e.ipcMain.emit('screen-bar:stop', from(w));
   assert.equal(stopped, 1);
   bar.update({ state: 'ended', reason: 'sender' });
   assert.equal(w.visible, false);

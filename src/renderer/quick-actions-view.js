@@ -131,8 +131,8 @@
 		function settle(a, res, title) {
 			if (res && res.ok) {
 				apply(a, res);
-				if (res.message) o.toast(t('home.qa.error.message', { name: title, message: res.message }), 'info');
-				else if (!QS.isToggle(a)) o.toast(t('home.qa.done', { name: title }), 'success');
+				const said = QS.successToast(a, res, title, t);
+				if (said) o.toast(said.text, said.type);
 			} else {
 				o.toast(QS.failureText(res, title, t), 'error');
 			}

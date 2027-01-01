@@ -5060,6 +5060,7 @@
       "unreachable": "Not reachable right now.",
       "offline": "Offline – last known state",
       "done": "“{{name}}”: done",
+      "pending": "“{{name}}”: under way",
       "inside": "Inside {{value}}",
       "outside": "Outside {{value}}",
       "decrease": "Decrease {{name}}",
