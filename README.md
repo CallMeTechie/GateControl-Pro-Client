@@ -148,6 +148,14 @@ Blockiert mit der Windows-Firewall alles außerhalb des VPN-Tunnels. Frei bleibe
 
 **Eigene Sperre für ausgehende Verbindungen:** Wer sie in der Windows-Firewall selbst eingerichtet hat, bekommt sie nach dem Ausschalten zurück. Ausnahme: Sind beim Einschalten noch Kill-Switch-Regeln der anderen App da, hält GateControl die Sperre für deren Rest und lässt ausgehende Verbindungen danach zu.
 
+## Remotedesktop: Kennwörter in Windows
+
+Öffnet GateControl ein Gerät mit Windows-Remotedesktop, liegt die Anmeldung für die Dauer der Sitzung in der Anmeldeinformationsverwaltung von Windows, gekennzeichnet als die von GateControl. Hat die Person dort schon ein eigenes Kennwort gespeichert, fragt die App, welches gelten soll. Nur wenn es sicher dasselbe Gerät und derselbe Benutzer ist, nimmt sie das gespeicherte ohne Frage.
+
+- **Eine Anmeldung je Adresse:** Windows merkt sich je Adresse nur eine. Sind zwei Geräte hinter demselben Gateway zugleich geöffnet, liegt dort das Kennwort des zuletzt geöffneten. Verbindet sich das erste neu, kann Windows deshalb nach dem Kennwort fragen oder das falsche nehmen. Dann das Gerät über GateControl neu öffnen.
+- **Eine gespeicherte lässt sich nicht ersetzen:** Dann liegen für die Dauer der Sitzung zwei Einträge nebeneinander. Welchen Windows nimmt, ist nicht festgelegt. Der von GateControl verschwindet am Ende, der eigene bleibt.
+- **Reste älterer Versionen:** Sie haben ihre Anmeldungen nicht gekennzeichnet. Ist nach einem Absturz eine liegen geblieben, hält GateControl sie für eine eigene der Person und benutzt sie bei gleichem Benutzernamen weiter, auch mit veraltetem Kennwort. Abhilfe: in der Anmeldeinformationsverwaltung von Windows löschen.
+
 ## Client-Richtlinien vom Server
 
 Der Administrator kann auf dem Server (Einstellungen → Client-Richtlinien, pro Peer-Gruppe oder pro Peer) festlegen, was der Client erzwingt. Der Client lädt die Richtlinie über `GET /api/v1/client/policy`, speichert die zuletzt bekannte verschlüsselt im Config-Store und wendet sie auch offline an. Ist der Server nicht erreichbar, bleibt die letzte bekannte Richtlinie aktiv; wurde nie eine geladen, gibt es keine Einschränkung.
