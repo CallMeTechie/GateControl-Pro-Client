@@ -781,6 +781,12 @@
 .ml-drag-ghost { position: fixed; left: -1000px; top: -1000px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: var(--acc); color: var(--acc-on); font-size: 12.5px; font-weight: 700; }
 .ml-note-bar.is-raised { bottom: 76px; }
 .ml-note-bar .ml-note-tx { overflow-wrap: anywhere; }
+/* a change to many mails under way: how far it is */
+.ml-run { display: flex; flex-direction: column; gap: 7px; padding: 2px 4px 4px 0; font-variant-numeric: tabular-nums; }
+.ml-run-bar { height: 4px; border-radius: 99px; background: var(--line2); overflow: hidden; }
+.ml-run-bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--acc); transition: width .3s ease; }
+.ml-row.is-busy { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .ml-run-bar i { transition: none; } }
 .ml-dlg-pick .ml-pick-find { margin: 0; }
 .ml-dlg-pick .ml-pick-list { max-height: 42vh; }
 .ml-pick-row.on { background: var(--acc-bg); color: var(--acc-t); font-weight: 600; }

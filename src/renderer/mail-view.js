@@ -416,6 +416,8 @@
 			compose: null,
 			area: 'mail',           // 'mail' | 'calendar' | 'contacts' (Phase 2)
 			acting: new Map(),      // mail → the change under way on it (doAct)
+			busy: new Set(),        // the mails of a change the server is at (running)
+			runs: new Map(),        // its name → how far it is
 			sel: null,              // Mail 1.13: the mails ticked { ids: Set, anchor, all: { total, truncated } | null, focus? } (MB)
 			drag: null,             // mails dragged onto a folder of the menu { ids, items, accountId, mixed, folderIds }
 			note: null,             // the note after an action with "Rückgängig" { timer }
@@ -828,7 +830,10 @@
 			if (seq !== S.listSeq) return;
 			S.loading = false;
 			if (r && r.ok) {
-				S.items = more ? MS.mergeItems(S.items, r.items) : r.items;
+				// the answer may be from before a change under way had done them
+				const gone = new Set([...S.runs.values()].filter((x) => x.leaves).flatMap((x) => [...x.gone]));
+				const got = gone.size ? r.items.filter((m) => !gone.has(m.id)) : r.items;
+				S.items = more ? MS.mergeItems(S.items, got) : got;
 				if (keep && !more) S.sel = MB.prune(S.sel, S.items);
 				S.next = r.next || null;
 				if (r.counts) S.counts = r.counts;
@@ -1206,7 +1211,7 @@
 			}, [av, el('span', { class: 'ml-cb' }, [icon('check', 13, '3')])]);
 			const line = lineMode();
 			const row = el('div', {
-				class: `ml-row${line ? ' is-line' : ''}${on ? ' on' : ''}${picked ? ' is-picked' : ''}${m.unread ? ' is-unread' : ''}`, role: 'option', 'aria-selected': on || picked ? 'true' : 'false', 'data-id': String(m.id), tabindex: on || (picked && S.sel.focus === m.id) ? '0' : '-1', draggable: 'true',
+				class: `ml-row${line ? ' is-line' : ''}${on ? ' on' : ''}${picked ? ' is-picked' : ''}${S.busy.has(m.id) ? ' is-busy' : ''}${m.unread ? ' is-unread' : ''}`, role: 'option', 'aria-selected': on || picked ? 'true' : 'false', 'data-id': String(m.id), tabindex: on || (picked && S.sel.focus === m.id) ? '0' : '-1', draggable: 'true',
 				on: {
 					click: (e) => rowClick(e, m),
 					contextmenu: (e) => { e.preventDefault(); rowMenu(e, m); },
@@ -1371,9 +1376,11 @@
 			}
 			const before = f.items.map((m) => ({ ...m }));
 			if (flags) {
-				const r = await call(api.flags(ids, { ...flags, threads }));
+				const r = await running(kind, ids, (op) => api.flags(ids, { ...flags, threads, op }));
 				if (!r || !r.ok) { toast(errText(r), 'error'); return false; }
-				const hit = new Set([...(r.ids || []), ...ids]);
+				const left = new Set(r.partial ? r.partial.ids : []);
+				const hit = new Set([...(r.ids || []), ...ids].filter((id) => !left.has(id)));
+				if (left.size) toast(MB.plural(t, 'mail.bulk.partial', left.size), 'error');
 				for (const m of S.items) if (hit.has(m.id)) Object.assign(m, flags);
 				if (S.read && S.read.message && hit.has(S.read.message.id)) Object.assign(S.read.message, flags);
 				renderList();
@@ -1381,13 +1388,14 @@
 				loadMe().then(renderMenu);
 				if (ids.length > 1) {
 					const back = MB.flagsBack(before, flags, ids);
-					const v = MB.doneView(kind, { count: r.count || ids.length, back, t });
+					const v = MB.doneView(kind, { count: countOf(r, ids), back, t });
 					showNote(v.text, v.undo ? () => undoBack(back.map((x) => () => api.flags(x.ids, { ...x.flags, threads }))) : null);
 				}
 				return true;
 			}
 			const act = kind === 'toOther' || kind === 'toRelevant' ? 'tab' : kind;
-			const r = await call(api.act(act, ids, { folderId: folder ? folder.id : undefined, tab: tab || undefined, threads, purge }));
+			const send = (op) => api.act(act, ids, { folderId: folder ? folder.id : undefined, tab: tab || undefined, threads, purge, op });
+			const r = act === 'tab' ? await call(send()) : await running(act === 'delete' && purge.length === ids.length ? 'purge' : act, ids, send, act !== 'copy');
 			if (!r || !r.ok) { toast(errText(r), 'error'); return false; }
 			const notDone = new Set(r.partial ? r.partial.ids : []);
 			const touched = [...new Set([...(r.ids || []), ...ids])].filter((id) => !notDone.has(id));
@@ -1398,10 +1406,13 @@
 				dropFromList(touched);
 			}
 			renderList();
+			refill();
 			loadMe().then(renderMenu);
 			if (act === 'move' || act === 'copy') { loadFolders().then(renderMenu); rememberFolder(folder, f.accountId); }
 			if (r.partial) toast(MB.plural(t, 'mail.bulk.partial', r.partial.ids.length), 'error');
-			const count = r.count || ids.length;
+			const count = countOf(r, ids);
+			// nothing of it was done: what stayed is said already, or another change was faster (the list shows it)
+			if (!count) return { left: [...notDone] };
 			if (act === 'tab') {
 				const back = MB.tabBack(before, tab);
 				if (ids.length === 1) toast(t(tab === 'relevant' ? 'mail.done.toRelevant' : 'mail.done.toOther'), 'success');
@@ -1415,8 +1426,70 @@
 			if (v.undo && r.undo) showNote(v.text, () => undoTokens(r.undo.tokens));
 			else if (r.undo || ids.length > 1 || (r.purged || []).length || act === 'copy') showNote(v.text, null);
 			else toast(act === 'move' ? t('mail.done.move', { folder: folder ? folder.name : '' }) : t(`mail.done.${act}`, { count }), 'success');
-			return true;
+			return { left: [...notDone] };
 		}
+
+		const countOf = (r, ids) => (typeof r.count === 'number' ? r.count : ids.length);
+
+		/** What is loaded has gone and the folder has more: the next mails move up. */
+		function refill() {
+			if (S.items.length < 20 && S.next && !S.loading && (S.view.kind === 'box' || S.view.kind === 'search')) loadList({ keep: true });
+		}
+
+		let ops = 0;
+		/**
+		 * A change to `ids` under way: `send(op)` asks for it, its rows are dimmed and the bar waits; with many mails (or when it takes
+		 * longer) the note says how far it is ("120 von 600 gelöscht"). `leaves`: what is done goes from the list right away.
+		 */
+		async function running(kind, ids, send, leaves = false) {
+			const op = `op-${++ops}`;
+			for (const id of ids) S.busy.add(id);
+			const run = { op, kind, total: ids.length, done: 0, leaves, gone: new Set() };
+			S.runs.set(op, run);
+			renderList();
+			const show = setTimeout(() => showRun(run), ids.length >= 50 ? 0 : 700);
+			try { return await call(send(op)); } finally {
+				clearTimeout(show);
+				S.runs.delete(op);
+				for (const id of ids) S.busy.delete(id);
+				if (S.note && S.note.run === run) endNote();
+				renderList();
+			}
+		}
+
+		/** The note of a change under way: the text, a small bar. Another one's "Rückgängig" stays until its time is over. */
+		function showRun(run) {
+			if (!S.runs.has(run.op) || (S.note && !S.note.run)) return;
+			const text = t(`mail.bulk.run.${run.kind}`, { done: run.done, total: run.total });
+			if (!S.note || S.note.run !== run) {
+				endNote();
+				S.note = { timer: null, run, text: el('span', { class: 'ml-note-tx' }), bar: el('i'), box: null };
+				S.note.box = el('div', { class: 'ml-run-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-label': t('mail.bulk.run.label') }, [S.note.bar]);
+				// the bar says it to a screen reader, not every step of the text
+				noteBar.setAttribute('aria-live', 'off');
+				noteBar.append(el('div', { class: 'ml-run ml-grow' }, [S.note.text, S.note.box]));
+				noteBar.classList.toggle('is-raised', !undoBar.hidden);
+				noteBar.hidden = false;
+			}
+			S.note.text.textContent = text;
+			S.note.box.setAttribute('aria-valuemax', String(run.total));
+			S.note.box.setAttribute('aria-valuenow', String(run.done));
+			S.note.bar.style.width = `${run.total ? Math.min(100, Math.round((run.done / run.total) * 100)) : 0}%`;
+		}
+
+		api.onProgress && api.onProgress((p) => {
+			const run = p && S.runs.get(p.op);
+			if (!run) return;
+			run.done = Math.max(run.done, Number(p.done) || 0);
+			run.total = Math.max(run.total, Number(p.total) || 0);
+			if (run.leaves) {
+				const gone = (p.ids || []).filter((id) => !run.gone.has(id));
+				for (const id of gone) run.gone.add(id);
+				if (gone.length) { dropFromList(gone); renderList(); refill(); }
+			}
+			if (S.note && S.note.run === run) showRun(run);
+		});
+
 
 		/** "Vor dem Löschen fragen" (Mail 1.13 confirmDelete, "Nicht mehr fragen" turns it off) and always for mails in the trash. */
 		function askDelete(kind, count) {
@@ -1446,6 +1519,7 @@
 		function endNote() {
 			if (S.note) clearTimeout(S.note.timer);
 			S.note = null;
+			noteBar.removeAttribute('aria-live');
 			noteBar.hidden = true;
 			clear(noteBar);
 		}
@@ -1472,7 +1546,7 @@
 
 		/** "Rückgängig" by the server's tokens (Mail 1.13 `undo`): back where they were (copies removed). */
 		async function undoTokens(tokens) {
-			const r = await call(api.undo(tokens));
+			const r = await running('undo', [], (op) => api.undo(tokens, { op }));
 			if (!r || !r.ok) {
 				toast(r && (r.code === 'undo_expired' || r.code === 'not_found') ? t('mail.bulk.undoLate') : errText(r), 'error');
 				return;
@@ -1499,6 +1573,14 @@
 
 		function clearSel() {
 			S.sel = null;
+			renderList();
+		}
+
+		/** After an action on `ids` (`ok`: doAct's answer): they leave the selection, what did not work stays ticked. */
+		function leaveSel(ids, ok) {
+			if (!ok) return;
+			const left = new Set(ok.left || []);
+			S.sel = MB.without(S.sel, ids.filter((id) => !left.has(id)));
 			renderList();
 		}
 
@@ -1538,6 +1620,8 @@
 			const f = selFacts();
 			const loaded = S.items.length;
 			const allLoaded = S.items.every((m) => S.sel.ids.has(m.id));
+			// while the server is at them no second action
+			const atWork = [...S.sel.ids].some((id) => S.busy.has(id));
 			const head = el('div', { class: 'ml-selbar-head' });
 			const state = allLoaded && !S.next ? 'all' : 'some';
 			head.append(
@@ -1551,7 +1635,7 @@
 				head.append(el('span', { class: 'ml-sub ml-selbar-all', text: S.sel.all.truncated ? t('mail.bulk.newest', { count: f.count, total: S.sel.all.total, folder: title }) : MB.plural(t, 'mail.bulk.allIn', f.count, { folder: title }) }));
 			} else if (S.selLoading) {
 				head.append(el('span', { class: 'ml-sub', text: t('mail.bulk.loadingAll') }));
-			} else if ((has('bulkAll') && S.view.kind === 'box' && S.next) || S.sel.ids.size < loaded) {
+			} else if (!atWork && ((has('bulkAll') && S.view.kind === 'box' && S.next) || S.sel.ids.size < loaded)) {
 				head.append(el('button', { type: 'button', class: 'ml-link ml-selbar-every', text: has('bulkAll') && S.view.kind === 'box' && S.next ? t('mail.bulk.every') : MB.plural(t, 'mail.bulk.allN', loaded), on: { click: () => selectEvery() } }));
 			}
 			head.append(el('span', { class: 'ml-grow' }), el('button', { type: 'button', class: 'ml-ib ml-ib-sm ml-selbar-clear', title: t('mail.bulk.clear'), 'aria-label': t('mail.bulk.clear'), on: { click: () => clearSel() } }, [icon('close', 15)]));
@@ -1559,13 +1643,13 @@
 			const acts = el('div', { class: 'ml-selbar-acts' });
 			for (const a of MB.barActions(f, { me: S.me, inbox: MS.isInbox(S.view, S.folders) && S.view.kind === 'box', tab: S.tab })) {
 				acts.append(el('button', {
-					type: 'button', class: `ml-selbar-btn is-${a.id}`, 'data-act': a.id, disabled: a.disabled || null, title: a.why ? `${t(a.label)} · ${t(a.why)}` : t(a.label), 'aria-label': t(a.label),
+					type: 'button', class: `ml-selbar-btn is-${a.id}`, 'data-act': a.id, disabled: a.disabled || atWork || null, title: a.why ? `${t(a.label)} · ${t(a.why)}` : t(a.label), 'aria-label': t(a.label),
 					on: { click: () => runBar(a.id) },
 				}, [icon(a.icon, 15)]));
 			}
 			acts.append(el('button', { type: 'button', class: 'ml-selbar-btn is-clear', 'data-act': 'clear', title: t('mail.bulk.clear'), 'aria-label': t('mail.bulk.clear'), on: { click: () => clearSel() } }, [icon('close', 15)]));
 			const bar = el('div', { class: 'ml-selbar', role: 'toolbar', 'aria-label': t('mail.bulk.barLabel') }, [head, acts]);
-			if (f.mixed) bar.append(el('div', { class: 'ml-selbar-hint' }, [icon('alert', 13), el('span', { text: t('mail.bulk.oneAccount') })]));
+			if (f.mixed && !atWork) bar.append(el('div', { class: 'ml-selbar-hint' }, [icon('alert', 13), el('span', { text: t('mail.bulk.oneAccount') })]));
 			return bar;
 		}
 
@@ -1586,7 +1670,7 @@
 			if (c.flags) { await doAct(id, { ids, items, flags: c.flags }); return; }
 			if (c.act === 'tab') { await doAct(id, { ids, items, tab: c.tab }); return; }
 			const ok = await doAct(c.act, { ids, items });
-			if (ok) { S.sel = null; renderList(); }
+			leaveSel(ids, ok);
 		}
 
 		// ── Folder picker: Verschieben / Kopieren ────────
@@ -1676,7 +1760,7 @@
 				const folder = { id: P.chosen.id, name: MS.folderName(P.chosen, t) };
 				dlg.close();
 				const ok = await doAct(P.mode, { ids, items, folder });
-				if (ok && P.mode === 'move') { S.sel = null; renderList(); }
+				if (P.mode === 'move') leaveSel(ids, ok);
 			}
 			search.addEventListener('input', () => { P.q = search.value.trim(); draw(); });
 			if (has('copy')) {
@@ -1734,7 +1818,7 @@
 				e.preventDefault();
 				dragEnd();
 				const ok = await doAct(copy ? 'copy' : 'move', { ids: d.ids, items: d.items, folder: { id: folder.id, name: folder.name } });
-				if (ok && !copy) { S.sel = null; renderList(); }
+				if (!copy) leaveSel(d.ids, ok);
 			});
 		}
 
