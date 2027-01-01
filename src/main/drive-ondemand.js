@@ -477,7 +477,7 @@ function createDriveOnDemand({
     /** Antwort auf die lokale Prüfung: 'upload' (hochladen) | 'keep' (pausiert lassen). */
     suspect: (decision) => {
       if (!['upload', 'keep'].includes(decision)) return Promise.reject(err('invalid', 'decision'));
-      return request('suspect', { decision });
+      return request('suspect', { decision }, LONG_TIMEOUT_MS); // die Frage bleibt offen, bis sie beantwortet ist
     },
     pause: () => request('pause'),
     resume: () => request('resume'),

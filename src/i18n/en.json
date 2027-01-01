@@ -2282,6 +2282,7 @@
       },
       "ask": {
         "title": "{{count}} files deleted in the Explorer",
+        "long": "Still working on it.",
         "titleOffline": "{{count}} files deleted while GateControl was not running",
         "text": "The deletion has not been passed to Drive yet.",
         "restore": "Restore",

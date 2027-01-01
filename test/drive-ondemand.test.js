@@ -394,6 +394,24 @@ describe('drive-ondemand', () => {
     await dod.stop();
   });
 
+  it('Antworten auf die Fragen warten, bis das Programm antwortet oder endet', async () => {
+    const timers = [];
+    const { dod, prog } = make({
+      opts: { timers: { setTimeout: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {} } },
+      program: { handlers: { deletes() {}, suspect() {} } },
+    });
+    await dod.start();
+    for (const ask of [() => dod.deletes('restore'), () => dod.suspect('keep')]) {
+      timers.length = 0;
+      ask().catch(() => {});
+      assert.ok(timers[0] > 60 * 60 * 1000, String(timers[0]));
+    }
+    await waitFor(() => prog.received.some((m) => m.cmd === 'suspect'));
+    const open = dod.deletes('apply');
+    prog.child.emit('exit', 1);
+    await assert.rejects(open, (e) => e.code === 'not_running');
+  });
+
   it('Drive 1.6 guard: Sperre gleich nach dem Start, frei mit undo; lokale Prüfung im Status und Antwort', async () => {
     let locked = true;
     const { dod, prog } = make({

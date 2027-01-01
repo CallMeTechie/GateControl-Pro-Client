@@ -78,7 +78,7 @@
 		const od = o.onDemandApi && root.GCDriveOnDemandView ? root.GCDriveOnDemandView.mount({
 			api: o.onDemandApi, t, getLocale: o.getLocale, toast, host, ui: o.ui,
 			onRender: () => lockAsks(),
-			send: (ask, fn) => send(ask, fn),
+			send: (ask, fn) => send(ask, fn, true),
 			onKnown: () => { if (shown && st) keepFocus(renderKnown); },
 		}) : null;
 		// Drive 1.11: the settings are in the Drive settings; a line leads there
@@ -186,13 +186,16 @@
 			if (b && waits(b)) { e.preventDefault(); e.stopPropagation(); }
 		}, true);
 
-		/** One answer to a question at a time: its buttons wait until this one is through, but not for ever. */
-		async function send(ask, fn) {
+		/** One answer to a question at a time: its buttons wait until this one is through, but not for ever. hold: only until then (a second answer is no good there). */
+		async function send(ask, fn, hold = false) {
 			const mine = {};
 			const free = () => { if (sending.get(ask) !== mine) return false; sending.delete(ask); lockAsks(); return true; };
 			sending.set(ask, mine);
 			lockAsks();
-			const long = setTimeout(() => { if (free()) toast(t('drive.sync.ask.long'), 'info'); }, ANSWER_MS);
+			const long = setTimeout(() => {
+				if (hold) toast(t('drive.od.ask.long'), 'info');
+				else if (free()) toast(t('drive.sync.ask.long'), 'info');
+			}, ANSWER_MS);
 			try { return await fn(); } finally { clearTimeout(long); free(); }
 		}
 
