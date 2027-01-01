@@ -23,7 +23,7 @@
 	const KNOWN = ['desktop', 'documents', 'pictures', 'videos', 'music'];
 	const ERRORS = ['relocated', 'unsynced', 'not_running', 'w2_active', 'already_relocated', 'not_relocated', 'move_failed', 'set_failed',
 		'hydrate_failed', 'revert_failed', 'target_taken', 'folder_missing', 'read_only', 'no_area', 'offline', 'busy', 'disabled', 'unsupported',
-		'known_folder', 'contains_root', 'timeout', 'not_synced', 'launch', 'wrong_user', 'no_shell', 'elevated_shell'];
+		'known_folder', 'contains_root', 'timeout', 'not_synced', 'not_restored', 'launch', 'wrong_user', 'no_shell', 'elevated_shell'];
 	const REASONS = ['network', 'timeout', 'forbidden', 'quota', 'read_only', 'outside_area', 'name_unsupported', 'empty_file', 'mass_delete',
 		'local_io', 'hydrate', 'dehydrate', 'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized'];
 
@@ -153,11 +153,11 @@
 		};
 	}
 
-	/** The question after a mass delete → { files, offline, sample } | null */
+	/** The question after a mass delete → { files, offline, sample, sum } | null */
 	function massDelete(st) {
 		const m = st && st.massDelete;
 		if (!m) return null;
-		return { files: num(m.files), items: num(m.items), offline: m.offline === true, sample: (Array.isArray(m.sample) ? m.sample : []).map(baseName).slice(0, 3) };
+		return { files: num(m.files), items: num(m.items), offline: m.offline === true, sample: (Array.isArray(m.sample) ? m.sample : []).map(baseName).slice(0, 3), sum: str(m.sum) };
 	}
 
 	/** The question after the local ransomware check → { count, sample, why } | null */

@@ -42,7 +42,7 @@ function createDriveSyncFake({ dir }) {
     conn: null,
     send(obj) { if (fake.conn) fake.conn.write(`${JSON.stringify(obj)}\n`); },
     pushStatus(patch) { Object.assign(fake.status, patch || {}); fake.send({ event: 'status', ...fake.status }); },
-    massDelete(files) { fake.pushStatus({ massDelete: { files, items: 1, offline: false, sample: [`${root}${sep}Meine Dateien${sep}Fotos`] }, errors: [{ code: 'mass_delete', message: `${files} Dateien`, at: new Date().toISOString() }] }); return true; },
+    massDelete(files) { fake.pushStatus({ massDelete: { files, items: 1, offline: false, sample: [`${root}${sep}Meine Dateien${sep}Fotos`], sum: `sum-${files}` }, errors: [{ code: 'mass_delete', message: `${files} Dateien`, at: new Date().toISOString() }] }); return true; },
     action(action, node) { fake.send({ event: 'action', action, path: `${root}${sep}Meine Dateien${sep}Brief.pdf`, node, area: 'mine:1', isDir: false }); return true; },
   };
 
@@ -87,6 +87,8 @@ function createDriveSyncFake({ dir }) {
         return undefined;
       }
       case 'deletes':
+        if (!fake.status.massDelete) return fail('not_pending', 'x');
+        if (msg.sum !== fake.status.massDelete.sum) return fail('changed', 'x');
         reply({ decided: 1, apply: msg.decision === 'apply' });
         return fake.pushStatus({ massDelete: null, errors: [] });
       case 'action':

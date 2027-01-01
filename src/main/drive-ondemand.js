@@ -363,6 +363,15 @@ function createDriveOnDemand({
   }
 
   /** Langer Befehl mit Markierung im Status (die Oberfläche zeigt „läuft …“). */
+  /** Die Antwort auf eine Frage: je Frage nur eine zur Zeit, auch wenn das Fenster inzwischen neu geladen ist. */
+  const answering = new Set();
+  async function answer(cmd, args) {
+    if (answering.has(cmd)) throw err('busy', 'answer on its way');
+    answering.add(cmd);
+    // die Frage bleibt offen, bis sie beantwortet ist oder das Programm endet
+    try { return await request(cmd, args, LONG_TIMEOUT_MS); } finally { answering.delete(cmd); }
+  }
+
   async function busy(kind, folder, fn) {
     if (status.busy) throw err('busy', 'another operation runs');
     setStatus({ busy: { kind, folder: folder || null }, progress: null });
@@ -477,14 +486,14 @@ function createDriveOnDemand({
     /** Antwort auf die lokale Prüfung: 'upload' (hochladen) | 'keep' (pausiert lassen). */
     suspect: (decision) => {
       if (!['upload', 'keep'].includes(decision)) return Promise.reject(err('invalid', 'decision'));
-      return request('suspect', { decision }, LONG_TIMEOUT_MS); // die Frage bleibt offen, bis sie beantwortet ist
+      return answer('suspect', { decision });
     },
     pause: () => request('pause'),
     resume: () => request('resume'),
-    /** Antwort auf die Massenlöschung: 'apply' (Löschen übertragen) | 'restore'. */
-    deletes: (decision) => {
+    /** Antwort auf die Massenlöschung: 'apply' (Löschen übertragen) | 'restore'; sum: `massDelete.sum` der gezeigten Frage. */
+    deletes: (decision, sum) => {
       if (!['apply', 'restore'].includes(decision)) return Promise.reject(err('invalid', 'decision'));
-      return request('deletes', { decision }, LONG_TIMEOUT_MS);
+      return answer('deletes', { decision, ...(sum ? { sum } : {}) });
     },
     usage: () => request('usage', {}, 5 * 60 * 1000),
     /** Windows-Ordner → { folders: [{ key, path, inDrive, from }], syncRoot } */
@@ -556,7 +565,7 @@ function driveOnDemandChannels(dod, log) {
     'drive-ondemand:pause': call(() => dod.pause()),
     'drive-ondemand:resume': call(() => dod.resume()),
     'drive-ondemand:unregister': call(() => dod.disable({ force: false })),
-    'drive-ondemand:deletes': call((_, decision) => dod.deletes(str(decision))),
+    'drive-ondemand:deletes': call((_, decision, sum) => dod.deletes(str(decision), str(sum))),
     'drive-ondemand:suspect': call((_, decision) => dod.suspect(str(decision))),
     'drive-ondemand:usage': call(() => dod.usage()),
     'drive-ondemand:known-folders': call(() => dod.knownFolders()),

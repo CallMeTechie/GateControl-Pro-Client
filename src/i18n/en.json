@@ -2283,6 +2283,7 @@
       "ask": {
         "title": "{{count}} files deleted in the Explorer",
         "long": "Still working on it.",
+        "gone": "This question is already settled.",
         "titleOffline": "{{count}} files deleted while GateControl was not running",
         "text": "The deletion has not been passed to Drive yet.",
         "restore": "Restore",
@@ -2345,6 +2346,7 @@
         "not_running": "The sync program is not running",
         "w2_active": "This folder is already backed up with “Back up only”",
         "already_relocated": "The folder already lies in Drive",
+        "not_restored": "Not everything could be restored.",
         "not_relocated": "The folder does not lie in Drive",
         "move_failed": "A file could not be moved (open?) – everything is back where it was",
         "set_failed": "Windows did not accept the new place – everything is back where it was",

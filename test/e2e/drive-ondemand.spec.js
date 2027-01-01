@@ -169,9 +169,33 @@ test.describe('drive on demand', () => {
     }
     await page.clock.fastForward(600000);
     for (const b of held) await expect(b).toHaveAttribute('aria-disabled', 'true');
+    // the window loaded anew: still one answer
+    const again = await page.evaluate(() => Promise.all([window.gatecontrol.driveOnDemand.deletes('apply', 'sum-640'), window.gatecontrol.driveOnDemand.suspect('upload')]));
+    expect(again.map((r) => r.code)).toEqual(['busy', 'busy']);
     expect([await answers('deletes'), await answers('suspect')]).toEqual([1, 1]);
     await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.crash());
     await page.clock.runFor(1000);
     for (const b of held) await expect(b).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('the answer names its question; another one by now, or one that is settled: said', async ({ launchApp, mock }) => {
+    await mock.setDrive();
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    const { card } = await openSync(page);
+    await card.locator('.dsv-card-head .sw').click();
+    await expect(card.locator('.dsv-pill')).toHaveText(/^(Aktuell|Up to date)$/);
+    const toast = page.locator('.toast-text').last();
+    const restore = card.locator('[data-key="od-ask-restore"]');
+    await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.massDelete(640));
+    await expect(restore).toBeVisible();
+    await app.evaluate(() => { globalThis.__gcE2E.driveSyncFake.status.massDelete.sum = 'other'; });
+    await restore.click();
+    await expect(toast).toHaveText(/^(Inzwischen geht es um andere Dateien|It is about other files by now)/);
+    await app.evaluate(() => { globalThis.__gcE2E.driveSyncFake.status.massDelete = null; });
+    await restore.click();
+    await expect(toast).toHaveText(/^(Die Frage ist schon erledigt\.|This question is already settled\.)$/);
+    const sums = (await fake(app)).received.filter((m) => m.cmd === 'deletes').map((m) => m.sum);
+    expect(sums).toEqual(['sum-640', 'sum-640']);
   });
 });

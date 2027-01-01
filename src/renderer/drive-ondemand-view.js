@@ -65,6 +65,17 @@
 			return r || { ok: true };
 		}
 
+		// said, no error: an answer is on its way already; the question is another one by now, or done
+		const ANSWERED = { busy: 'drive.od.ask.long', changed: 'drive.sync.ask.changed', not_pending: 'drive.od.ask.gone' };
+
+		/** The answer to a question */
+		async function answer(fn, okKey) {
+			const r = await Promise.resolve(fn()).catch(fail);
+			const said = r && r.ok === false ? ANSWERED[r.code] : null;
+			if (said) toast(t(said), 'info');
+			else await call(() => r, okKey);
+		}
+
 		function apply(s) {
 			if (!s) return;
 			st = s;
@@ -142,8 +153,8 @@
 						el('div', { class: 'dsv-ask-h', text: t('drive.od.suspect.title', { count: sus.count }) }),
 						el('div', { class: 'dv-p', text: [t(sus.why === 'extension' ? 'drive.sync.suspect.textExtension' : 'drive.sync.suspect.textEntropy'), sus.sample.join(', ')].filter(Boolean).join(' ') }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-key': 'od-sus-keep', text: t('drive.sync.suspect.keep'), on: { click: () => send('od-suspect', () => call(() => api.suspect('keep'))) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-sus-upload', text: t('drive.sync.suspect.upload'), on: { click: () => send('od-suspect', () => call(() => api.suspect('upload'))) } }),
+					el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-key': 'od-sus-keep', text: t('drive.sync.suspect.keep'), on: { click: () => send('od-suspect', () => answer(() => api.suspect('keep'))) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-sus-upload', text: t('drive.sync.suspect.upload'), on: { click: () => send('od-suspect', () => answer(() => api.suspect('upload'))) } }),
 				]));
 			}
 
@@ -155,8 +166,8 @@
 						el('div', { class: 'dsv-ask-h', text: t(md.offline ? 'drive.od.ask.titleOffline' : 'drive.od.ask.title', { count: md.files }) }),
 						el('div', { class: 'dv-p', text: [t('drive.od.ask.text'), md.sample.join(', ')].filter(Boolean).join(' ') }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': 'od-ask-restore', text: t('drive.od.ask.restore'), on: { click: () => send('od-deletes', () => call(() => api.deletes('restore'), 'drive.od.done.restored')) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-ask-apply', text: t('drive.od.ask.apply'), on: { click: () => send('od-deletes', () => call(() => api.deletes('apply'), 'drive.od.done.applied')) } }),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': 'od-ask-restore', text: t('drive.od.ask.restore'), on: { click: () => send('od-deletes', () => answer(() => api.deletes('restore', md.sum), 'drive.od.done.restored')) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-ask-apply', text: t('drive.od.ask.apply'), on: { click: () => send('od-deletes', () => answer(() => api.deletes('apply', md.sum), 'drive.od.done.applied')) } }),
 				]));
 			}
 

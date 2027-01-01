@@ -166,7 +166,7 @@ fn real_sync_root_roundtrip() {
         let md = svc.status().mass_delete.unwrap();
         println!("CFAPI-INFO: Massenlöschung erkannt: {} Dateien, {} Einträge", md.files, md.items);
         assert!(!drive.get(fotos.id).unwrap().deleted, "nichts an den Server gegeben");
-        svc.handle(Command::Deletes { apply: false }).unwrap();
+        svc.handle(Command::Deletes { apply: false, sum: None }).unwrap();
         wait_for("wiederhergestellt", || fs.stat(&p_fotos.join("Bild 7.jpg")).ok().flatten().is_some_and(|e| e.placeholder.is_some()));
         assert!(drive.live_children(fotos.id).len() == 15);
 

@@ -52,9 +52,9 @@ describe('the state in words', () => {
   });
 
   it('a mass delete waits for an answer', () => {
-    const st = on({ massDelete: { files: 600, items: 2, offline: false, sample: ['C:\\x\\Fotos', 'C:\\x\\Alt'] }, errors: [{ code: 'mass_delete' }] });
+    const st = on({ massDelete: { files: 600, items: 2, offline: false, sample: ['C:\\x\\Fotos', 'C:\\x\\Alt'], sum: 'ab12' }, errors: [{ code: 'mass_delete' }] });
     assert.equal(OS.summary(st, { t }).cls, 'ask');
-    assert.deepEqual(OS.massDelete(st), { files: 600, items: 2, offline: false, sample: ['Fotos', 'Alt'] });
+    assert.deepEqual(OS.massDelete(st), { files: 600, items: 2, offline: false, sample: ['Fotos', 'Alt'], sum: 'ab12' });
     assert.equal(OS.massDelete(on()), null);
   });
 

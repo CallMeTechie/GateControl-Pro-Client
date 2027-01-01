@@ -396,6 +396,7 @@ describe('drive-ondemand', () => {
 
   it('Antworten auf die Fragen warten, bis das Programm antwortet oder endet', async () => {
     const timers = [];
+    const firsts = [];
     const { dod, prog } = make({
       opts: { timers: { setTimeout: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {} } },
       program: { handlers: { deletes() {}, suspect() {} } },
@@ -403,13 +404,19 @@ describe('drive-ondemand', () => {
     await dod.start();
     for (const ask of [() => dod.deletes('restore'), () => dod.suspect('keep')]) {
       timers.length = 0;
-      ask().catch(() => {});
+      const p = ask();
+      p.catch(() => {});
+      firsts.push(p);
       assert.ok(timers[0] > 60 * 60 * 1000, String(timers[0]));
     }
     await waitFor(() => prog.received.some((m) => m.cmd === 'suspect'));
-    const open = dod.deletes('apply');
+    // je Frage eine
+    await assert.rejects(dod.deletes('apply'), (e) => e.code === 'busy');
+    await assert.rejects(dod.suspect('upload'), (e) => e.code === 'busy');
+    assert.deepEqual(prog.received.filter((m) => ['deletes', 'suspect'].includes(m.cmd)).map((m) => m.decision), ['restore', 'keep']);
     prog.child.emit('exit', 1);
-    await assert.rejects(open, (e) => e.code === 'not_running');
+    for (const first of firsts) await assert.rejects(first, (e) => e.code === 'not_running');
+    await assert.rejects(dod.deletes('apply'), (e) => e.code === 'not_running');
   });
 
   it('Drive 1.6 guard: Sperre gleich nach dem Start, frei mit undo; lokale Prüfung im Status und Antwort', async () => {
