@@ -95,9 +95,10 @@ pub enum Command {
     },
     SyncNow,
     Shutdown,
-    /// Antwort auf eine Massenlöschung.
+    /// Antwort auf eine Massenlöschung; `sum`: die Frage, die gezeigt wurde (`MassDelete::sum`).
     Deletes {
         apply: bool,
+        sum: Option<String>,
     },
     KnownFolders,
     /// Windows-Ordner nach „Meine Dateien\<name>“ verlegen.
@@ -193,8 +194,7 @@ pub fn parse_request(line: &str) -> Result<Request, (Value, ProtoError)> {
         "status" => Command::Status,
         "unregister" => Command::Unregister { force: obj.get("force").and_then(Value::as_bool).unwrap_or(false) },
         "deletes" => match obj.get("decision").and_then(Value::as_str) {
-            Some("apply") => Command::Deletes { apply: true },
-            Some("restore") => Command::Deletes { apply: false },
+            Some(d @ ("apply" | "restore")) => Command::Deletes { apply: d == "apply", sum: obj.get("sum").and_then(Value::as_str).map(str::to_string) },
             _ => return Err(fail("invalid", "decision")),
         },
         "known-folders" => Command::KnownFolders,
@@ -333,6 +333,8 @@ pub struct MassDelete {
     pub offline: bool,
     /// Bis zu 5 Pfade.
     pub sample: Vec<String>,
+    /// Kurzer Name der Frage: um welche Dateien es geht. Geht mit der Antwort zurück.
+    pub sum: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -401,8 +403,8 @@ mod tests {
         assert_eq!(parse(r#"{"cmd":"hello","appExe":"calc"}"#), Ok(Command::Hello { version: None, app_exe: None, lang: None }));
         assert_eq!(parse(r#"{"cmd":"hello","lang":"en"}"#), Ok(Command::Hello { version: None, app_exe: None, lang: Some("en".into()) }));
         assert_eq!(parse(r#"{"cmd":"unregister","force":true}"#), Ok(Command::Unregister { force: true }));
-        assert_eq!(parse(r#"{"cmd":"deletes","decision":"apply"}"#), Ok(Command::Deletes { apply: true }));
-        assert_eq!(parse(r#"{"cmd":"deletes","decision":"restore"}"#), Ok(Command::Deletes { apply: false }));
+        assert_eq!(parse(r#"{"cmd":"deletes","decision":"apply"}"#), Ok(Command::Deletes { apply: true, sum: None }));
+        assert_eq!(parse(r#"{"cmd":"deletes","decision":"restore","sum":"a1"}"#), Ok(Command::Deletes { apply: false, sum: Some("a1".into()) }));
         assert_eq!(parse(r#"{"cmd":"deletes","decision":"maybe"}"#).unwrap_err().code, "invalid");
         assert_eq!(parse(r#"{"cmd":"relocate","folder":"documents"}"#), Ok(Command::Relocate { folder: KnownFolder::Documents, name: None }));
         assert_eq!(

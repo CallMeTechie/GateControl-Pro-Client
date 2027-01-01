@@ -301,11 +301,15 @@ impl<P: Platform> Service<P> {
                 self.unregister_checked(force)?;
                 Ok(json!({ "unregistered": true }))
             }
-            Command::Deletes { apply } => {
+            Command::Deletes { apply, sum } => {
                 let n = self.run_job(Box::new(move |eng: &mut Engine| {
-                    eng.decide_deletes(apply).map(|n| json!(n)).map_err(|e| ProtoError::new("failed", e.to_string()))
-                }))?;
-                self.publish();
+                    eng.decide_deletes(apply, sum.as_deref()).map(|n| json!(n)).map_err(|e| {
+                        let code = ["changed", "not_pending", "not_restored"].into_iter().find(|c| e.is(c)).unwrap_or("failed");
+                        ProtoError::new(code, e.message)
+                    })
+                }));
+                self.publish(); // auch danach: die Frage kann eine andere sein
+                let n = n?;
                 Ok(json!({ "decided": n, "apply": apply }))
             }
             Command::KnownFolders => {

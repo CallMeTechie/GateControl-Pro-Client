@@ -2283,6 +2283,7 @@
       "ask": {
         "title": "{{count}} Dateien im Explorer gelöscht",
         "long": "Dauert noch.",
+        "gone": "Die Frage ist schon erledigt.",
         "titleOffline": "{{count}} Dateien gelöscht, während GateControl nicht lief",
         "text": "Das Löschen wurde noch nicht an den Drive übertragen.",
         "restore": "Wiederherstellen",
@@ -2345,6 +2346,7 @@
         "not_running": "Das Sync-Programm läuft nicht",
         "w2_active": "Dieser Ordner wird schon über „Nur sichern“ gesichert",
         "already_relocated": "Der Ordner liegt schon im Drive",
+        "not_restored": "Nicht alles konnte wiederhergestellt werden.",
         "not_relocated": "Der Ordner liegt nicht im Drive",
         "move_failed": "Eine Datei ließ sich nicht verschieben (geöffnet?) – alles ist am alten Ort",
         "set_failed": "Windows hat den neuen Ort nicht angenommen – alles ist am alten Ort",

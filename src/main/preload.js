@@ -146,8 +146,8 @@ api.driveOnDemand = {
   syncNow: () => ipcRenderer.invoke('drive-ondemand:sync-now'),
   pause: () => ipcRenderer.invoke('drive-ondemand:pause'),
   resume: () => ipcRenderer.invoke('drive-ondemand:resume'),
-  /** Massenlöschung: 'apply' (Löschen übertragen) | 'restore' (Wiederherstellen). */
-  deletes: (decision) => ipcRenderer.invoke('drive-ondemand:deletes', decision),
+  /** Massenlöschung: 'apply' (Löschen übertragen) | 'restore' (Wiederherstellen); sum: die gezeigte Frage. */
+  deletes: (decision, sum) => ipcRenderer.invoke('drive-ondemand:deletes', decision, sum),
   // lokale Prüfung (viele Dateien ungewöhnlich geändert): 'upload' | 'keep'
   suspect: (decision) => ipcRenderer.invoke('drive-ondemand:suspect', decision),
   /** { localBytes, totalBytes, files, localFiles, pinnedFiles } */

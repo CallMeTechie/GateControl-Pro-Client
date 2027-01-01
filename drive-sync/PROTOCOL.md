@@ -72,7 +72,7 @@ Programm mit `bad_json`, unbekannte Befehle mit `unknown_command`.
 | `status` | – | Status | – |
 | `sync-now` | – | `{queued: true}`: sofort `changes?since=` (z. B. nach dem Push-Ereignis `changed`) | `not_running` |
 | `unregister` | `force` (optional) | `{unregistered: true}`: Ausstehendes hochladen; dann Abgleich beenden, Platzhalter „nur online“ löschen, geladene Dateien als normale Dateien behalten, Kontextmenü und Sync-Root abmelden, Zustand löschen | `relocated` (`data.folders`: verlegte Windows-Ordner – erst zurücklegen), `unsynced` (`data.count`, `data.paths` ≤ 20: nicht hochgeladene Änderungen; mit `force` bleiben sie als normale Dateien), `unregister_failed` |
-| `deletes` | `decision`: `apply` \| `restore` | `{decided, apply}`: zurückgehaltene Massenlöschung an den Server geben (Papierkorb) oder die Platzhalter wiederherstellen | `not_running`, `invalid` |
+| `deletes` | `decision`: `apply` \| `restore`, `sum` (optional: `massDelete.sum` der gezeigten Frage) | `{decided, apply}`: zurückgehaltene Massenlöschung an den Server geben (Papierkorb) oder die Platzhalter wiederherstellen. `apply` gilt nur für die Dateien der Frage | `not_running`, `invalid`, `not_pending` (es wartet nichts), `changed` (inzwischen eine andere Frage), `not_restored` (nicht alles kam zurück; was es in Drive noch gibt, wartet weiter) |
 | `known-folders` | – | `{folders: [{key, path, inDrive, from}], syncRoot}` – `key`: `desktop` \| `documents` \| `pictures` \| `videos` \| `music`; `from`: alter Ort eines verlegten Ordners | `unsupported` |
 | `relocate` | `folder` (key), `name` (optional, Ordnername im Drive) | `{folder, from, to, moved}` (Fortschritt: Ereignis `progress`) | `not_running`, `already_relocated`, `folder_missing`, `no_area`, `read_only`, `target_taken`, `move_failed` (zurückgeschoben; `data.left`: was nicht zurück konnte), `set_failed` |
 | `restore` | `folder` (key) | `{folder, from, to, moved}` | `not_running`, `not_relocated`, `hydrate_failed` (nichts geändert), `revert_failed`, `move_failed`, `set_failed`, `target_taken` |
@@ -95,7 +95,7 @@ Als Antwort auf `status`/`start` und als Ereignis `{"event":"status", …}` bei 
   "lastSync": "2026-10-27T10:00:00+00:00",
   "syncRoot": "C:\\Users\\max\\GateControl Drive",
   "registered": true,
-  "massDelete": {"files": 640, "items": 1, "offline": false, "sample": ["C:\\Users\\max\\GateControl Drive\\Meine Dateien\\Fotos"]},
+  "massDelete": {"files": 640, "items": 1, "offline": false, "sample": ["C:\\Users\\max\\GateControl Drive\\Meine Dateien\\Fotos"], "sum": "4f0c2a9be1d37705"},
   "elevated": false,
   "locked": false,
   "suspect": {"count": 63, "sample": ["Brief.docx", "Steuer.xlsx"], "why": "entropy"},
@@ -116,7 +116,8 @@ Als Antwort auf `status`/`start` und als Ereignis `{"event":"status", …}` bei 
 | `suspect` | lokale Prüfung angeschlagen (s. u.) – wartet auf `suspect` |
 | `error` | anderer Fehler (siehe `errors`) |
 
-`massDelete`: zurückgehaltene Massenlöschung (sonst `null`), Antwort mit `deletes`. `elevated`: läuft mit
+`massDelete`: zurückgehaltene Massenlöschung (sonst `null`), Antwort mit `deletes`; `sum` nennt die Frage und geht mit
+der Antwort zurück. `elevated`: läuft mit
 Administratorrechten.
 
 `suspect` (lokale Prüfung vor dem Hochladen, `src/core/guard.rs`, dieselben Regeln wie core `utils/drive-guard.js`):

@@ -425,7 +425,7 @@ fn mass_delete_is_asked_and_restored() {
     let md = c.svc.status().mass_delete.unwrap();
     assert_eq!((md.files, md.items, md.offline), (25, 1, false));
     assert!(!c.drive.get(fotos.id).unwrap().deleted);
-    let r = c.svc.handle(Command::Deletes { apply: false }).unwrap();
+    let r = c.svc.handle(Command::Deletes { apply: false, sum: Some(md.sum) }).unwrap();
     assert_eq!(r["decided"], 1);
     assert!(c.svc.status().mass_delete.is_none());
     wait_for(|| c.plat.fs.get(&p(&c.plat.root, &["Meine Dateien", "Fotos", "3.jpg"])).is_some());

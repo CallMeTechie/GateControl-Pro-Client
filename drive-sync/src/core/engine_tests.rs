@@ -405,7 +405,7 @@ fn mass_offline_delete_waits_for_an_answer() {
     t.e.sync().unwrap();
     assert_eq!(t.e.shared.held.read().unwrap().as_ref().unwrap().items, 20);
     // „Wiederherstellen“: Platzhalter kommen zurück, nichts gelöscht
-    assert_eq!(t.e.decide_deletes(false).unwrap(), 20);
+    assert_eq!(t.e.decide_deletes(false, None).unwrap(), 20);
     assert!(t.fs.get(&t.path(&["Meine Dateien", "f3.txt"])).unwrap().placeholder.is_some());
     assert!(t.e.shared.held.read().unwrap().is_none());
     assert!(!t.e.errors().iter().any(|e| e.code == "mass_delete"));
@@ -436,10 +436,106 @@ fn mass_delete_in_explorer_is_sent_after_confirmation() {
     t.e.process_local().unwrap();
     assert!(!t.d.get(a.id).unwrap().deleted);
     // „Löschen übertragen“
-    assert_eq!(t.e.decide_deletes(true).unwrap(), 2);
+    assert_eq!(t.e.decide_deletes(true, None).unwrap(), 2);
     t.e.process_local().unwrap();
     assert!(t.d.get(ordner.id).unwrap().deleted);
     assert!(t.d.get(a.id).unwrap().deleted);
+}
+
+fn folder_with_files(t: &mut T, name: &str) -> u64 {
+    let d = t.d.add_dir(t.mine, name);
+    for i in 0..30 {
+        t.d.add_file(d.id, &format!("Bild {i}.jpg"), b"x");
+    }
+    d.id
+}
+
+fn delete_folder(t: &mut T, id: u64, name: &str) {
+    let p = t.path(&["Meine Dateien", name]);
+    t.fs.user_delete(&p);
+    t.e.note_deleted(id, p);
+    t.e.process_local().unwrap();
+}
+
+fn question(t: &T) -> Option<String> {
+    t.e.shared.held.read().unwrap().as_ref().map(|m| m.sum.clone())
+}
+
+#[test]
+fn an_answer_counts_for_one_question() {
+    for (first, second, between) in
+        [(true, true, true), (true, true, false), (true, false, true), (false, true, true), (false, true, false), (false, false, true)]
+    {
+        let mut t = setup();
+        let (a, b) = (folder_with_files(&mut t, "Alt"), folder_with_files(&mut t, "Neu"));
+        t.e.sync().unwrap();
+        delete_folder(&mut t, a, "Alt");
+        let sum = question(&t);
+        assert_eq!(t.e.decide_deletes(first, sum.as_deref()).unwrap(), 1);
+        if between {
+            t.e.process_local().unwrap();
+        }
+        assert_eq!(t.e.decide_deletes(second, sum.as_deref()).unwrap_err().code, "not_pending");
+        assert_eq!(t.e.decide_deletes(second, None).unwrap_err().code, "not_pending");
+        t.e.process_local().unwrap();
+        assert_eq!(t.d.get(a).unwrap().deleted, first);
+        // die nächste wird wieder gefragt, die Antwort auf die frühere gilt nicht für sie
+        delete_folder(&mut t, b, "Neu");
+        assert!(question(&t).is_some() && question(&t) != sum);
+        assert!(!t.d.get(b).unwrap().deleted);
+        assert_eq!(t.e.decide_deletes(true, sum.as_deref()).unwrap_err().code, "changed");
+        t.e.process_local().unwrap();
+        assert!(!t.d.get(b).unwrap().deleted && question(&t).is_some());
+    }
+}
+
+#[test]
+fn a_new_file_in_a_confirmed_folder_is_asked_again() {
+    let mut t = setup();
+    let a = folder_with_files(&mut t, "Alt");
+    t.e.sync().unwrap();
+    delete_folder(&mut t, a, "Alt");
+    let sum = question(&t);
+    t.d.add_file(a, "später.jpg", b"neu");
+    t.e.poll().unwrap();
+    t.e.decide_deletes(true, sum.as_deref()).unwrap();
+    t.e.process_local().unwrap();
+    assert!(!t.d.get(a).unwrap().deleted);
+    assert_eq!(t.e.shared.held.read().unwrap().as_ref().unwrap().files, 31);
+    assert_ne!(question(&t), sum);
+    t.e.decide_deletes(true, None).unwrap();
+    t.e.process_local().unwrap();
+    assert!(t.d.get(a).unwrap().deleted);
+}
+
+#[test]
+fn a_confirmed_delete_is_not_asked_again_by_a_full_scan() {
+    let mut t = setup();
+    let a = folder_with_files(&mut t, "Alt");
+    t.e.sync().unwrap();
+    delete_folder(&mut t, a, "Alt");
+    t.e.decide_deletes(true, None).unwrap();
+    t.e.needs_full = true;
+    t.e.sync().unwrap();
+    assert!(t.d.get(a).unwrap().deleted);
+    assert!(question(&t).is_none());
+}
+
+#[test]
+fn restore_says_when_something_did_not_come_back() {
+    let mut t = setup();
+    let (a, b) = (folder_with_files(&mut t, "Alt"), folder_with_files(&mut t, "Neu"));
+    t.e.sync().unwrap();
+    delete_folder(&mut t, a, "Alt");
+    delete_folder(&mut t, b, "Neu");
+    // in Drive inzwischen endgültig weg: es gibt nichts mehr, woraus es zurückkommt
+    t.e.state.remove(a);
+    let e = t.e.decide_deletes(false, None).unwrap_err();
+    assert_eq!(e.code, "not_restored");
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Neu", "Bild 3.jpg"])).is_some());
+    assert!(question(&t).is_none());
+    t.e.process_local().unwrap();
+    assert!(!t.d.get(b).unwrap().deleted);
 }
 
 #[test]

@@ -121,8 +121,10 @@ pub struct Engine {
     /// Massenlöschung: wartet auf „Löschen übertragen“ / „Wiederherstellen“.
     held: Vec<(u64, PathBuf)>,
     held_offline: bool,
-    /// Die Löschungen in `deletes` sind bestätigt („Löschen übertragen“).
-    deletes_confirmed: bool,
+    /// Die gezeigte Frage: Knoten → Dateien, um die es ging (`MassDelete::sum`).
+    asked: HashMap<u64, HashSet<u64>>,
+    /// „Löschen übertragen“: gilt je Knoten für die Dateien der Frage, bis er übertragen ist. Nur im Speicher.
+    confirmed: HashMap<u64, HashSet<u64>>,
     /// Zuletzt übertragene Löschungen (Zeit, Dateien) für das Zeitfenster.
     recent_deletes: VecDeque<(std::time::Instant, usize)>,
     clock: Clock,
@@ -192,7 +194,8 @@ impl Engine {
             deletes: Vec::new(),
             held: Vec::new(),
             held_offline: false,
-            deletes_confirmed: false,
+            asked: HashMap::new(),
+            confirmed: HashMap::new(),
             recent_deletes: VecDeque::new(),
             clock: Box::new(chrono::Local::now),
             log: Box::new(|_, _| {}),
@@ -756,6 +759,8 @@ impl Engine {
                 }
             }
         }
+        // was schon zur Übertragung ansteht, ist keine neue Löschung
+        offline.retain(|(id, _)| !self.deletes.iter().any(|(d, _)| d == id));
         if offline.is_empty() {
             return Ok(());
         }
@@ -911,20 +916,23 @@ impl Engine {
                 Err(e) => self.error(&e.code, &e.message, Some(&path)),
             }
         }
-        let mut deletes = std::mem::take(&mut self.deletes);
+        let (mut deletes, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deletes).into_iter().partition(|(id, _)| self.is_confirmed(*id));
         if !deletes.is_empty() {
+            let files = self.count_files(&deletes);
+            self.recent_deletes.push_back((std::time::Instant::now(), files));
+        }
+        if !rest.is_empty() {
             let now = std::time::Instant::now();
             while self.recent_deletes.front().is_some_and(|(t, _)| now.duration_since(*t) > MASS_DELETE_WINDOW) {
                 self.recent_deletes.pop_front();
             }
             let recent: usize = self.recent_deletes.iter().map(|(_, n)| n).sum();
-            let files = self.count_files(&deletes);
-            if std::mem::take(&mut self.deletes_confirmed) {
-                self.recent_deletes.push_back((now, files));
-            } else if !self.held.is_empty() || self.is_mass(files + recent) {
-                self.hold(std::mem::take(&mut deletes), false);
+            let files = self.count_files(&rest);
+            if !self.held.is_empty() || self.is_mass(files + recent) {
+                self.hold(rest, false);
             } else {
                 self.recent_deletes.push_back((now, files));
+                deletes.extend(rest);
             }
         }
         for (i, (node, path)) in deletes.iter().enumerate() {
@@ -936,6 +944,7 @@ impl Engine {
                 }
                 self.error(&e.code, &e.message, Some(path));
             }
+            self.confirmed.remove(node);
         }
         self.ent_cache.clear();
         self.update_pending();
@@ -1487,6 +1496,7 @@ impl Engine {
         for (id, path) in items {
             if !self.held.iter().any(|(h, _)| *h == id) {
                 self.held.push((id, path));
+                self.confirmed.clear(); // eine andere Frage: die frühere Antwort gilt nicht weiter
             }
         }
         self.held_offline |= offline;
@@ -1501,7 +1511,30 @@ impl Engine {
         self.update_pending();
     }
 
-    fn publish_held(&self) {
+    /// Die Dateien eines gelöschten Eintrags (ein Ordner: alles darunter).
+    fn files_of(&self, id: u64) -> HashSet<u64> {
+        std::iter::once(id).chain(self.state.descendants(id)).filter(|i| self.state.get(*i).is_some_and(|e| !e.is_dir)).collect()
+    }
+
+    /// Bestätigt, und es geht um keine Datei mehr als in der Frage?
+    fn is_confirmed(&self, id: u64) -> bool {
+        self.confirmed.get(&id).is_some_and(|asked| self.files_of(id).is_subset(asked))
+    }
+
+    /// Kurzer Name der Frage: um welche Einträge und Dateien es geht.
+    fn asked_sum(&self) -> String {
+        let mut h = Sha256::new();
+        for (id, files) in self.asked.iter().collect::<std::collections::BTreeMap<_, _>>() {
+            h.update(format!("{id}:"));
+            for f in files.iter().collect::<BTreeSet<_>>() {
+                h.update(format!("{f},"));
+            }
+        }
+        h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn publish_held(&mut self) {
+        self.asked = self.held.iter().map(|(id, _)| (*id, self.files_of(*id))).collect();
         let info = if self.held.is_empty() {
             None
         } else {
@@ -1510,6 +1543,7 @@ impl Engine {
                 items: self.held.len() as u64,
                 offline: self.held_offline,
                 sample: self.held.iter().take(5).map(|(_, p)| p.to_string_lossy().to_string()).collect(),
+                sum: self.asked_sum(),
             })
         };
         if let Ok(mut h) = self.shared.held.write() {
@@ -1519,38 +1553,74 @@ impl Engine {
 
     /// Die Antwort auf die Nachfrage: `apply` = an den Server (Papierkorb),
     /// sonst lokal wiederherstellen (Platzhalter „nur online“).
-    pub fn decide_deletes(&mut self, apply: bool) -> Result<usize, ApiError> {
+    /// `sum`: die Frage, die gezeigt wurde; ist es inzwischen eine andere, gilt die Antwort nicht (`changed`).
+    /// Wartet nichts, gibt es nichts zu bestätigen (`not_pending`).
+    pub fn decide_deletes(&mut self, apply: bool, sum: Option<&str>) -> Result<usize, ApiError> {
+        if self.held.is_empty() {
+            return Err(ApiError::new(None, "not_pending", "Es wartet keine Löschung auf eine Antwort"));
+        }
+        if sum.is_some_and(|s| s != self.asked_sum()) {
+            return Err(ApiError::new(None, "changed", "Die Frage ist inzwischen eine andere"));
+        }
         let held = std::mem::take(&mut self.held);
         let n = held.len();
-        self.held_offline = false;
-        self.errors.retain(|e| e.code != "mass_delete");
+        let mut result = Ok(n);
         if apply {
             let files = self.count_files(&held);
-            self.deletes_confirmed = true;
+            self.confirmed = std::mem::take(&mut self.asked);
             self.info(&format!("Massenlöschung bestätigt: {files} Dateien in den Papierkorb"));
             self.deletes.extend(held);
         } else {
-            self.info(&format!("Massenlöschung: {n} Einträge wiederhergestellt"));
-            for (id, path) in held {
-                let (Some(e), Some(dir)) = (self.state.get(id).cloned(), path.parent().map(Path::to_path_buf)) else { continue };
-                // inzwischen anders verschoben/umbenannt: an den Ort laut Zustand
-                let dir = self.path_of(e.parent).unwrap_or(dir);
-                if self.fs.stat(&dir.join(&e.name)).map_err(io_err)?.is_some() {
-                    continue;
-                }
-                if self.fs.stat(&dir).map_err(io_err)?.is_none() {
-                    continue; // Elternordner ist selbst eine wiederhergestellte Löschung (kommt mit)
-                }
-                self.fs.create_placeholder(&dir, &e.name, &meta(&e)).map_err(io_err)?;
-                if e.is_dir {
-                    let (mut o, mut orph) = (Vec::new(), Vec::new());
-                    self.populate(id, false, &mut o, &mut orph)?;
+            let mut failed = None;
+            for (id, path) in &held {
+                if let Err(e) = self.restore_deleted(*id, path) {
+                    self.error(&e.code, &e.message, Some(path));
+                    failed = Some(e);
                 }
             }
+            // erst danach zählen: was in einem Ordner lag, kommt mit ihm zurück
+            let missing: Vec<_> = held.into_iter().filter(|(id, path)| !self.is_back(*id, path)).collect();
+            let back = n - missing.len();
+            self.info(&format!("Massenlöschung: {back} von {n} Einträgen wiederhergestellt"));
+            if !missing.is_empty() {
+                let why = failed.map(|e| format!(": {}", e.message)).unwrap_or_default();
+                result = Err(ApiError::new(None, "not_restored", format!("{} von {n} Einträgen nicht wiederhergestellt{why}", missing.len())));
+            }
+            // was es in Drive noch gibt, wartet weiter auf eine Antwort
+            self.held = missing.into_iter().filter(|(id, _)| self.state.get(*id).is_some()).collect();
+        }
+        if self.held.is_empty() {
+            self.held_offline = false;
+            self.errors.retain(|e| e.code != "mass_delete");
         }
         self.publish_held();
         self.update_pending();
-        Ok(n)
+        result
+    }
+
+    /// Der Ort eines Eintrags: laut Zustand (inzwischen verschoben oder umbenannt), sonst der alte.
+    fn place_of(&self, id: u64, path: &Path) -> PathBuf {
+        self.state.get(id).and_then(|e| Some(self.path_of(e.parent)?.join(&e.name))).unwrap_or_else(|| path.to_path_buf())
+    }
+
+    fn is_back(&self, id: u64, path: &Path) -> bool {
+        self.fs.stat(&self.place_of(id, path)).is_ok_and(|l| l.is_some())
+    }
+
+    fn restore_deleted(&mut self, id: u64, path: &Path) -> Result<(), ApiError> {
+        let Some(e) = self.state.get(id).cloned() else { return Ok(()) };
+        let place = self.place_of(id, path);
+        let Some(dir) = place.parent() else { return Ok(()) };
+        // schon da, oder der Ordner darüber ist selbst eine wiederhergestellte Löschung (kommt mit)
+        if self.fs.stat(&place).map_err(io_err)?.is_some() || self.fs.stat(dir).map_err(io_err)?.is_none() {
+            return Ok(());
+        }
+        self.fs.create_placeholder(dir, &e.name, &meta(&e)).map_err(io_err)?;
+        if e.is_dir {
+            let (mut o, mut orph) = (Vec::new(), Vec::new());
+            self.populate(id, false, &mut o, &mut orph)?;
+        }
+        Ok(())
     }
 
     // ───────────────────────── Abmelden: was noch fehlt ─────────────────────────
