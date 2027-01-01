@@ -402,7 +402,6 @@ test('the app gets another sign-in: terminal and files end, the window says why'
   await expect(win.locator('#tab-list .tab')).toHaveCount(0);
   await expect(win.locator('.files')).toHaveCount(0);
   expect(f.ops.slice(asked).filter((o) => !['bye', 'list'].includes(o.op))).toEqual([]);
-  const gone = win.waitForEvent('close');
-  await win.locator('#moved-close').click();
-  await gone;
+  // the window may be gone before the click has returned
+  await Promise.all([win.waitForEvent('close'), win.locator('#moved-close').click().catch(() => {})]);
 });
