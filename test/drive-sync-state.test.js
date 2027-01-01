@@ -157,6 +157,18 @@ describe('the page', () => {
     assert.ok(a > 0 && b > a && c > b && d > c);
   });
 
+  it('folders that wait for "Weiter sichern": a new access, or another area; whose it is, in words', () => {
+    const st = { folders: [
+      { id: 'a', name: 'A', canContinue: true, why: 'installation', moved: null },
+      { id: 'b', name: 'B', canContinue: true, why: null, moved: { areaId: 'family:1', area: 'Familie' } },
+      { id: 'c', name: 'C', canContinue: false },
+    ] };
+    assert.deepEqual(SS.unsure(st).map((f) => [f.id, f.why, f.area, f.areaId]), [['a', 'installation', '', null], ['b', '', 'Familie', 'family:1']]);
+    const key = (k, p) => (p && p.reason ? p.reason : p && p.person ? `${k}:${p.person}` : k);
+    assert.equal(SS.reasonText('other_person', key, 'Alex'), 'drive.sync.reason.other_person:Alex');
+    assert.equal(SS.reasonText('other_person', key), 'drive.sync.reason.other_person_unknown');
+  });
+
   it('never uses innerHTML / insertAdjacentHTML / eval', () => {
     for (const f of ['drive-sync-view.js', 'drive-sync-state.js']) {
       assert.doesNotMatch(read('src', 'renderer', f), /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\(|document\.write\(|\beval\(|new Function\(/, f);
@@ -172,7 +184,11 @@ describe('the page', () => {
     for (const m of src.matchAll(/['"`](drive\.sync\.[A-Za-z0-9_.]+)['"`]/g)) if (!m[1].endsWith('.')) keys.add(m[1]);
     for (const m of SS.MODES) { keys.add(`drive.sync.mode.${m}`); keys.add(`drive.sync.mode.${m}Desc`); }
     for (const k of SS.KNOWN) keys.add(`drive.sync.known.${k}`);
-    for (const r of ['all', 'disk_full', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'folder_missing', 'target_gone', 'no_seat', 'not_licensed', 'forbidden', 'quota', 'some_failed', 'mass_delete', 'guard_locked', 'suspect', 'generic']) keys.add(`drive.sync.reason.${r}`);
+    for (const r of ['all', 'disk_full', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'folder_missing', 'target_gone', 'no_seat', 'not_licensed', 'forbidden', 'quota', 'some_failed', 'mass_delete', 'guard_locked', 'suspect', 'generic',
+      'other_person', 'other_person_unknown', 'unsure', 'moved_area']) keys.add(`drive.sync.reason.${r}`);
+    for (const r of ['title', 'other_server', 'other_person', 'other_person_unknown', 'unsure', 'moved_area']) keys.add(`drive.sync.stopped.${r}`);
+    for (const k of ['drive.sync.again.text', 'drive.sync.again.textServer', 'drive.sync.again.title', 'drive.sync.moved.title', 'drive.sync.moved.text']) keys.add(k);
+    for (const k of ['ask', 'askDrive', 'askTitle', 'question', 'installation', 'names', 'unknown', 'dropped', 'send', 'drop', 'later', 'title', 'chats', 'chatsOne', 'notes', 'notesOne', 'drive', 'driveOne', 'wait.notes', 'wait.notesOne', 'wait.drive', 'wait.driveOne']) keys.add(`ui.unsent.${k}`);
     for (const e of ['overlap', 'folder_missing', 'not_a_folder', 'drive_root', 'too_many', 'target_taken', 'forbidden', 'no_home', 'no_network', 'invalid', 'offline', 'not_found', 'generic']) keys.add(`drive.sync.err.${e}`);
     const plurals = ['drive.sync.state.failed', 'drive.sync.files', 'drive.sync.pendingDeletes', 'drive.sync.pendingDeletesAt', 'drive.sync.held', 'drive.sync.conflicts', 'drive.sync.skipped', 'drive.sync.waits'];
     for (const p of plurals) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
