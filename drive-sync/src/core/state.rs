@@ -3,7 +3,7 @@
 //! Änderungsprotokolls. Gespeichert als JSON unter
 //! `%LOCALAPPDATA%\GateControl\drive-sync\state-<konto>.json` – ohne Token.
 
-use super::model::{Node, Role};
+use super::model::{Change, Node, Role};
 use super::names;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -76,6 +76,18 @@ impl AreaDir {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub seq: u64,
+    sum: String,
+}
+
+impl Mark {
+    pub fn of(c: &Change) -> Mark {
+        Mark { seq: c.seq, sum: super::service::hash16(&format!("{} {} {} {} {}", c.seq, c.op, c.area_id, c.node_id, c.at.as_deref().unwrap_or_default())) }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
@@ -93,6 +105,10 @@ pub struct State {
     /// Pfad (klein) → (Größe, Änderungszeit). Sie gehen nicht hoch, solange sie unverändert sind.
     #[serde(default)]
     pub held: std::collections::BTreeMap<String, (u64, i64)>,
+    /// Je Bereich der letzte gesehene Eintrag des Änderungsprotokolls: Steht er beim nächsten Mal nicht mehr so dort, ist es
+    /// ein anderes Protokoll (`Feed`).
+    #[serde(default)]
+    pub marks: std::collections::BTreeMap<String, Mark>,
     #[serde(skip)]
     by_id: HashMap<u64, Entry>,
     #[serde(skip)]
@@ -120,6 +136,20 @@ impl State {
         }
     }
 
+    #[cfg(test)]
+    pub fn for_disk(&self) -> State {
+        let mut out = self.clone();
+        out.entries = self.by_id.values().cloned().collect();
+        out
+    }
+    #[cfg(test)]
+    pub fn load_from(bytes: &[u8]) -> State {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        std::fs::write(&p, bytes).unwrap();
+        super::owner::load_any(&p)
+    }
+
     /// Atomar speichern (temporäre Datei + Umbenennen).
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let mut out = self.clone();
@@ -140,6 +170,10 @@ impl State {
 
     pub fn is_empty(&self) -> bool {
         self.by_id.is_empty()
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.by_id.values()
     }
 
     pub fn files(&self) -> usize {

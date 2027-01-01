@@ -205,6 +205,16 @@ fn read_part(src: &mut dyn ReadAt, start: u64, len: u64) -> Result<Vec<u8>, ApiE
 }
 
 impl Remote for ApiClient {
+    fn installation(&self) -> Result<Option<String>, ApiError> {
+        let res = Self::send(self.req(&self.json, reqwest::Method::GET, "/api/v1/client/ping"))?;
+        if !res.status().is_success() {
+            return Err(ApiError::new(Some(res.status().as_u16()), &format!("http_{}", res.status().as_u16()), "ping"));
+        }
+        let v: Value = res.json().unwrap_or(Value::Null);
+        let id = v.get("installation").and_then(Value::as_str).unwrap_or_default();
+        Ok(((32..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then(|| id.to_string()))
+    }
+
     fn me(&self) -> Result<MeAnswer, ApiError> {
         self.api(reqwest::Method::GET, "me", &[], None)
     }

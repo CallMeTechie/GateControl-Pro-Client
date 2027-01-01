@@ -25,7 +25,10 @@
 		'hydrate_failed', 'revert_failed', 'target_taken', 'folder_missing', 'read_only', 'no_area', 'offline', 'busy', 'disabled', 'unsupported',
 		'known_folder', 'contains_root', 'timeout', 'not_synced', 'not_restored', 'launch', 'wrong_user', 'no_shell', 'elevated_shell'];
 	const REASONS = ['network', 'timeout', 'forbidden', 'quota', 'read_only', 'outside_area', 'name_unsupported', 'empty_file', 'mass_delete',
-		'local_io', 'hydrate', 'dehydrate', 'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized'];
+		'local_io', 'hydrate', 'dehydrate', 'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized',
+		'other_account', 'server_reset', 'set_aside', 'offline'];
+	// the folder stands still until the person decides; off and on again is the way out
+	const STANDS = ['other_account', 'server_reset'];
 
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
 	const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -97,6 +100,7 @@
 					out.cls = 'err';
 					const e = errs[errs.length - 1];
 					out.text = st.state === 'unconfigured' ? t('drive.od.state.unconfigured') : t('drive.od.state.error', { reason: reasonText(e && e.code, t) });
+					if (e && STANDS.includes(e.code)) out.detail.push(t(`drive.od.stands.${e.code}`));
 					break;
 				}
 				case 'idle': out.cls = 'ok'; out.text = t('drive.od.state.idle'); break;

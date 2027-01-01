@@ -2295,8 +2295,21 @@
         "wrong_user": "the Pro client runs under another account",
         "no_shell": "Windows Explorer is not running – trying again",
         "elevated_shell": "Windows Explorer runs with administrator rights – please sign in again",
+        "other_account": "the folder belongs to another sign-in",
+        "server_reset": "the server does not know the previous content",
+        "set_aside": "the previous content is here",
+        "offline": "server not reachable",
         "http": "server error {{code}}",
         "generic": "{{code}}"
+      },
+      "stands": {
+        "other_account": "Nothing is uploaded or removed. Switch the folder off and on again here, then it starts anew with the current sign-in. The files stay on this PC.",
+        "server_reset": "Nothing is uploaded or removed. Switch the folder off and on again here, then it uploads the files of this PC again, even those that had been deleted in Drive."
+      },
+      "told": {
+        "other_account": "The folder in Explorer belongs to another sign-in. It stands still, nothing is uploaded or removed.",
+        "server_reset": "The server does not know the previous content of the folder in Explorer. It stands still, nothing is uploaded or removed.",
+        "set_aside": "The folder in Explorer starts anew. The files of before are in {{path}}."
       },
       "usage": {
         "local": "On this PC",

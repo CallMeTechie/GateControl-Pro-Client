@@ -44,6 +44,9 @@ impl Platform for FakePlatform {
     }
     fn register(&self) -> Result<(), String> {
         self.registered.store(true, Ordering::SeqCst);
+        if self.fs.stat(&self.root).unwrap().is_none() {
+            self.fs.add_root(&self.root);
+        }
         Ok(())
     }
     fn unregister(&self) -> Result<(), String> {
@@ -79,12 +82,18 @@ struct Ctx {
     plat: Arc<FakePlatform>,
     drive: Arc<FakeDrive>,
     mine: u64,
+    /// Der Server, an dem der PC eingerichtet ist.
+    server: Arc<Mutex<Arc<FakeDrive>>>,
     _tmp: tempfile::TempDir,
 }
 
 fn ctx() -> Ctx {
+    ctx_at("/sync")
+}
+
+fn ctx_at(root: &str) -> Ctx {
     let tmp = tempfile::tempdir().unwrap();
-    let root = PathBuf::from("/sync");
+    let root = PathBuf::from(root);
     let fs = Arc::new(FakeFs::new(&root));
     for x in ["/home", "/home/max", "/home/max/Music"] {
         fs.add_root(Path::new(x));
@@ -104,9 +113,14 @@ fn ctx() -> Ctx {
         known,
         menu: Mutex::new(Vec::new()),
     });
-    let d = drive.clone();
-    let svc = Service::new(plat.clone(), Box::new(move |_c: &Config| Ok(d.clone() as Arc<dyn Remote>)));
-    Ctx { svc, plat, drive, mine, _tmp: tmp }
+    let server = Arc::new(Mutex::new(drive.clone()));
+    let svc = service(&plat, &server);
+    Ctx { svc, plat, drive, mine, server, _tmp: tmp }
+}
+
+fn service(plat: &Arc<FakePlatform>, server: &Arc<Mutex<Arc<FakeDrive>>>) -> Arc<Service<FakePlatform>> {
+    let s = server.clone();
+    Service::new(plat.clone(), Box::new(move |_c: &Config| Ok(s.lock().unwrap().clone() as Arc<dyn Remote>)))
 }
 
 fn configure() -> Command {
@@ -560,4 +574,235 @@ fn local_check(split: Option<usize>, gap: Duration) {
     wait_for(|| c.drive.commits().len() == commits + 8);
     wait_for(|| c.svc.status().state == "idle");
     c.svc.handle(Command::Stop).unwrap();
+}
+
+/// Der PC bekommt einen neuen Zugang.
+fn set_up(c: &Ctx, svc: &Arc<Service<FakePlatform>>, url: &str, token: &str, d: &Arc<FakeDrive>) {
+    *c.server.lock().unwrap() = d.clone();
+    let line = format!(r#"{{"cmd":"configure","serverUrl":"{url}","token":"{token}","deviceName":"PC"}}"#);
+    svc.handle(protocol::parse_request(&line).unwrap().cmd).unwrap();
+}
+
+fn of_somebody(id: u64, name: &str) -> (Arc<FakeDrive>, u64) {
+    let d = Arc::new(FakeDrive::new());
+    d.set_up_later();
+    d.set_me(id, name);
+    let mine = d.add_area(&format!("mine:{id}"), "Meine Dateien", Role::Manage);
+    d.add_file(mine, "Ihrs.txt", b"ihrs");
+    d.clear_calls();
+    (d, mine)
+}
+
+fn stopped_for(svc: &Arc<Service<FakePlatform>>) -> Option<String> {
+    let s = svc.status();
+    (s.state == "error").then(|| s.errors.last().map(|e| e.code.clone()).unwrap_or_default())
+}
+
+fn wrote(d: &FakeDrive) -> bool {
+    d.calls().iter().any(|c| ["upload", "commit", "trash", "mkdir", "update"].contains(&c.as_str()))
+}
+
+#[test]
+fn another_account_gets_nothing_and_the_folder_stays() {
+    let c = ctx_at("/home/max/GateControl Drive");
+    let old = p(&c.plat.root, &["Meine Dateien", "Alt.txt"]);
+    let new = p(&c.plat.root, &["Meine Dateien", "Neu.txt"]);
+    c.drive.add_file(c.mine, "Alt.txt", b"alt");
+    let dd = c.drive.clone();
+    c.plat.fs.set_hydrator(move |id| dd.file_data(id.node));
+    c.svc.handle(configure()).unwrap();
+    c.svc.handle(Command::Start).unwrap();
+    wait_for(|| c.svc.status().state == "idle");
+    c.plat.fs.hydrate(&old).unwrap();
+    c.svc.handle(Command::Pause).unwrap();
+    c.plat.fs.user_write(&new, b"noch nicht oben");
+
+    let (kim, kims) = of_somebody(2, "Kim");
+    c.svc.handle(Command::Resume).unwrap();
+    c.svc.handle(Command::Stop).unwrap();
+    c.plat.fs.user_write(&new, b"noch nicht oben");
+    c.drive.find(c.mine, "Neu.txt").into_iter().for_each(|n| c.drive.never_was(n.id));
+    let before = c.plat.fs.paths();
+    set_up(&c, &c.svc, "https://gc.test", "anderer", &kim);
+    c.svc.handle(Command::Start).unwrap();
+    wait_for(|| stopped_for(&c.svc).as_deref() == Some("other_account"));
+    // eine Änderung, ein „jetzt abgleichen“, ein Neustart des Programms: es bleibt dabei
+    (c.plat.watcher.lock().unwrap().as_ref().unwrap())(WatchEvent::Changed(new.clone()));
+    c.svc.handle(Command::SyncNow).unwrap();
+    std::thread::sleep(Duration::from_millis(2500));
+    c.svc.handle(Command::Shutdown).unwrap();
+    let svc = service(&c.plat, &c.server);
+    set_up(&c, &svc, "https://gc.test", "anderer", &kim);
+    svc.handle(Command::Start).unwrap();
+    wait_for(|| stopped_for(&svc).as_deref() == Some("other_account"));
+    assert!(!wrote(&kim) && c.plat.fs.paths() == before);
+
+    // Ausschalten: nichts verloren, nichts bei ihr; wieder ein: ihr Ordner ist ein neuer, der alte liegt daneben
+    let e = svc.handle(Command::Unregister { force: false }).unwrap_err();
+    assert_eq!((e.code, e.data.unwrap()["count"].as_u64()), ("unsynced", Some(1)));
+    svc.handle(Command::Unregister { force: true }).unwrap();
+    assert!(c.plat.fs.data(&old).is_some() && c.plat.fs.data(&new).is_some());
+    svc.handle(Command::Start).unwrap();
+    wait_for(|| svc.status().state == "idle");
+    let aside = PathBuf::from("/home/max/GateControl Drive (bisher)");
+    assert_eq!(c.plat.fs.data(&p(&aside, &["Meine Dateien", "Alt.txt"])).unwrap(), b"alt");
+    assert_eq!(c.plat.fs.data(&p(&aside, &["Meine Dateien", "Neu.txt"])).unwrap(), b"noch nicht oben");
+    assert!(svc.status().errors.iter().any(|e| e.code == "set_aside"));
+    assert!(c.plat.fs.get(&p(&c.plat.root, &["Meine Dateien", "Ihrs.txt"])).is_some());
+    assert!(!wrote(&kim) && kim.live_children(kims).len() == 1);
+    svc.handle(Command::Stop).unwrap();
+}
+
+#[test]
+fn back_to_the_first_account_it_goes_on() {
+    let c = ctx();
+    c.drive.add_file(c.mine, "Alt.txt", b"alt");
+    c.svc.handle(configure()).unwrap();
+    c.svc.handle(Command::Start).unwrap();
+    wait_for(|| c.svc.status().state == "idle");
+    c.svc.handle(Command::Stop).unwrap();
+    c.plat.fs.user_write(&p(&c.plat.root, &["Meine Dateien", "Neu.txt"]), b"neu");
+    let (kim, _) = of_somebody(2, "Kim");
+    set_up(&c, &c.svc, "https://gc.test", "anderer", &kim);
+    c.svc.handle(Command::Start).unwrap();
+    wait_for(|| stopped_for(&c.svc).as_deref() == Some("other_account"));
+    set_up(&c, &c.svc, "https://gc.test", "geheim-123", &c.drive);
+    wait_for(|| c.drive.find(c.mine, "Neu.txt").is_some());
+    assert!(!wrote(&kim) && c.drive.find(c.mine, "Alt.txt").is_some());
+    c.svc.handle(Command::Stop).unwrap();
+}
+
+#[test]
+fn the_same_person_goes_on_where_the_content_proves_it() {
+    for (url, name, installation, goes) in [
+        ("https://gc.test", "Max", None, true),
+        ("https://gc.test", "Maximilian", None, true),
+        ("https://neu.test", "Max", None, true),
+        ("https://gc.test", "Max", Some("b"), true),
+        ("https://gc.test", "Kim", Some("b"), false),
+        ("https://neu.test", "Maximilian", Some("a"), true),
+    ] {
+        let c = ctx();
+        c.drive.set_installation(&"a".repeat(32));
+        if installation.is_none() {
+            c.drive.set_installation("");
+        }
+        c.drive.add_file(c.mine, "Alt.txt", b"alt");
+        c.svc.handle(configure()).unwrap();
+        c.svc.handle(Command::Start).unwrap();
+        wait_for(|| c.svc.status().state == "idle");
+        c.svc.handle(Command::Stop).unwrap();
+        c.plat.fs.user_write(&p(&c.plat.root, &["Meine Dateien", "Neu.txt"]), b"neu");
+        c.drive.set_me(1, name);
+        if let Some(i) = installation {
+            c.drive.set_installation(&i.repeat(32));
+        }
+        c.drive.clear_calls();
+        set_up(&c, &c.svc, url, "neuer", &c.drive);
+        c.svc.handle(Command::Start).unwrap();
+        if goes {
+            wait_for(|| c.drive.find(c.mine, "Neu.txt").is_some());
+            assert!(!c.drive.calls().iter().any(|x| x == "trash"));
+        } else {
+            wait_for(|| stopped_for(&c.svc).as_deref() == Some("other_account"));
+            assert!(!wrote(&c.drive));
+        }
+        c.svc.handle(Command::Stop).unwrap();
+    }
+}
+
+#[test]
+fn nothing_of_value_in_the_folder_it_goes_on_with_the_new_account() {
+    let c = ctx();
+    for i in 0..20 {
+        c.drive.add_file(c.mine, &format!("Online {i}.txt"), b"nur online");
+    }
+    c.svc.handle(configure()).unwrap();
+    c.svc.handle(Command::Start).unwrap();
+    wait_for(|| c.svc.status().state == "idle");
+    let (kim, _) = of_somebody(2, "Kim");
+    set_up(&c, &c.svc, "https://gc.test", "anderer", &kim);
+    wait_for(|| c.plat.fs.get(&p(&c.plat.root, &["Meine Dateien", "Ihrs.txt"])).is_some());
+    wait_for(|| c.plat.fs.list(&p(&c.plat.root, &["Meine Dateien"])).unwrap().len() == 1);
+    assert!(!wrote(&kim));
+    // und zurück: dort fehlt nichts, und nichts gilt als gelöscht
+    c.drive.clear_calls();
+    set_up(&c, &c.svc, "https://gc.test", "geheim-123", &c.drive);
+    wait_for(|| c.plat.fs.list(&p(&c.plat.root, &["Meine Dateien"])).unwrap().len() == 20);
+    wait_for(|| c.svc.status().state == "idle");
+    assert!(!wrote(&c.drive) && c.svc.status().mass_delete.is_none());
+    c.svc.handle(Command::Stop).unwrap();
+}
+
+#[test]
+fn a_server_set_up_anew_gets_the_files_only_after_off_and_on() {
+    let c = ctx();
+    let old = p(&c.plat.root, &["Meine Dateien", "Alt.txt"]);
+    c.drive.add_file(c.mine, "Alt.txt", b"alt");
+    c.drive.add_file(c.mine, "Online.txt", b"nur online");
+    let dd = c.drive.clone();
+    c.plat.fs.set_hydrator(move |id| dd.file_data(id.node));
+    c.svc.handle(configure()).unwrap();
+    c.svc.handle(Command::Start).unwrap();
+    wait_for(|| c.svc.status().state == "idle");
+    c.plat.fs.hydrate(&old).unwrap();
+    let fresh = Arc::new(FakeDrive::new());
+    fresh.set_up_later();
+    let mine = fresh.add_area("mine:1", "Meine Dateien", Role::Manage);
+    set_up(&c, &c.svc, "https://gc.test", "neuer", &fresh);
+    wait_for(|| stopped_for(&c.svc).as_deref() == Some("server_reset"));
+    assert!(!wrote(&fresh) && c.plat.fs.data(&old).unwrap() == b"alt");
+    c.svc.handle(Command::Unregister { force: false }).unwrap();
+    assert!(c.plat.fs.data(&old).unwrap() == b"alt");
+    c.svc.handle(Command::Start).unwrap();
+    wait_for(|| fresh.find(mine, "Alt.txt").is_some());
+    wait_for(|| c.svc.status().state == "idle");
+    assert_eq!(c.plat.fs.data(&old).unwrap(), b"alt");
+    c.svc.handle(Command::Stop).unwrap();
+}
+
+#[test]
+fn after_an_update_from_a_version_without_owner_json() {
+    // was lag wo, und ist es noch derselbe Server?
+    for (area, same) in [("mine:1", true), ("family:1", true), ("", true), ("mine:1", false), ("family:1", false)] {
+        let c = ctx();
+        let root = if area == "family:1" { c.drive.add_area("family:1", "Familie", Role::Write) } else { c.mine };
+        let dir = if area == "family:1" { "Familie" } else { "Meine Dateien" };
+        if !area.is_empty() {
+            for i in 0..5 {
+                c.drive.add_file(root, &format!("Alt {i}.txt"), b"alt");
+            }
+        }
+        c.svc.handle(configure()).unwrap();
+        c.svc.handle(Command::Start).unwrap();
+        wait_for(|| c.svc.status().state == "idle");
+        c.svc.handle(Command::Shutdown).unwrap();
+        // so hinterließ es die frühere Fassung
+        std::fs::remove_file(c.plat.data.join("owner.json")).unwrap();
+        let f = owner::state_files(&c.plat.data).remove(0);
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("marks").unwrap();
+        std::fs::write(&f, v.to_string()).unwrap();
+        let new = p(&c.plat.root, &[dir, "Neu.txt"]);
+        c.plat.fs.user_write(&new, b"neu");
+
+        let d = if same { c.drive.clone() } else { Arc::new(FakeDrive::new()) };
+        if !same {
+            d.set_up_later();
+            d.add_area("mine:1", "Meine Dateien", Role::Manage);
+            d.add_area("family:1", "Familie", Role::Write);
+        }
+        d.clear_calls();
+        let svc = service(&c.plat, &c.server);
+        set_up(&c, &svc, "https://gc.test", "geheim-123", &d);
+        svc.handle(Command::Start).unwrap();
+        if same {
+            wait_for(|| d.find(root, "Neu.txt").is_some());
+            wait_for(|| svc.status().state == "idle");
+        } else {
+            wait_for(|| stopped_for(&svc).as_deref() == Some("server_reset"));
+            assert!(!wrote(&d) && c.plat.fs.data(&new).unwrap() == b"neu");
+        }
+        svc.handle(Command::Stop).unwrap();
+    }
 }

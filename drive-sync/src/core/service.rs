@@ -8,6 +8,7 @@ use super::engine::{Engine, EngineConfig, Shared};
 use super::hydrate::{self, FetchRequest, TransferSink};
 use super::identity::Identity;
 use super::localfs::LocalFs;
+use super::owner::{self, Owner};
 use super::protocol::{self, Command, Config, KnownFolder, ProtoError, Status, StatusError};
 use super::relocate::{self, KnownFolders};
 use super::remote::{ApiError, Remote};
@@ -146,7 +147,7 @@ fn now_iso() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-fn hash16(s: &str) -> String {
+pub fn hash16(s: &str) -> String {
     Sha256::digest(s.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
@@ -334,18 +335,18 @@ impl<P: Platform> Service<P> {
                 Ok(json!({ "locked": locked, "undo": undo }))
             }
             Command::Suspect { upload } => {
-                self.run_job(Box::new(move |eng: &mut Engine| {
-                    eng.decide_suspect(upload);
-                    Ok(json!(upload))
-                }))?;
                 if !upload {
-                    // „Pausiert lassen“
+                    // „Pausiert lassen“: zuerst, sonst prüft der nächste Durchlauf gleich wieder
                     let mut inner = self.inner.lock().unwrap();
                     inner.paused = true;
                     if let Some(r) = &inner.runner {
                         let _ = r.tx.send(Msg::Pause(true));
                     }
                 }
+                self.run_job(Box::new(move |eng: &mut Engine| {
+                    eng.decide_suspect(upload);
+                    Ok(json!(upload))
+                }))?;
                 self.publish();
                 Ok(json!({ "upload": upload }))
             }
@@ -361,7 +362,39 @@ impl<P: Platform> Service<P> {
         }
     }
 
+    /// Der Ordner ist nicht angemeldet, aber von früher liegt etwas darin (beim Ausschalten bleibt Geladenes als normale
+    /// Datei). Gehört es nicht sicher derselben Person, bekommt es einen eigenen Ordner daneben, statt ins Drive zu gehen.
+    fn clear_root(&self) -> Result<Option<PathBuf>, ProtoError> {
+        let (root, fs) = (self.platform.sync_root(), self.platform.fs());
+        // sonst zeigte ein Windows-Ordner ins Leere
+        if !self.relocated().is_empty() {
+            return Ok(None);
+        }
+        if self.platform.is_registered() || !owner::in_use(fs.as_ref(), &root) {
+            return Ok(None);
+        }
+        let config = self.inner.lock().unwrap().config.clone().ok_or(ProtoError::new("not_configured", "configure first"))?;
+        let remote = (self.remote_factory)(&config).map_err(|e| ProtoError::new("client", e.to_string()))?;
+        let who = who_is_there(&config, remote.as_ref()).map_err(claim_error)?.0;
+        if owner::leftover_is_theirs(&self.platform.data_dir(), &who) {
+            return Ok(None);
+        }
+        let name = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let to = (1..1000)
+            .map(|n| root.with_file_name(if n == 1 { format!("{name} (bisher)") } else { format!("{name} (bisher {n})") }))
+            .find(|p| fs.stat(p).ok().flatten().is_none())
+            .ok_or(ProtoError::new("local_io", "kein freier Name"))?;
+        fs.rename(&root, &to).map_err(|e| ProtoError::new("local_io", e.to_string()))?;
+        self.log("info", &format!("Der bisherige Inhalt liegt jetzt in {}", to.display()));
+        Ok(Some(to))
+    }
+
     fn start(self: &Arc<Self>) -> Result<(), ProtoError> {
+        if self.inner.lock().unwrap().runner.is_some() {
+            return Ok(());
+        }
+        let aside = self.clear_root()?;
+        let relocated = !self.relocated().is_empty();
         let mut inner = self.inner.lock().unwrap();
         if inner.runner.is_some() {
             return Ok(());
@@ -404,7 +437,7 @@ impl<P: Platform> Service<P> {
         let (sh, rn, fs, data_dir) = (shared.clone(), run.clone(), self.platform.fs(), self.platform.data_dir());
         let handle = std::thread::Builder::new()
             .name("drive-sync-engine".into())
-            .spawn(move || run_loop(svc, rx, remote, fs, sh, rn, config, root, data_dir, paused))
+            .spawn(move || run_loop(svc, rx, remote, fs, sh, rn, config, root, data_dir, paused, aside, relocated))
             .map_err(|e| ProtoError::new("thread", e.to_string()))?;
         inner.runner = Some(Runner { tx, handle: Some(handle), shared, run, _guards: vec![conn, watcher], fetch });
         drop(inner);
@@ -569,8 +602,8 @@ impl<P: Platform> Service<P> {
         if running {
             match self.run_job(Box::new(check)) {
                 Ok(_) => {}
-                // Server nie erreicht (keine Engine): wie ohne Abgleich prüfen
-                Err(e) if e.code == "offline" => self.check_offline(force)?,
+                // Server nie erreicht, oder der Ordner gehört zu einem anderen Zugang (keine Engine): wie ohne Abgleich prüfen
+                Err(e) if ["offline", "other_account", "server_reset"].contains(&e.code) => self.check_offline(force)?,
                 Err(e) => return Err(e),
             }
         } else {
@@ -591,7 +624,7 @@ impl<P: Platform> Service<P> {
                 EngineConfig { root: self.platform.sync_root(), device_name: String::new() },
                 Arc::new(NoRemote),
                 self.platform.fs(),
-                load_any_state(&st),
+                owner::load_any(&st),
                 Arc::new(Shared::default()),
             );
             let (c, p) = eng.unsynced(20);
@@ -607,14 +640,7 @@ impl<P: Platform> Service<P> {
     }
 
     fn state_files(&self) -> Vec<PathBuf> {
-        std::fs::read_dir(self.platform.data_dir())
-            .map(|d| {
-                d.filter_map(|e| e.ok())
-                    .map(|e| e.path())
-                    .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("state-") && n.ends_with(".json")))
-                    .collect()
-            })
-            .unwrap_or_default()
+        owner::state_files(&self.platform.data_dir())
     }
 
     /// Platzhalter „nur online“ entfernen, Geladenes behalten, Sync-Root abmelden, Zustand löschen.
@@ -628,7 +654,7 @@ impl<P: Platform> Service<P> {
         if self.platform.is_registered() {
             let states = self.state_files();
             for sf in &states {
-                let st = load_any_state(sf);
+                let st = owner::load_any(sf);
                 let mut eng = Engine::new(
                     EngineConfig { root: self.platform.sync_root(), device_name: String::new() },
                     Arc::new(NoRemote),
@@ -718,15 +744,6 @@ fn write_log_file(path: &Path, line: &str) {
     }
 }
 
-fn load_any_state(path: &Path) -> State {
-    let account = std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|v| v.get("account").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_default();
-    State::load(path, &account)
-}
-
 /// Für das Abmelden ohne Server.
 struct NoRemote;
 
@@ -772,6 +789,30 @@ impl Remote for NoRemote {
     }
 }
 
+/// Der Ordner steht still, bis die Person etwas ändert: Dann genügt es, ab und zu nachzusehen.
+const STANDS_RECHECK: Duration = Duration::from_secs(60 * 60);
+
+fn stands(e: &ApiError) -> bool {
+    e.is("other_account") || e.is("server_reset")
+}
+
+/// Warum es nicht weitergeht, als Antwort auf einen Befehl.
+fn claim_error(e: ApiError) -> ProtoError {
+    let code = ["other_account", "server_reset", "local_io"].into_iter().find(|c| e.is(c)).unwrap_or("offline");
+    ProtoError::new(code, e.message)
+}
+
+/// Wer angemeldet ist, und bei welcher Installation (ältere Server sagen es nicht).
+fn who_is_there(config: &Config, remote: &dyn Remote) -> Result<(Owner, super::model::MeAnswer), ApiError> {
+    let me = remote.me()?;
+    let installation = match remote.installation() {
+        Ok(i) => i,
+        Err(e) if e.not_found() => None,
+        Err(e) => return Err(e),
+    };
+    Ok((Owner::of(&config.server_url, &me, installation)?, me))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_loop<P: Platform>(
     svc: std::sync::Weak<Service<P>>,
@@ -784,6 +825,8 @@ fn run_loop<P: Platform>(
     root: PathBuf,
     data_dir: PathBuf,
     mut paused: bool,
+    aside: Option<PathBuf>,
+    relocated: bool,
 ) {
     let log = |level: &str, msg: &str| {
         if let Some(s) = svc.upgrade() {
@@ -810,17 +853,27 @@ fn run_loop<P: Platform>(
     let state_path = state_file(&data_dir, &config.server_url);
     let mut engine: Option<Engine> = None;
     let mut jobs: Vec<(EngineJob, Sender<Result<Value, ProtoError>>)> = Vec::new();
-    let make_engine = |me: super::model::MeAnswer| {
-        let account = hash16(&format!("{}\n{}", config.server_url.to_lowercase(), me.me.id.unwrap_or(0)));
-        let st = State::load(&state_path, &account);
-        let mut e = Engine::new(EngineConfig { root: root.clone(), device_name: config.device_name.clone() }, remote.clone(), fs.clone(), st, shared.clone());
+    // Erst wenn feststeht, wem der Ordner gehört (owner.rs), gibt es eine Engine: ohne sie geht nichts hoch, und nichts
+    // wird entfernt.
+    let make_engine = || -> Result<Engine, ApiError> {
+        let (who, me) = who_is_there(&config, remote.as_ref())?;
+        let new = |st: State, sh: Arc<Shared>| {
+            Engine::new(EngineConfig { root: root.clone(), device_name: config.device_name.clone() }, remote.clone(), fs.clone(), st, sh)
+        };
+        let proof = |st: State, mine: bool| new(st, Arc::new(Shared::default())).knows(me.latest, mine);
+        let claimed = owner::claim(&data_dir, &config.server_url, &who, relocated || owner::in_use(fs.as_ref(), &root), &proof);
+        shared.foreign.store(claimed.as_ref().is_err_and(|e| e.code == "other_account" || e.code == "server_reset"), Ordering::Relaxed);
+        let mut e = new(claimed?, shared.clone());
         let lg = svc.clone();
         e.set_logger(move |lvl, msg| {
             if let Some(s) = lg.upgrade() {
                 s.log(lvl, msg);
             }
         });
-        e
+        if let Some(p) = &aside {
+            e.note_aside(p);
+        }
+        Ok(e)
     };
     let mut settling: HashMap<PathBuf, Instant> = HashMap::new();
     // Löschungen aus dem Explorer sammeln, bis 2 s Ruhe ist: eine große Löschung
@@ -899,15 +952,17 @@ fn run_loop<P: Platform>(
             }
         }
         if !jobs.is_empty() {
+            let mut no_engine = None;
             if engine.is_none() {
-                if let Ok(me) = remote.me() {
-                    engine = Some(make_engine(me));
+                match make_engine() {
+                    Ok(e) => engine = Some(e),
+                    Err(e) => no_engine = if e.offline() { no_engine } else { Some(claim_error(e)) },
                 }
             }
             for (j, tx) in jobs.drain(..) {
                 let r = match engine.as_mut() {
                     Some(e) => j(e),
-                    None => Err(ProtoError::new("offline", "Server nicht erreichbar")),
+                    None => Err(no_engine.clone().unwrap_or(ProtoError::new("offline", "Server nicht erreichbar"))),
                 };
                 let _ = tx.send(r);
             }
@@ -942,14 +997,14 @@ fn run_loop<P: Platform>(
         }
         // Engine anlegen, sobald der Server antwortet (Konto → Zustandsdatei)
         if engine.is_none() {
-            match remote.me() {
-                Ok(me) => engine = Some(make_engine(me)),
+            match make_engine() {
+                Ok(e) => engine = Some(e),
                 Err(err) => {
-                    log("warn", &format!("Server nicht erreichbar: {err}"));
+                    log("warn", &format!("{}{err}", if err.offline() { "Server nicht erreichbar: " } else { "Abgleich angehalten: " }));
                     set_state(if err.offline() { "offline" } else { "error" });
                     run.lock().unwrap().errors = vec![StatusError { code: err.code.clone(), message: err.message.clone(), path: None, at: now_iso() }];
                     publish();
-                    next_poll = Instant::now() + backoff;
+                    next_poll = Instant::now() + if stands(&err) { STANDS_RECHECK } else { backoff };
                     backoff = (backoff * 2).min(Duration::from_secs(300));
                     continue;
                 }
@@ -959,6 +1014,10 @@ fn run_loop<P: Platform>(
         for p in settled {
             settling.remove(&p);
             eng.queue_local(p);
+        }
+        // noch nichts bestätigt: erst der Vollabgleich, wenn er an der Reihe ist
+        if !due && !eng.checked() {
+            continue;
         }
         if std::mem::take(&mut pending_undo) {
             eng.after_undo();
@@ -1010,7 +1069,7 @@ fn run_loop<P: Platform>(
                     r.errors.push(StatusError { code: e.code.clone(), message: e.message.clone(), path: None, at: now_iso() });
                 }
                 set_state(if e.offline() { "offline" } else { "error" });
-                next_poll = Instant::now() + backoff;
+                next_poll = Instant::now() + if stands(&e) { STANDS_RECHECK } else { backoff };
                 backoff = (backoff * 2).min(Duration::from_secs(300));
             }
         }
@@ -1051,7 +1110,12 @@ impl Handler {
 }
 
 impl Callbacks for Handler {
-    fn fetch_data(&self, key: i64, req: FetchRequest, sink: Box<dyn TransferSink + Send>) {
+    fn fetch_data(&self, key: i64, req: FetchRequest, mut sink: Box<dyn TransferSink + Send>) {
+        if self.shared.foreign.load(Ordering::Relaxed) {
+            let (start, end) = super::hydrate::plan_range(&req);
+            sink.fail(start, end - start);
+            return;
+        }
         self.fetch.submit(key, req, sink);
     }
 

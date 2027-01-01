@@ -121,6 +121,7 @@ src/core/          ohne Windows, mit cargo test auf jedem System prüfbar
   engine.rs        der Abgleich (voll, Änderungsprotokoll, lokale Änderungen, Konflikte, Pins)
   hydrate.rs       FETCH_DATA: Bereich planen (4-KiB-Regeln), Range laden, in Stücken übergeben
   state.rs         Zustand + Pfad↔Knoten
+  owner.rs         wem der Ordner auf diesem PC gehört
   names.rs         gültige Namen, Konfliktnamen, Bereichsordner
   identity.rs      FileIdentity der Platzhalter
   protocol.rs      Pipe-Protokoll (PROTOCOL.md)
@@ -186,7 +187,11 @@ mit Exit-Code 5, wenn eine Sync-Root angemeldet ist, aber kein Explorer läuft, 
   ist) und den Speicher des Prozesses lesen – wie bei jedem Sync-Programm auf Benutzerebene; andere Benutzer und das
   Netz nicht. Ohne Shell oder bei abgeschalteter Benutzerkontensteuerung läuft es erhöht (Hinweis in der Oberfläche).
 - **Nur solange der Pro-Client läuft** (Fenster darf zu sein); ohne ihn lassen sich nur geladene Dateien öffnen.
-- **Konto-/Serverwechsel**: neuer Zustand je Server; vorher `unregister` (W3b: automatisch beim Abmelden).
+- **Konto-/Serverwechsel**: `owner.json` nennt Server, Installation und Person des Ordners (`src/core/owner.rs`). Ohne
+  Bestätigung steht der Abgleich still (`other_account`, `server_reset` in PROTOCOL.md).
+- **Löschen auf diesem PC**: Geladenes entfernt der Abgleich nur an einer Stelle (`Engine::drop_file`), und nur wenn der Server
+  sicher sagt, dass genau diese Datei gelöscht wurde, oder er sie selbst noch hat. Sonst bleibt sie als normale Datei,
+  zurückgehalten.
 - **Sehr große Bäume** (≫ 100 000 Einträge): erster Abgleich listet alles; ggf. später Population „Full“.
 - **Löschen offline**: Löschungen, während der Server nicht erreichbar ist, werden lokal ausgeführt und beim nächsten
   Abgleich übertragen (Papierkorb des Servers); umgekehrt gewinnt eine Server-Änderung gegen eine lokale Löschung.

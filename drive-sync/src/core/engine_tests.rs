@@ -953,3 +953,410 @@ fn vault_folders_never_come_down_and_nothing_goes_into_them() {
     assert!(kids.iter().all(|n| n.encrypted), "nichts Unverschlüsseltes im Tresor");
     assert!(!kids.iter().any(|n| n.name == "a.txt"));
 }
+
+/// Dasselbe Gerät nach einem Neustart, an diesem Server.
+fn again(t: &T, d: &Arc<FakeDrive>) -> Engine {
+    let st: State = State::load_from(&serde_json::to_vec(&t.e.state.for_disk()).unwrap());
+    let mut e = Engine::new(EngineConfig { root: root(), device_name: "PC-Max".into() }, d.clone(), t.fs.clone(), st, Arc::new(Shared::default()));
+    e.set_clock(|| chrono::Local.with_ymd_and_hms(2026, 10, 27, 14, 5, 0).unwrap());
+    e
+}
+
+fn writes(d: &FakeDrive) -> usize {
+    d.calls().iter().filter(|c| ["upload", "commit", "trash", "mkdir", "update"].contains(&c.as_str())).count()
+}
+
+#[test]
+fn a_server_that_knows_nothing_of_it_changes_nothing_here() {
+    let mut t = setup();
+    for i in 0..30 {
+        t.d.add_file(t.mine, &format!("Bild {i}.jpg"), format!("bild{i}").as_bytes());
+    }
+    t.e.sync().unwrap();
+    for i in 0..3 {
+        t.fs.hydrate(&t.path(&["Meine Dateien", &format!("Bild {i}.jpg")])).unwrap();
+    }
+    t.fs.user_write(&t.path(&["Meine Dateien", "Neu.txt"]), b"noch nicht oben");
+    let before = t.fs.paths();
+    // leer; gleiche Nummern für andere Dateien; eine andere Nummer für „Meine Dateien“
+    for kind in 0..3 {
+        let d = Arc::new(FakeDrive::new());
+        d.set_up_later();
+        if kind == 2 {
+            d.add_area("family:1", "Familie", Role::Write);
+        }
+        let mine = d.add_area("mine:1", "Meine Dateien", Role::Manage);
+        if kind == 1 {
+            for i in 0..50 {
+                d.add_file(mine, &format!("Anderes {i}.txt"), b"anders");
+            }
+        }
+        d.clear_calls();
+        let mut e = again(&t, &d);
+        for _ in 0..2 {
+            assert_eq!(e.sync().unwrap_err().code, "server_reset", "{kind}");
+            e.queue_local(t.path(&["Meine Dateien", "Neu.txt"]));
+            assert_eq!(e.process_local().unwrap_err().code, "server_reset", "{kind}");
+        }
+        assert_eq!((t.fs.paths(), writes(&d)), (before.clone(), 0), "{kind}");
+    }
+    // der richtige Server ist wieder da: weiter wie vorher
+    let mut e = again(&t, &t.d.clone());
+    e.sync().unwrap();
+    assert!(t.d.find(t.mine, "Neu.txt").is_some());
+    assert!(before.iter().all(|p| t.fs.paths().contains(p)));
+}
+
+#[test]
+fn many_deletes_of_the_person_elsewhere_still_arrive() {
+    let mut t = setup();
+    let dir = t.d.add_dir(t.mine, "Alt");
+    for i in 0..30 {
+        t.d.add_file(dir.id, &format!("Bild {i}.jpg"), b"jpg");
+    }
+    t.d.add_file(t.mine, "Bleibt.txt", b"da");
+    t.e.sync().unwrap();
+    t.fs.hydrate(&t.path(&["Meine Dateien", "Alt", "Bild 1.jpg"])).unwrap();
+    // dieser PC ist aus, auf einem anderen wird der Ordner gelöscht
+    t.d.delete(dir.id);
+    let mut e = again(&t, &t.d.clone());
+    e.sync().unwrap();
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Alt"])).is_none());
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Bleibt.txt"])).is_some());
+    // … und während er läuft
+    for i in 0..30 {
+        t.d.add_file(t.mine, &format!("Neu {i}.jpg"), b"jpg");
+    }
+    e.sync().unwrap();
+    for i in 0..30 {
+        t.d.delete(t.d.find(t.mine, &format!("Neu {i}.jpg")).unwrap().id);
+    }
+    e.sync().unwrap();
+    assert_eq!(t.fs.list(&t.path(&["Meine Dateien"])).unwrap().len(), 1);
+}
+
+#[test]
+fn a_server_with_an_older_state_loses_nothing_here() {
+    let mut t = setup();
+    for i in 0..10 {
+        t.d.add_file(t.mine, &format!("Alt {i}.txt"), b"alt");
+    }
+    let dir = t.d.add_dir(t.mine, "Ordner");
+    let mut later = vec![dir.id];
+    for (name, parent) in [("Geladen.txt", t.mine), ("Online.txt", t.mine), ("Tief.txt", dir.id)] {
+        later.push(t.d.add_file(parent, name, name.as_bytes()).id);
+    }
+    t.e.sync().unwrap();
+    let (loaded, deep) = (t.path(&["Meine Dateien", "Geladen.txt"]), t.path(&["Meine Dateien", "Ordner", "Tief.txt"]));
+    t.fs.hydrate(&loaded).unwrap();
+    t.fs.hydrate(&deep).unwrap();
+    for id in later {
+        t.d.never_was(id);
+    }
+    t.d.clear_calls();
+    let mut e = again(&t, &t.d.clone());
+    e.sync().unwrap();
+    e.sync().unwrap();
+    assert_eq!(t.fs.data(&loaded).unwrap(), b"Geladen.txt");
+    assert_eq!(t.fs.data(&deep).unwrap(), b"Tief.txt");
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Online.txt"])).is_none(), "nur der Platzhalter");
+    assert!(!t.d.calls().iter().any(|c| c == "upload" || c == "commit"), "zurückgehalten");
+    assert_eq!(e.shared.held_files.load(Ordering::Relaxed), 2);
+    // von da an zählt, was der Server meldet
+    t.d.add_file(t.mine, "Danach.txt", b"neu");
+    e.sync().unwrap();
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Danach.txt"])).is_some());
+}
+
+fn family(t: &T) -> u64 {
+    t.d.add_area("family:1", "Familie", Role::Write)
+}
+
+fn newer(areas: &[(&str, &str)]) -> Arc<FakeDrive> {
+    let d = Arc::new(FakeDrive::new());
+    d.set_up_later();
+    for (id, label) in areas {
+        d.add_area(id, label, Role::Manage);
+    }
+    d
+}
+
+fn here(t: &T, data: &[u8]) -> usize {
+    t.fs.contents().iter().filter(|c| c.as_slice() == data).count()
+}
+
+#[test]
+fn an_area_with_content_is_missing_and_nothing_else_is_known() {
+    let mut t = setup();
+    let f = family(&t);
+    for i in 0..30 {
+        t.d.add_file(f, &format!("F{i}.jpg"), b"familie");
+    }
+    t.e.sync().unwrap();
+    for i in 0..3 {
+        t.fs.hydrate(&t.path(&["Familie", &format!("F{i}.jpg")])).unwrap();
+    }
+    let before = t.fs.paths();
+    assert_eq!(again(&t, &newer(&[("mine:1", "Meine Dateien")])).sync().unwrap_err().code, "server_reset");
+    assert_eq!(t.fs.paths(), before);
+    // wer nur die Familie verlässt, behält hier, was geladen ist
+    t.d.add_file(t.mine, "Meins.txt", b"meins");
+    t.e.sync().unwrap();
+    t.d.remove_area("family:1");
+    t.e.sync().unwrap();
+    assert_eq!((here(&t, b"familie"), t.fs.list(&t.path(&["Familie"])).unwrap().len()), (3, 3));
+}
+
+#[test]
+fn nothing_goes_up_before_the_first_full_sync() {
+    let mut t = setup();
+    for i in 0..5 {
+        t.d.add_file(t.mine, &format!("M{i}.txt"), b"m");
+    }
+    t.e.sync().unwrap();
+    let d = newer(&[("mine:1", "Meine Dateien")]);
+    let m = d.live_children(0).first().map_or(1, |n| n.id);
+    for i in 0..5 {
+        d.add_file(m, &format!("Anders{i}.txt"), b"anders");
+    }
+    let mut e = again(&t, &d);
+    d.fail_next("me", ApiError::network("weg"));
+    assert!(e.sync().unwrap_err().offline());
+    let new = t.path(&["Meine Dateien", "Neu.txt"]);
+    t.fs.user_write(&new, b"neu");
+    e.queue_local(new);
+    t.fs.user_delete(&t.path(&["Meine Dateien", "M1.txt"]));
+    e.note_deleted(3, t.path(&["Meine Dateien", "M1.txt"]));
+    d.clear_calls();
+    assert!(e.process_local().unwrap_err().offline());
+    assert_eq!(e.sync().unwrap_err().code, "server_reset");
+    assert_eq!((writes(&d), d.live_children(m).len()), (0, 5));
+}
+
+#[test]
+fn an_older_backup_and_numbers_given_again() {
+    for running in [false, true] {
+        for later in [false, true] {
+            let mut t = setup();
+            for i in 0..10 {
+                t.d.add_file(t.mine, &format!("Alt{i}.txt"), b"alt");
+            }
+            let b = t.d.backup();
+            let x = t.d.add_file(t.mine, "Wichtig.txt", b"wichtig");
+            t.e.sync().unwrap();
+            t.fs.hydrate(&t.path(&["Meine Dateien", "Wichtig.txt"])).unwrap();
+            t.d.restore(b);
+            let y = t.d.add_file(t.mine, "Anderes.txt", b"anderes");
+            assert_eq!(x.id, y.id);
+            for i in 0..5 {
+                t.d.add_file(t.mine, &format!("Neu{i}.txt"), b"neu");
+            }
+            let mut e = if running { t.e } else { again(&t, &t.d.clone()) };
+            if later {
+                e.sync().unwrap();
+            }
+            t.d.delete(y.id);
+            e.sync().unwrap();
+            e.sync().unwrap();
+            let all = t.fs.contents();
+            assert_eq!(all.iter().filter(|c| *c == b"wichtig").count(), 1, "läuft {running}, später {later}");
+            assert!(t.d.find(t.mine, "Alt3.txt").is_some());
+        }
+    }
+}
+
+#[test]
+fn a_backup_with_an_older_version_does_not_replace_the_newer_one_here() {
+    let mut t = setup();
+    for i in 0..10 {
+        t.d.add_file(t.mine, &format!("Alt{i}.txt"), b"alt");
+    }
+    let f = t.d.add_file(t.mine, "Brief.txt", b"fassung 1");
+    let b = t.d.backup();
+    t.d.modify(f.id, b"fassung 2");
+    t.e.sync().unwrap();
+    t.fs.hydrate(&t.path(&["Meine Dateien", "Brief.txt"])).unwrap();
+    t.d.restore(b);
+    t.e.sync().unwrap();
+    assert_eq!(here(&t, b"fassung 2"), 1);
+    // eine neuere Fassung ersetzt sie wie immer
+    let g = t.d.find(t.mine, "Alt1.txt").unwrap();
+    t.fs.hydrate(&t.path(&["Meine Dateien", "Alt1.txt"])).unwrap();
+    t.d.modify(g.id, b"neuer");
+    t.e.sync().unwrap();
+    assert_eq!(t.fs.list(&t.path(&["Meine Dateien"])).unwrap().len(), 12);
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_not_empty() {
+    for (times, known) in [(1, true), (1, false), (2, false)] {
+        let mut t = setup();
+        for i in 0..60 {
+            t.d.add_file(t.mine, &format!("M{i}.txt"), b"m");
+        }
+        let d = t.d.add_dir(t.mine, "Urlaub");
+        let files: Vec<u64> = (0..5).map(|i| t.d.add_file(d.id, &format!("B{i}.jpg"), b"bild").id).collect();
+        t.e.sync().unwrap();
+        let dir = t.path(&["Meine Dateien", "Urlaub"]);
+        for i in 0..5 {
+            t.fs.hydrate(&dir.join(format!("B{i}.jpg"))).unwrap();
+        }
+        if !known {
+            files.into_iter().chain([d.id]).for_each(|id| t.d.never_was(id));
+        }
+        t.fs.unreadable(&dir, times);
+        let mut e = again(&t, &t.d.clone());
+        for _ in 0..3 {
+            let _ = e.sync();
+        }
+        assert_eq!(here(&t, b"bild"), 5, "{times} {known}");
+        assert!(!known || t.d.live_children(d.id).len() == 5);
+    }
+}
+
+#[test]
+fn without_its_state_only_the_content_proves_a_file() {
+    let mut t = setup();
+    for i in 0..10 {
+        t.d.add_file(t.mine, &format!("Meins{i}.txt"), b"meins");
+    }
+    t.e.sync().unwrap();
+    for i in 0..3 {
+        t.fs.hydrate(&t.path(&["Meine Dateien", &format!("Meins{i}.txt")])).unwrap();
+    }
+    for d in [newer(&[("mine:1", "Meine Dateien")]), t.d.clone()] {
+        let same = Arc::ptr_eq(&d, &t.d);
+        if !same {
+            for i in 0..20 {
+                d.add_file(1, &format!("Anderes{i}.txt"), b"anders");
+            }
+        }
+        let mut e =
+            Engine::new(EngineConfig { root: root(), device_name: "PC".into() }, d.clone(), t.fs.clone(), State::new("acc"), Arc::new(Shared::default()));
+        e.sync().unwrap();
+        assert!(here(&t, b"meins") >= 3, "{same}");
+        assert_eq!(d.live_children(1).len(), if same { 10 } else { 20 });
+    }
+}
+
+/// Zufällige Abläufe an einem neu aufgesetzten Server, an einem auf älterem Stand und an demselben: Was hier geladen oder neu
+/// ist, liegt danach noch hier oder auf dem Server, außer jemand hat genau diese Datei dort gelöscht.
+#[test]
+fn random_histories_lose_nothing() {
+    let mut x = 0x1234_5678_9abc_def1u64;
+    let mut r = move |n: usize| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x % n as u64) as usize
+    };
+    let (mut stood, mut went, mut lost) = ([0; 3], [0; 3], Vec::new());
+    for run in 0..3000 {
+        let mut t = setup();
+        let mut dirs = vec![(t.mine, t.path(&["Meine Dateien"]))];
+        if r(2) == 0 {
+            dirs.push((family(&t), t.path(&["Familie"])));
+        }
+        let mut files: Vec<(u64, PathBuf, Vec<u8>)> = Vec::new();
+        let (first, mut backup) = (r(25), None);
+        for i in 0..first + r(15) {
+            if i == first {
+                backup = Some(t.d.backup());
+            }
+            let (pid, pp) = dirs[r(dirs.len())].clone();
+            if r(5) == 0 {
+                dirs.push((t.d.add_dir(pid, &format!("d{i}")).id, pp.join(format!("d{i}"))));
+            } else if !files.is_empty() && r(6) == 0 {
+                let f = r(files.len());
+                files[f].2 = format!("inhalt {run} {i}").into_bytes();
+                t.d.modify(files[f].0, &files[f].2);
+            } else {
+                let data = format!("inhalt {run} {i}").into_bytes();
+                files.push((t.d.add_file(pid, &format!("f{i}.txt"), &data).id, pp.join(format!("f{i}.txt")), data));
+            }
+        }
+        t.e.sync().unwrap();
+        let mut worth = Vec::new();
+        for (id, path, data) in &files {
+            if r(3) == 0 {
+                t.fs.hydrate(path).unwrap();
+                if r(3) == 0 {
+                    t.fs.user_pin(path, Pin::Pinned);
+                }
+                worth.push((Some(*id), data.clone()));
+            }
+        }
+        for i in 0..r(3) {
+            let data = format!("neu {run} {i}").into_bytes();
+            t.fs.user_write(&dirs[r(dirs.len())].1.join(format!("neu{i}.txt")), &data);
+            worth.push((None, data));
+        }
+        let kind = r(3);
+        let mut meant = HashSet::new();
+        let d = match kind {
+            0 => {
+                let d = newer(&[("mine:1", "Meine Dateien")]);
+                if r(2) == 0 {
+                    d.add_area("family:1", "Familie", Role::Write);
+                }
+                for i in 0..r(30) {
+                    d.add_file(1, &format!("f{i}.txt"), b"fremd");
+                }
+                d
+            }
+            1 => {
+                if let Some(b) = backup {
+                    t.d.restore(b);
+                }
+                for i in 0..r(12) {
+                    let n = t.d.add_file(t.mine, &format!("z{i}.txt"), b"z");
+                    if r(2) == 0 {
+                        t.d.delete(n.id);
+                    }
+                }
+                t.d.clone()
+            }
+            _ => {
+                for (id, _, _) in &files {
+                    if r(4) == 0 {
+                        t.d.delete(*id);
+                        meant.insert(*id);
+                    }
+                }
+                t.d.clone()
+            }
+        };
+        d.clear_calls();
+        // neu gestartet, oder das Programm lief die ganze Zeit
+        let fs = t.fs.clone();
+        let mut e = if r(2) == 0 {
+            again(&t, &d)
+        } else if Arc::ptr_eq(&d, &t.d) {
+            t.e
+        } else {
+            again(&t, &d)
+        };
+        let mut ok = true;
+        for round in 0..3 {
+            if let Err(x) = e.sync() {
+                assert_eq!(x.code, "server_reset");
+                ok = false;
+            }
+            if kind == 1 && round == 0 && ok && r(2) == 0 {
+                let n = d.add_file(1, "danach.txt", b"danach");
+                d.delete(n.id);
+            }
+        }
+        assert!(ok || d.calls().iter().filter(|c| ["upload", "trash", "update"].contains(&c.as_str())).count() == 0, "{run} {kind} {:?}", d.calls());
+        (if ok { &mut went } else { &mut stood })[kind] += 1;
+        let all = fs.contents();
+        for (id, data) in worth {
+            if !id.is_some_and(|i| meant.contains(&i)) && !d.holds(&data) && !all.contains(&data) {
+                lost.push((kind, run, String::from_utf8(data).unwrap()));
+            }
+        }
+    }
+    println!("weiter {went:?}, still {stood:?}");
+    assert!(lost.is_empty(), "{} verloren: {:?}", lost.len(), &lost[..lost.len().min(5)]);
+    assert!(went[1] > 300 && went[2] > 300 && stood[0] > 300 && stood[2] == 0, "{went:?} {stood:?}");
+}

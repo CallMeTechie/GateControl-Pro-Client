@@ -171,6 +171,8 @@ pub struct Change {
     pub area_id: String,
     pub node_id: u64,
     #[serde(default)]
+    pub at: Option<String>,
+    #[serde(default)]
     pub device: Option<String>,
     /// Der Knoten, wie er jetzt ist; `null` nach endgültigem Löschen oder wenn er
     /// in einen anderen Bereich verschoben wurde.

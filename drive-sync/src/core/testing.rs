@@ -29,7 +29,7 @@ struct DriveInner {
     areas: Vec<Area>,
     nodes: BTreeMap<u64, Node>,
     media: HashMap<String, Vec<u8>>,
-    log: Vec<(u64, String, String, u64)>, // seq, op, area, node
+    log: Vec<(u64, String, String, u64, String)>, // seq, op, area, node, at
     next_id: u64,
     next_media: u64,
     clock: i64,
@@ -37,6 +37,8 @@ struct DriveInner {
     fail: HashMap<String, ApiError>,
     /// Testaufbau: Rechte ignorieren („jemand anderes“ ändert).
     bypass: bool,
+    me: Option<(u64, String)>,
+    installation: Option<String>,
     /// Drive 1.5: `me.features`.
     features: Vec<String>,
     /// Drive 1.6 `guard`: Gerät gestoppt – jede Schreibanfrage 423 `device_locked`.
@@ -63,7 +65,8 @@ impl DriveInner {
     fn record(&mut self, op: &str, id: u64) {
         let area = self.nodes.get(&id).map(|n| n.area_id.clone()).unwrap_or_default();
         let seq = self.log.len() as u64 + 1;
-        self.log.push((seq, op.into(), area, id));
+        let at = self.now();
+        self.log.push((seq, op.into(), area, id, at));
     }
     fn taken(&self, parent: u64, name: &str) -> Option<&Node> {
         self.nodes.values().find(|n| n.parent_id == Some(parent) && !n.deleted && names::same_name(&n.name, name))
@@ -106,6 +109,14 @@ impl DriveInner {
     }
 }
 
+pub struct Backup {
+    areas: Vec<Area>,
+    nodes: BTreeMap<u64, Node>,
+    media: HashMap<String, Vec<u8>>,
+    log: Vec<(u64, String, String, u64, String)>,
+    next_id: u64,
+}
+
 impl FakeDrive {
     pub fn new() -> FakeDrive {
         FakeDrive::default()
@@ -121,7 +132,15 @@ impl FakeDrive {
             root,
             Node { id: root, area_id: id.into(), parent_id: None, name: label.into(), is_dir: true, rev: 1, updated_at: Some(now), ..Default::default() },
         );
-        d.areas.push(Area { id: id.into(), kind: "mine".into(), label: label.into(), role, via: Some("owner".into()), root_id: root, archived: false });
+        d.areas.push(Area {
+            id: id.into(),
+            kind: id.split(':').next().unwrap_or_default().into(),
+            label: label.into(),
+            role,
+            via: Some("owner".into()),
+            root_id: root,
+            archived: false,
+        });
         root
     }
 
@@ -183,6 +202,44 @@ impl FakeDrive {
         })
     }
 
+    /// Wer angemeldet ist (sonst: 1, „Max“), und die Kennung der Installation (sonst: keine).
+    pub fn set_me(&self, id: u64, name: &str) {
+        self.inner.lock().unwrap().me = Some((id, name.into()));
+    }
+    pub fn set_installation(&self, id: &str) {
+        self.inner.lock().unwrap().installation = (!id.is_empty()).then(|| id.into());
+    }
+
+    /// Erst später aufgesetzt: Alles darauf ist jünger.
+    pub fn set_up_later(&self) {
+        let mut d = self.inner.lock().unwrap();
+        d.clock += 10_000_000;
+        d.next_media += 5000;
+    }
+
+    /// Eine Sicherung des Servers, und der Server wieder auf ihrem Stand.
+    pub fn backup(&self) -> Backup {
+        let d = self.inner.lock().unwrap();
+        Backup { areas: d.areas.clone(), nodes: d.nodes.clone(), media: d.media.clone(), log: d.log.clone(), next_id: d.next_id }
+    }
+    pub fn restore(&self, b: Backup) {
+        let mut d = self.inner.lock().unwrap();
+        (d.areas, d.nodes, d.media, d.log, d.next_id) = (b.areas, b.nodes, b.media, b.log, b.next_id);
+        d.clock += 5_000_000;
+    }
+    /// Liegt dieser Inhalt noch auf dem Server?
+    pub fn holds(&self, data: &[u8]) -> bool {
+        let d = self.inner.lock().unwrap();
+        d.nodes.values().any(|n| n.media_id.as_ref().and_then(|m| d.media.get(m)).is_some_and(|b| b == data))
+    }
+
+    /// Endgültig weg, auch aus dem Protokoll: als wäre der Server auf einem älteren Stand.
+    pub fn never_was(&self, id: u64) {
+        let mut d = self.inner.lock().unwrap();
+        d.nodes.remove(&id);
+        d.log.retain(|(_, _, _, n, _)| *n != id);
+    }
+
     /// Drive 1.6 `guard`: dieses Gerät stoppen / freigeben.
     pub fn set_locked(&self, locked: bool) {
         self.inner.lock().unwrap().locked = locked;
@@ -230,7 +287,8 @@ impl FakeDrive {
         let area = d.nodes[&new_parent].area_id.clone();
         let old_area = d.nodes[&id].area_id.clone();
         let seq = d.log.len() as u64 + 1;
-        d.log.push((seq, "delete".into(), old_area, id));
+        let at = d.now();
+        d.log.push((seq, "delete".into(), old_area, id, at));
         let n = d.nodes.get_mut(&id).unwrap();
         n.parent_id = Some(new_parent);
         n.area_id = area;
@@ -285,11 +343,20 @@ impl FakeDrive {
 }
 
 impl Remote for FakeDrive {
+    fn installation(&self) -> Result<Option<String>, ApiError> {
+        Ok(self.inner.lock().unwrap().installation.clone())
+    }
+
     fn me(&self) -> Result<MeAnswer, ApiError> {
         let mut d = self.inner.lock().unwrap();
         d.hit("me")?;
         Ok(MeAnswer {
-            me: Me { id: Some(1), name: Some("Max".into()), seat: Some("family".into()), device_id: Some("dev1".into()) },
+            me: Me {
+                id: Some(d.me.as_ref().map_or(1, |m| m.0)),
+                name: Some(d.me.as_ref().map_or("Max".into(), |m| m.1.clone())),
+                seat: Some("family".into()),
+                device_id: Some("dev1".into()),
+            },
             latest: d.log.len() as u64,
             features: d.features.clone(),
             guard: d.features.iter().any(|f| f == "guard").then_some(GuardInfo { locked: d.locked }),
@@ -305,7 +372,8 @@ impl Remote for FakeDrive {
     fn node(&self, id: u64) -> Result<Node, ApiError> {
         let mut d = self.inner.lock().unwrap();
         d.hit("node")?;
-        d.live(id).cloned()
+        let n = d.live(id)?.clone();
+        d.area_of(&n.area_id).map(|_| n).ok_or_else(|| err(404, "not_found"))
     }
 
     fn children(&self, id: u64, offset: u64) -> Result<ChildrenPage, ApiError> {
@@ -329,13 +397,13 @@ impl Remote for FakeDrive {
         d.hit("changes")?;
         const LIMIT: usize = 4;
         let visible: Vec<String> = d.areas.iter().map(|a| a.id.clone()).collect();
-        let rows: Vec<_> = d.log.iter().filter(|(s, _, a, _)| *s > since && visible.contains(a)).cloned().collect();
+        let rows: Vec<_> = d.log.iter().filter(|(s, _, a, _, _)| *s > since && visible.contains(a)).cloned().collect();
         let page: Vec<_> = rows.iter().take(LIMIT).cloned().collect();
         let changes = page
             .iter()
-            .map(|(seq, op, area, id)| {
+            .map(|(seq, op, area, id, at)| {
                 let node = d.nodes.get(id).filter(|n| &n.area_id == area).cloned();
-                Change { seq: *seq, op: op.clone(), area_id: area.clone(), node_id: *id, device: None, node }
+                Change { seq: *seq, op: op.clone(), area_id: area.clone(), node_id: *id, at: Some(at.clone()), device: None, node }
             })
             .collect::<Vec<_>>();
         let next = page.last().map(|p| p.0).unwrap_or_else(|| since.max(d.log.len() as u64));
@@ -550,6 +618,7 @@ pub struct FakeFs {
     nodes: Mutex<BTreeMap<String, FNode>>,
     hydrator: Mutex<Option<Hydrator>>,
     pub ops: Mutex<Vec<String>>,
+    unreadable: Mutex<HashMap<String, usize>>,
 }
 
 fn k(p: &Path) -> String {
@@ -566,7 +635,7 @@ fn nf() -> io::Error {
 
 impl FakeFs {
     pub fn new(root: &Path) -> FakeFs {
-        let fs = FakeFs { nodes: Mutex::new(BTreeMap::new()), hydrator: Mutex::new(None), ops: Mutex::new(Vec::new()) };
+        let fs = FakeFs { nodes: Mutex::new(BTreeMap::new()), hydrator: Mutex::new(None), ops: Mutex::new(Vec::new()), unreadable: Mutex::new(HashMap::new()) };
         fs.nodes.lock().unwrap().insert(k(root), FNode { name: "root".into(), is_dir: true, data: vec![], size: 0, mtime_ms: 0, ph: None, locked: false });
         fs
     }
@@ -592,6 +661,15 @@ impl FakeFs {
             Some(p) if p.is_dir => Ok(()),
             _ => Err(nf()),
         }
+    }
+
+    /// So oft scheitert das Auflisten dieses Ordners noch.
+    pub fn unreadable(&self, dir: &Path, times: usize) {
+        self.unreadable.lock().unwrap().insert(k(dir), times);
+    }
+    /// Alle Inhalte, die hier liegen.
+    pub fn contents(&self) -> Vec<Vec<u8>> {
+        self.nodes.lock().unwrap().values().filter(|n| !n.is_dir).map(|n| n.data.clone()).collect()
     }
 
     // ── Benutzer-Aktionen ──
@@ -660,6 +738,10 @@ impl LocalFs for FakeFs {
     fn list(&self, dir: &Path) -> io::Result<Vec<LocalEntry>> {
         let m = self.nodes.lock().unwrap();
         let key = k(dir);
+        if let Some(n) = self.unreadable.lock().unwrap().get_mut(&key).filter(|n| **n > 0) {
+            *n -= 1;
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "list"));
+        }
         if !m.get(&key).is_some_and(|n| n.is_dir) {
             return Err(nf());
         }
