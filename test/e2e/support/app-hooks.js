@@ -114,7 +114,8 @@ function install({ app, env }) {
     async isConnected() { return this.connected; }
     async isInstalled() { return true; }
     async getVersion() { return 'e2e-stub'; }
-    async getStats() { return this.connected ? { connected: true, handshake: Date.now(), handshakeTimestamp: Math.floor(Date.now() / 1000), rxBytes: 0, txBytes: 0 } : null; }
+    // state.noHandshake: the tunnel is there, the other end does not answer
+    async getStats() { record('wg.stats'); return this.connected && state.noHandshake ? { connected: true, handshake: 0, handshakeTimestamp: 0, rxBytes: 0, txBytes: 0 } : this.connected ? { connected: true, handshake: Date.now(), handshakeTimestamp: Math.floor(Date.now() / 1000), rxBytes: 0, txBytes: 0 } : null; }
   }
 
   class FakeKillSwitch {

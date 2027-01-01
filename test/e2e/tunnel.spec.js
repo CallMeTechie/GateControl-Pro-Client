@@ -58,6 +58,21 @@ test.describe('connect and disconnect', () => {
     expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error|abgebrochen/i);
   });
 
+  test('disconnect while the other end has not answered yet: no error, also not later', async ({ launchApp, mock }) => {
+    const { app, page, events } = await ready(launchApp, mock, { killSwitch: true });
+    await set(app, { noHandshake: true });
+    await page.evaluate(() => { globalThis.seen = []; window.gatecontrol.tunnel.onState((s) => globalThis.seen.push(s.status)); });
+    const [tunnels, asked] = [count(events, 'wg.connect'), count(events, 'wg.stats')];
+    await start(page);
+    await expect.poll(() => count(events, 'wg.connect')).toBe(tunnels + 1);
+    await expect.poll(() => count(events, 'wg.stats')).toBeGreaterThan(asked + 1);
+    await stop(page);
+    await page.waitForTimeout(11000); // the check itself gives up after 10 s
+    expect(await page.evaluate(() => globalThis.seen)).not.toContain('error');
+    expect(await toasts(app)).not.toMatch(/Verbindungsfehler|Connection error|Handshake/i);
+    expect(await status(page)).toMatchObject({ connected: false, blocking: false });
+  });
+
   test('disconnect while the kill switch is turned on: no tunnel, nothing blocks', async ({ launchApp, mock }) => {
     const { app, page, events } = await ready(launchApp, mock, { killSwitch: true });
     await set(app, { killSwitchSlow: 800 });
