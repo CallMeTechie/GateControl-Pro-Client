@@ -1479,7 +1479,12 @@
 				find.drop(ids);
 				// forgotten too, so that „Rückgängig“ brings them back with the next look (refresh)
 				for (const id of ids) find.state.part.delete(id);
-				if (back) back.items = back.items.filter((m) => !set.has(m.id));
+				// the list that waits behind the search too, with its ticks and its open mail: nothing there may mean a mail that is gone
+				if (back) {
+					back.items = back.items.filter((m) => !set.has(m.id));
+					back.sel = MB.without(back.sel, ids);
+					if (set.has(back.selectedId)) back.selectedId = null;
+				}
 			}
 			S.sel = MB.without(S.sel, ids);
 			if (set.has(S.selectedId)) {
