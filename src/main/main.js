@@ -1807,9 +1807,10 @@ function initializeServices() {
       core, apiClient, log, store, notificationCenter: notifications?.notificationCenter, remoteDesktop,
       getMainWindow: () => mainWindow, showWindow, appVersion: require('../../package.json').version,
       // set up anew, and it is not certain that it is the same person: the switches are off, said once
-      onSwitchedOff: ({ rdp, screen: shared }) => {
+      onSwitchedOff: ({ rdp, screen: shared, answered }) => {
         broadcastState(tunnelStatus());
-        notify(t(rdp && shared ? 'remoteHost.switchedOffBoth' : rdp ? 'remoteHost.switchedOffRdp' : 'remoteHost.switchedOffScreen'), {
+        const off = t(rdp && shared ? 'remoteHost.switchedOffBoth' : rdp ? 'remoteHost.switchedOffRdp' : 'remoteHost.switchedOffScreen');
+        notify(answered === false ? `${t('remoteHost.switchedOffNoAnswer')} ${off}` : off, {
           title: t('remoteHost.switchedOffTitle'), force: true, onClick: () => { showWindow(); mainWindow?.webContents.send('navigate', 'settings'); },
         });
       },
@@ -2046,6 +2047,8 @@ function registerIpcHandlers() {
     restartTunnel,
     showUnsent,
     // set up at a server (again): a tunnel that is up or being built belongs to the old one
+    // somebody is connected to this PC: asked before another access ends it; also when the app was started in such a session
+    remoteSession: () => remoteHost?.connected() === true || /^RDP-/i.test(process.env.SESSIONNAME || ''),
     onServerChanged: () => {
       endSessionsOfBefore();
       return flow.busy || flow.up || autoConnect.active ? restartTunnel() : undefined;
