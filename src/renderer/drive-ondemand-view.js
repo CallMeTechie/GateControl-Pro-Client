@@ -32,6 +32,7 @@
 	 * @param {HTMLElement} [o.host] - dialogs
 	 * @param {object} o.ui - { el, icon, clear, openDialog }
 	 * @param {Function} [o.onRender] - after every rendering (the questions of the page, drive-sync-view.js)
+	 * @param {Function} [o.send] - (ask, fn) sends the answer to a question, its buttons wait until then
 	 * @param {Function} [o.onKnown] - (known) after every Windows-folder list (W2 locks)
 	 */
 	function mount(o) {
@@ -41,6 +42,7 @@
 		const toast = typeof o.toast === 'function' ? o.toast : () => {};
 		const host = o.host || document.body;
 		const locale = () => o.getLocale();
+		const send = typeof o.send === 'function' ? o.send : (ask, fn) => fn();
 		let st = null;
 		let known = null;
 		let sync = null;
@@ -134,27 +136,27 @@
 
 			const sus = OS.suspect(s);
 			if (sus && typeof api.suspect === 'function') {
-				card.appendChild(el('div', { class: 'dsv-ask dod-ask is-guard', role: 'alert' }, [
+				card.appendChild(el('div', { class: 'dsv-ask dod-ask is-guard', role: 'alert', 'data-ask': 'od-suspect' }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('lock', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
 						el('div', { class: 'dsv-ask-h', text: t('drive.od.suspect.title', { count: sus.count }) }),
 						el('div', { class: 'dv-p', text: [t(sus.why === 'extension' ? 'drive.sync.suspect.textExtension' : 'drive.sync.suspect.textEntropy'), sus.sample.join(', ')].filter(Boolean).join(' ') }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-key': 'od-sus-keep', text: t('drive.sync.suspect.keep'), on: { click: () => call(() => api.suspect('keep')) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-sus-upload', text: t('drive.sync.suspect.upload'), on: { click: () => call(() => api.suspect('upload')) } }),
+					el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-key': 'od-sus-keep', text: t('drive.sync.suspect.keep'), on: { click: () => send('od-suspect', () => call(() => api.suspect('keep'))) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-sus-upload', text: t('drive.sync.suspect.upload'), on: { click: () => send('od-suspect', () => call(() => api.suspect('upload'))) } }),
 				]));
 			}
 
 			const md = OS.massDelete(s);
 			if (md) {
-				card.appendChild(el('div', { class: 'dsv-ask dod-ask', role: 'alert' }, [
+				card.appendChild(el('div', { class: 'dsv-ask dod-ask', role: 'alert', 'data-ask': 'od-deletes' }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
 						el('div', { class: 'dsv-ask-h', text: t(md.offline ? 'drive.od.ask.titleOffline' : 'drive.od.ask.title', { count: md.files }) }),
 						el('div', { class: 'dv-p', text: [t('drive.od.ask.text'), md.sample.join(', ')].filter(Boolean).join(' ') }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': 'od-ask-restore', text: t('drive.od.ask.restore'), on: { click: () => call(() => api.deletes('restore'), 'drive.od.done.restored') } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-ask-apply', text: t('drive.od.ask.apply'), on: { click: () => call(() => api.deletes('apply'), 'drive.od.done.applied') } }),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': 'od-ask-restore', text: t('drive.od.ask.restore'), on: { click: () => send('od-deletes', () => call(() => api.deletes('restore'), 'drive.od.done.restored')) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-ask-apply', text: t('drive.od.ask.apply'), on: { click: () => send('od-deletes', () => call(() => api.deletes('apply'), 'drive.od.done.applied')) } }),
 				]));
 			}
 
