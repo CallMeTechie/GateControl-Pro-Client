@@ -96,6 +96,7 @@
 		if (status.closed) { drop(status.id); return; }
 		let tab = tabs.get(status.id);
 		if (!tab) {
+			usedAgain();
 			tab = { id: status.id };
 			tabs.set(status.id, tab);
 			if (!active) active = status.id;
@@ -113,8 +114,26 @@
 		tabs.delete(id);
 		if (active === id) active = tabs.size ? [...tabs.keys()][tabs.size - 1] : null;
 		if (dialogFor && dialogFor.id === id) closeDialog();
-		if (!tabs.size) { window.close(); return; }
+		if (!tabs.size && !moved) { window.close(); return; }
 		render();
+	}
+
+	/** The app is set up with another server: its sessions have ended, nothing of them goes on here. */
+	let moved = false;
+	function serverMoved() {
+		moved = true;
+		for (const id of [...tabs.keys()]) drop(id);
+		closeDialog();
+		dialog({
+			title: T.movedTitle, about: { kind: 'moved' }, body: [p(T.movedText)],
+			actions: [{ label: T.closeWindow, primary: true, id: 'moved-close', run: () => api.closeAll() }],
+		});
+	}
+	/** A tab opened after that: the window is used again. */
+	function usedAgain() {
+		if (!moved) return;
+		moved = false;
+		closeDialog();
 	}
 
 	function select(id) {
@@ -477,6 +496,7 @@
 
 	function addPending(pd) {
 		if (tabs.has(pd.pendingId)) return;
+		usedAgain();
 		tabs.set(pd.pendingId, { id: pd.pendingId, pending: { deviceName: pd.deviceName, always: pd.always } });
 		active = pd.pendingId;
 		render();
@@ -499,6 +519,7 @@
 	api.onData(({ id, data }) => { const tab = tabs.get(id); if (tab && tab.term) tab.term.write(data); });
 	api.onPending(addPending);
 	api.onFocus(({ id }) => select(id));
+	api.onMoved(serverMoved);
 	api.onClosing(({ count }) => {
 		dialog({
 			title: S.fill(T.closeAllTitle, { n: count }), about: { kind: 'close' },
@@ -518,6 +539,7 @@
 		for (const s of init.sessions || []) upsert(s);
 		for (const pd of init.pending || []) addPending(pd);
 		if (init.focus && tabs.has(init.focus)) select(init.focus);
+		if (init.moved && !tabs.size) serverMoved();
 		render();
 	});
 })();
