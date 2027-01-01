@@ -15,10 +15,12 @@ function writeCrashLog(label, err) {
   } catch {}
 }
 
+let ending = false; // endAfterError is at it
 let starting = false; // until the window is there startBroke deals with an error: it lifts the block, says it and ends the app
 process.on('uncaughtException', (err) => {
   writeCrashLog('uncaughtException', err);
-  if (starting) return;
+  if (starting || ending) return;
+  if (startGuard?.isOver) { endAfterError(err instanceof Error ? err : new Error(String(err))); return; }
   try {
     const { dialog: d } = require('electron');
     d.showErrorBox('GateControl Pro Error', `${err.message}\n\n${err.stack}`);
@@ -32,7 +34,7 @@ process.on('unhandledRejection', (reason) => {
 writeCrashLog('STARTUP', 'Process starting...');
 
 let app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, Notification, screen, shell, clipboard, safeStorage, powerMonitor, globalShortcut, protocol, powerSaveBlocker;
-let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
+let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
 let e2e = null; // E2E test hooks (unpackaged dev runs only, see e2e-guard.js)
 let setupRemoteHost; // ./remote-host.js (loaded with the other services)
 let setupTerminal; // ./terminal.js — Fernzugriff stage 3, the SSH terminal window with tabs
@@ -41,6 +43,8 @@ let setupScreenBar; // ./screen-bar.js — Fernzugriff stage 7, the bar at the t
 let Store, log, validateWgConfig, registerProIpc, TunnelControl, KillSwitchControl, remoteDesktopControl, ApiClientPro, UpdateControl, ConnectionMonitor, createSystem, dnsRules, RdpManager, runRdpTrustMigration, RdpWolClient;
 let ClientPolicyService, clientPolicyUtil, applyPolicyToStore;
 let createUpdateInstaller, installErrorText;
+let afterUpdate;
+let beforeUpdate = null; // the installer has started the app after an update: what was before (core after-update)
 let PushClient, NotificationCenter, PushControl, notifyMenuItems, notificationsSchema, setupNotifications;
 let MessengerService, ChatNotifier, setupMessenger;
 let SchoolService;
@@ -98,6 +102,7 @@ try {
   // kill-switch startup recovery, tray icon (unit-tested in core).
   ({ loadUpdatePublicKey } = require('@gatecontrol/client-core/src/utils/update-public-key'));
   ({ reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake } = require('@gatecontrol/client-core/src/utils/tunnel-logic'));
+  ({ networkAddresses } = require('@gatecontrol/client-core/src/utils/network-addresses'));
   // "Im Ordner anzeigen" through explorer.exe (the elevated app's showItemInFolder can do nothing)
   ({ explorerShell } = require('@gatecontrol/client-core/src/utils/reveal'));
   // the folders of the person signed in, also when another Windows user runs the app (UAC with an admin account)
@@ -109,6 +114,7 @@ try {
   ({ createTrayIcon } = require('@gatecontrol/client-core/src/utils/tray-icon'));
   ({ updateMenuItems, updateToast } = require('@gatecontrol/client-core/src/utils/update-notice'));
   ({ createUpdateInstaller, installErrorText } = require('@gatecontrol/client-core/src/utils/update-install'));
+  afterUpdate = require('@gatecontrol/client-core/src/utils/after-update');
   ConnectionMonitor = require('@gatecontrol/client-core/src/services/connection-monitor');
   ({ createSystem } = require('@gatecontrol/client-core/src/system'));
   dnsRules = require('@gatecontrol/client-core/src/utils/dns-rules');
@@ -504,7 +510,7 @@ async function applyServerConfigChange() {
     }
     log.info('New configuration on the server — reconnecting');
     await wgService.writeConfig(WG_CONFIG_FILE, config);
-    if (flow.up) await restartTunnel(); // not when somebody disconnected meanwhile
+    if (flow.up) await restartTunnel({ configIsNew: true }); // not when somebody disconnected meanwhile
   } finally {
     configCheckRunning = false;
   }
@@ -719,7 +725,7 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
   mainWindow.once('ready-to-show', () => {
-    if (!store.get('app.startMinimized', true)) {
+    if (beforeUpdate ? !beforeUpdate.hidden : !store.get('app.startMinimized', true)) {
       mainWindow.show();
     }
   });
@@ -888,12 +894,13 @@ function createFlow() {
     // Verify handshake before declaring connected — a stale config can
     // create the adapter successfully but never complete a handshake.
     // Asked right away and every 250 ms (up to 10 s, 30 s when nobody waits for it), not after 2 s first.
-    verify: async ({ auto }) => {
-      const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: 250 });
+    verify: async ({ auto, calm }) => {
+      const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: calm ? 2000 : 250 });
       steps?.done('handshake', ok ? null : 'none');
       onlyOldAddress = !ok && killSwitchSvc.enabled && await wgService.onlyOldAddress(); // asking for its name is blocked, too
       return ok;
     },
+    addresses: () => networkAddresses(), // restoring: when a network is back, the tunnel is built anew at once
     reconnectDelay,
   });
 }
@@ -1062,6 +1069,7 @@ function restoreTunnel() {
       updateTray('connecting');
       broadcastState('reconnecting');
     },
+    silent: askServer,
     connected: () => {
       tunnelState.connected = true;
       tunnelState.connectedSince = new Date();
@@ -1112,9 +1120,39 @@ function disconnectTunnel({ byPerson = false } = {}) {
   return flow.disconnect(() => takeTunnelDown({ keepBlock }), { byPerson }).catch((err) => { connectFailed(err, { aborted: false }); });
 }
 /** Disconnect and connect again, with more attempts if need be → connected with the first one? Somebody disconnects meanwhile: it stays so. */
-function restartTunnel() {
-  const keepBlock = keepsBlock();
+async function restartTunnel({ configIsNew = false } = {}) {
+  let keepBlock = keepsBlock();
+  if (killSwitchSvc.enabled && store.get('tunnel.killSwitch', false)) {
+    // The block stays closed: the new configuration is fetched while the way to the server is still there, then the new VPN
+    // server is let through, and only then the tunnel changes.
+    const stops = flow.stops;
+    if (!configIsNew) await refreshConfig();
+    try { await killSwitchSvc.enable(); } catch (err) { log.warn('Kill-switch before the restart:', err.message); }
+    if (flow.stops !== stops) return false; // somebody disconnected meanwhile
+    keepBlock = killSwitchSvc.enabled;
+  }
   return autoConnect.restart(() => takeTunnelDown({ keepBlock }));
+}
+
+/** The configuration from the server to this PC, if it answers and it is valid. → is it another one? */
+async function refreshConfig() {
+  try {
+    const { stops } = flow;
+    const config = await apiClient.fetchConfig({ timeout: CONFIG_FETCH_LOCAL_MS });
+    if (!config || !validateWgConfig(config).ok || flow.stops !== stops) return false;
+    rememberInternalDns();
+    if (config === await wgService.readConfig(WG_CONFIG_FILE)) return false;
+    await wgService.writeConfig(WG_CONFIG_FILE, config);
+    store.set('tunnel.configPath', WG_CONFIG_FILE);
+    return true;
+  } catch (err) { log.warn('Config fetch failed:', err.message); return false; }
+}
+
+/** Restoring, the VPN server did not answer: is the device blocked, or is there a new configuration? */
+async function askServer() {
+  const { stops } = flow;
+  const [isNew] = await Promise.all([refreshConfig(), connectionMonitor.askPeer()]);
+  if (isNew && flow.stops === stops) restartTunnel({ configIsNew: true }).catch((err) => log.warn('Restart with the new configuration:', err.message));
 }
 
 async function takeTunnelDown({ keepBlock = false } = {}) {
@@ -1166,6 +1204,8 @@ function notifyKillSwitch(key) {
 async function toggleKillSwitch(enabled) {
   const ks = await switchKillSwitch({ enabled: enabled === true, killSwitch: killSwitchSvc, store, log });
   if (ks.notice) notifyKillSwitch(ks.notice);
+  // Without „start with Windows“ nobody is there after a shutdown to lift the block or to explain it
+  else if (enabled === true && store.get('app.startWithWindows', true) !== true) notify(t('ui.killswitch.afterBoot'), { title: t('killswitch.label'), force: true });
   broadcastState(tunnelStatus());
   updateTray(trayState);
 }
@@ -1224,6 +1264,12 @@ async function installUpdate() {
       liftFirewall: async () => {
         if (killSwitchSvc?.enabled) await killSwitchSvc.disable();
       },
+      isBlocking: () => killSwitchSvc?.enabled === true,
+      isOffByPerson: () => flow.offByPerson,
+      onStarted: (was) => afterUpdate.remember(store, {
+        ...was,
+        hidden: !mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized(),
+      }),
       quit: () => quitApp(),
       // Not downloaded / verified yet: it is fetched first — say so.
       onStatus: (state, info) => {
@@ -1956,26 +2002,54 @@ function startIsOver() {
   if (!starting) process.off('uncaughtException', startBroke);
 }
 
+/** Before the app ends because of an error → 'free' | 'required' (the policy prescribes the block, it stays) */
+async function liftBlock() {
+  const policy = clientPolicy ? clientPolicy.getPolicy() : clientPolicyUtil.normalizePolicy(store.get('policy')?.policy);
+  // when already the services fail, the block of a crash may still be there
+  const ks = killSwitchSvc || new KillSwitchControl(createSystem({ log, edition: 'pro' }).killSwitch);
+  await killSwitchRecovery; // it may just be beginning to block
+  if (policy.killSwitch === 'required') return ks.enabled || await ks.isActive() ? 'required' : 'free';
+  await ks.recoverStaleState({ keepActive: false });
+  await ks.disable();
+  return 'free';
+}
+
+/** An error nobody caught, with the window there: what it has blocked is lifted as when quitting, it is said, and the app ends. */
+async function endAfterError(err) {
+  ending = true;
+  quitCleanupDone = true;
+  app.isQuitting = true;
+  log.error('The app ends because of an error:', err);
+  let internet = 'unknown';
+  const limit = new Promise((_resolve, reject) => { setTimeout(() => reject(new Error('no answer')), 15000); });
+  try {
+    await Promise.race([flow.disconnect(() => wgService.disconnect()).catch(() => {}), new Promise((r) => { setTimeout(r, 8000); })]);
+    internet = await Promise.race([liftBlock(), limit]);
+    await Promise.race([releaseRdpOnQuit(), limit]);
+  } catch (e) { log.error('The block could not be lifted:', e.message); }
+  try {
+    dialog.showErrorBox(t('ui.start.crashed'), `${err.message}\n\n${t(`ui.start.internet.${internet}`)}\n\n${t('ui.start.again')}`);
+  } finally { app.exit(1); }
+}
+
 app.on('ready', () => {
   startGuard = createStartGuard({
     store,
     log,
-    free: async () => {
-      const policy = clientPolicy ? clientPolicy.getPolicy() : clientPolicyUtil.normalizePolicy(store.get('policy')?.policy);
-      // when already the services fail, the block of a crash may still be there
-      const ks = killSwitchSvc || new KillSwitchControl(createSystem({ log, edition: 'pro' }).killSwitch);
-      await killSwitchRecovery; // it may just be beginning to block
-      if (policy.killSwitch === 'required') return ks.enabled || await ks.isActive() ? 'required' : 'free';
-      await ks.recoverStaleState({ keepActive: false });
-      await ks.disable();
-      return 'free';
-    },
+    free: liftBlock,
     tell: ({ err, internet }) => dialog.showErrorBox(t('ui.start.failed'), `${err.message}\n\n${t(`ui.start.internet.${internet}`)}\n\n${t('ui.start.again')}`),
     end: () => { quitCleanupDone = true; app.exit(1); },
   });
   process.on('uncaughtException', startBroke);
   starting = true;
+  beforeUpdate = afterUpdate.look(store, process.argv); // forgotten when the window is there
   try { startApp(); } catch (err) { startBroke(err); }
+});
+
+/** Does the app connect by itself after the start? After an update as before it, else as set; the policy comes first. */
+const connectsAtStart = () => afterUpdate.connectsAtStart(beforeUpdate, {
+  autoConnect: store.get('tunnel.autoConnect', true),
+  forced: clientPolicy.getPolicy().autoConnect !== 'user',
 });
 
 function startApp() {
@@ -2007,12 +2081,15 @@ function startApp() {
   // Verbindet die App gleich selbst und ist der Kill-Switch gewünscht, sperrt er schon jetzt, mit der vorhandenen
   // Konfiguration, und übernimmt die Reste dabei, ohne dazwischen zu öffnen.
   // Kam der letzte Start danach nicht bis zum Fenster, kommt diesmal erst das Fenster.
-  const blocksNow = store.get('tunnel.killSwitch', false) && store.get('tunnel.autoConnect', true) && fsSync.existsSync(WG_CONFIG_FILE);
+  // Auch ohne zu verbinden: Vor dem Update war vorgeschrieben gesperrt, und die Person hatte abgebrochen.
+  const stayedBlocked = killSwitchRequired() && beforeUpdate?.blocking === true;
+  const blocksNow = store.get('tunnel.killSwitch', false) && (connectsAtStart() || stayedBlocked) && fsSync.existsSync(WG_CONFIG_FILE);
   const windowFirst = blocksNow && !killSwitchRequired() && !startGuard.blocksNow(); // eine vorgeschriebene Sperre geht dafür nicht auf
   const firewall = (fn) => async () => { firewallSteps++; try { await fn(); } finally { firewallSteps--; } };
   killSwitchRecovery = (async () => {
     // it did not work: once more when connecting, then it is said
-    if (blocksNow && !windowFirst && await startGuard.step('kill switch', firewall(() => killSwitchSvc.enable())) !== 'failed') return;
+    // What a crash left blocked by the policy stays so.
+    if (blocksNow && !windowFirst && (await startGuard.step('kill switch', firewall(() => killSwitchSvc.enable())) !== 'failed' || killSwitchRequired())) return;
     await startGuard.step('kill switch, cleaning up', firewall(() => recoverKillSwitch({ killSwitch: killSwitchSvc, store, wgService, log })));
   })();
 
@@ -2045,7 +2122,8 @@ function startApp() {
   registerIpcHandlers();
   createWindow();
   const windowLoaded = new Promise((resolve) => { mainWindow.webContents.once('did-finish-load', resolve); });
-  windowLoaded.then(startIsOver);
+  powerMonitor?.on?.('resume', () => flow.wake());
+  windowLoaded.then(() => { startIsOver(); afterUpdate.forget(store); });
   createTray();
 
   // Drive plugin 1.22: the vault viewer's bytes (gcvault:) — only tokens the page opened, revoked on close and lock
@@ -2085,7 +2163,7 @@ function startApp() {
   // Auto-Connect (Server-URL reicht, configPath nicht zwingend nötig)
   const hasServer = store.get('server.url', '') && store.get('server.apiKey', '');
   const hasConfig = !!store.get('tunnel.configPath', '');
-  if (store.get('tunnel.autoConnect', true) && (hasServer || hasConfig)) {
+  if (connectsAtStart() && (hasServer || hasConfig)) {
     log.info(`Auto-Connect: server=${!!hasServer}, configPath=${hasConfig}`);
     const stops = flow.stops; // somebody disconnects meanwhile: not at all
     connectsSoon = { stops };
@@ -2097,8 +2175,8 @@ function startApp() {
         await startGuard.step('window', () => windowLoaded);
         notify(t('ui.start.blockedLater'), { title: t('killswitch.label'), force: true });
       }
-      if (flow.stops !== stops || app.isQuitting || store.get('tunnel.autoConnect', true) !== true) { connectsSoon = null; return; }
-      const trying = autoConnect.run();
+      if (flow.stops !== stops || app.isQuitting || !connectsAtStart()) { connectsSoon = null; return; }
+      const trying = autoConnect.run({ keep: !!beforeUpdate });
       connectsSoon = null;
       await trying;
     })().catch((err) => { connectsSoon = null; log.error(`Auto-connect: ${err.message}`); });
@@ -2109,48 +2187,50 @@ function startApp() {
 
 /** Push, chats, plugins, updates: everything that asks a server without being asked for it. */
 function startServices() {
+  // one that fails keeps neither the others nor the updates from starting
+  const each = async (name, start) => { try { await start(); } catch (err) { log.error(`Start, ${name}: ${err && err.message}`); } };
   // the last known client policy applies already; now the server is asked
-  clientPolicy.start();
+  each('clientPolicy', () => clientPolicy.start());
   // Push stream (no-op while switched off or without a server).
-  notifications.start();
+  each('notifications', () => notifications.start());
   // Always scheduled: without a tunnel (or a server) the check does nothing.
-  scheduleConfigPoll();
+  each('scheduleConfigPoll', () => scheduleConfigPoll());
   // Started by a toast button while the app was not running: the URL is in
   // argv; its one-time token is unknown to this process, so the inbox opens.
-  if (notifications.handleArgv(process.argv)) log.info('Started from a notification');
+  each('argv', () => { if (notifications.handleArgv(process.argv)) log.info('Started from a notification'); });
   // Chats: availability check, live events, chat toasts.
-  chats.start();
+  each('chats', () => chats.start());
   // Schule: availability check, push → page.
-  school?.start();
+  each('school', () => school?.start());
   // Familie: member of a family? push → page.
-  familie?.start();
-  mediaSources?.start();
-  mediaCast?.start();
+  each('familie', () => familie?.start());
+  each('mediaSources', () => mediaSources?.start());
+  each('mediaCast', () => mediaCast?.start());
   // DNS-Schutz: does the server report one? Its state for the card and the tray.
-  dnsProtect?.start();
+  each('dnsProtect', () => dnsProtect?.start());
   // Drucken: is the plugin there for the apps? print pushes → page.
-  print?.start();
+  each('print', () => print?.start());
   // Drive: availability check (the page shows while the server lists the plugin).
-  drive?.start();
+  each('drive', () => drive?.start());
   // Mail: availability, live events.
-  mail?.start();
-  notes?.start();
+  each('mail', () => mail?.start());
+  each('notes', () => notes?.start());
   // Kameras: availability, camera pushes → page / toast picture.
-  cameras?.start();
+  each('cameras', () => cameras?.start());
   // Medien: the network watched for home / away.
-  watchMediaNetwork();
+  each('watchMediaNetwork', () => watchMediaNetwork());
   // "Ordner sichern": watches the folders, a full run shortly after start and every 15 min.
-  driveSync?.start();
+  each('driveSync', () => driveSync?.start());
   // Drive „Dateien bei Bedarf“: startet gc-drive-sync.exe nur, wenn eingeschaltet.
-  driveOnDemand?.start().catch((err) => log.warn(`Drive on demand start failed: ${err.message}`));
-  if (handleDriveActionArgv(process.argv)) log.info('Started from the Explorer menu "GateControl Drive"');
+  each('driveOnDemand', () => driveOnDemand?.start());
+  each('argv', () => { if (handleDriveActionArgv(process.argv)) log.info('Started from the Explorer menu "GateControl Drive"'); });
   // Vault: availability, sync, auto-lock; Strg+Alt+P while the server offers it.
-  vault?.start();
-  vaultQuick?.start();
+  each('vault', () => vault?.start());
+  each('vaultQuick', () => vaultQuick?.start());
   // GateDrop: availability, presence, LAN listener; started by
   // "Senden an → GateDrop" → the send dialog opens once the window is ready.
-  gatedrop?.start();
-  if (gatedrop?.handleArgv(process.argv)) log.info('Started from "Senden an → GateDrop"');
+  each('gatedrop', () => gatedrop?.start());
+  each('argv', () => { if (gatedrop?.handleArgv(process.argv)) log.info('Started from "Senden an → GateDrop"'); });
 
   // Auto-Update (the updater exists from initializeServices on, so a setup
   // done later — e.g. with a setup code — configures it; checks without a

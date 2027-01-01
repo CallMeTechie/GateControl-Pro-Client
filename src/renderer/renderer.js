@@ -3018,11 +3018,11 @@ function renderUpdateCard() {
 			: t('update.requiredDescNoMin', { version: state.version });
 		$('#update-title').textContent = state.mandatory ? t('update.required') : t('ui.update.ready', { version: state.version });
 		$('#update-desc').textContent = state.mandatory
-			? `${requiredDesc} ${t('update.requiredTunnelHint')}`
-			: t('ui.update.readyDesc');
+			? `${requiredDesc} ${t('update.requiredTunnelHint')} ${t('ui.update.confirm')}`
+			: `${t('ui.update.readyDesc')} ${t('ui.update.confirm')}`;
 		$('#update-status-title').textContent = state.mandatory ? t('update.required') : t('update.available', { version: state.version });
 		$('#update-status-desc').textContent = state.mandatory ? requiredDesc : t('update.readyToInstall');
-		$('#update-required-text').textContent = `${requiredDesc} ${t('update.requiredTunnelHint')}`;
+		$('#update-required-text').textContent = `${requiredDesc} ${t('update.requiredTunnelHint')} ${t('ui.update.confirm')}`;
 		// "installieren" did not start the installer: say why (VPN stays / is back).
 		const status = updateInstalling ? t('update.installStarting') : updateInstallError;
 		if (status) {

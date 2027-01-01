@@ -449,12 +449,80 @@
   !insertmacro GC_GATEDROP_FIREWALL_ADD
 !macroend
 
+; Die letzte Seite. Nach einem Update aus der App (--updated) entfaellt sie: Der
+; Installer startet die App und beendet sich. Laesst sie sich nicht starten,
+; und bei einer Installation von Hand, bleibt die Seite mit "Ausfuehren".
+; StartApp wie in electron-builder (templates/nsis/assistedInstaller.nsh):
+; mit den Rechten der angemeldeten Person, nicht mit denen des Installers.
+!macro customFinishPage
+  Function StartApp
+    ${If} ${isUpdated}
+      StrCpy $1 "--updated"
+    ${Else}
+      StrCpy $1 ""
+    ${EndIf}
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+  FunctionEnd
+
+  ; $0 = 1, sobald die App laeuft. Windows fragt vorher nach Administratorrechten
+  ; (consent.exe); solange die Frage offen ist, wird gewartet. Ist sie weg und
+  ; die App nach 15 Sekunden nicht da, hat jemand abgelehnt oder sie startet
+  ; nicht: 0. Spaetestens nach 10 Minuten geht es weiter.
+  Function GcAppRuns
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    System::Call 'kernel32::GetTickCount() i .r3' ; Beginn
+    StrCpy $2 $3 ; zuletzt war die Frage offen
+    ${Do}
+      Sleep 1000
+      nsExec::Exec `"$SYSDIR\cmd.exe" /C $SYSDIR\tasklist.exe /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
+      Pop $1
+      ${If} $1 == 0
+        StrCpy $0 1
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $0 0
+      System::Call 'kernel32::GetTickCount() i .r4'
+      IntOp $1 $4 - $3
+      ${If} $1 >= 600000
+        ${ExitDo}
+      ${EndIf}
+      nsExec::Exec `"$SYSDIR\cmd.exe" /C $SYSDIR\tasklist.exe /FI "IMAGENAME eq consent.exe" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"consent.exe\""`
+      Pop $1
+      ${If} $1 == 0
+        StrCpy $2 $4
+      ${EndIf}
+      IntOp $1 $4 - $2
+    ${LoopUntil} $1 >= 15000
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+  FunctionEnd
+
+  Function GcFinishPre
+    ${If} ${isUpdated}
+      Call StartApp
+      Call GcAppRuns
+      ${If} $0 == 1
+        Abort
+      ${EndIf}
+    ${EndIf}
+  FunctionEnd
+
+  !define MUI_FINISHPAGE_RUN
+  !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE GcFinishPre
+  !insertmacro MUI_PAGE_FINISH
+!macroend
+
 !macro customUnInstall
   ; Bei einem Update (--updated) laeuft der alte Deinstaller vor der neuen
-  ; Installation. Dann bleibt der Kill-Switch-Zustand erhalten; die neue
-  ; Version raeumt ihn beim Start ueber recoverStaleState() auf bzw. aktiviert
-  ; ihn neu. Waehrend des Updates bleibt der Verkehr also gesperrt (fail-closed),
-  ; wie es der Kill-Switch vorsieht.
+  ; Installation. Die App hat den Kill-Switch vorher geloest (README,
+  ; "Pflicht-Updates"); die neue Version schaltet ihn beim Start wieder ein.
+  ; Regeln, die trotzdem noch da sind, raeumt sie auf.
   ${IfNot} ${isUpdated}
     ; Zuerst Internet wiederherstellen (Kill-Switch-Regeln + Policy)
     !insertmacro GC_CLEANUP_KILLSWITCH_FIREWALL

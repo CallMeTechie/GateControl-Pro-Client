@@ -403,7 +403,7 @@ describe('main.js notification wiring', () => {
   });
 
   it('starts the stream after window and tray, handles a start from a toast', () => {
-    assert.ok(index('createTray();\n') < index('notifications.start();'));
+    assert.ok(index('createTray();\n') < index('notifications.start()'));
     assert.match(MAIN_JS, /notifications\.handleArgv\(process\.argv\)/);
   });
 
@@ -428,7 +428,7 @@ describe('main.js notification wiring', () => {
     // „Namen im VPN“: the zones come with every answer — without a new config only the DNS rules are brought in step
     assert.match(fn, /if \(apiClient\.internalDns !== undefined\) rememberInternalDns\(\);\s*if \(!config\) \{\s*if \(peerZones && flow\.up\) await syncPeerDnsRules\(\);\s*return;/);
     assert.match(fn, /validateWgConfig\(config\)/);
-    assert.match(fn, /if \(flow\.up\) await restartTunnel\(\);/);
+    assert.match(fn, /if \(flow\.up\) await restartTunnel\(\{ configIsNew: true \}\);/);
   });
 
   it('polls config/check as the fallback for the push stream, stretched while it delivers', () => {
@@ -438,7 +438,7 @@ describe('main.js notification wiring', () => {
     assert.match(poll, /control \? control\.relaxedInterval\('config', normal\) : normal/);
     assert.match(poll, /applyServerConfigChange\(\)\s*\.catch\([^\n]*\)\s*\.finally\(\(\) => scheduleConfigPoll\(\)\);/);
     assert.match(MAIN_JS, /onModeChange: \(\) => \{ if \(configPollTimer\) scheduleConfigPoll\(\); \},/);
-    assert.match(MAIN_JS, /notifications\.start\(\);\s*\/\/[^\n]*\n\s*scheduleConfigPoll\(\);/);
+    assert.match(MAIN_JS, /notifications\.start\(\)\);\s*\/\/[^\n]*\n[^\n]*scheduleConfigPoll\(\)\);/);
     // one check at a time: poll and push must not reconnect twice
     const fn = MAIN_JS.slice(index('async function applyServerConfigChange()'), index('async function applyServerConfigChange()') + 1300);
     assert.match(fn, /configCheckRunning = true;\s*try \{/);

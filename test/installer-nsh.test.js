@@ -85,6 +85,14 @@ describe('NSIS installer script (build/installer.nsh)', () => {
     assert.ok(!/[^\x00-\x7F]/.test(nsh), 'Nicht-ASCII-Zeichen im Skript');
   });
 
+  it('leaves out the last page only after an update, and only when the app was started', () => {
+    const pre = code.slice(code.indexOf('Function GcFinishPre'));
+    const body = pre.slice(0, pre.indexOf('FunctionEnd')).replace(/\s+/g, ' ');
+    assert.match(body, /\$\{If\} \$\{isUpdated\} Call StartApp Call GcAppRuns \$\{If\} \$0 == 1 Abort \$\{EndIf\} \$\{EndIf\}/);
+    assert.equal(code.match(/\bAbort\b/g).length, 1);
+    assert.match(code, /\$\{StdUtils\.ExecShellAsUser\} \$0 "\$launchLink" "open" "\$1"/);
+  });
+
   it('customUnInstall runs the kill-switch cleanup, but not on updates', () => {
     const body = macroBody('customUnInstall');
     assert.match(body, /\$\{IfNot\} \$\{isUpdated\}\s+(;[^\n]*\s+)?!insertmacro GC_CLEANUP_KILLSWITCH_FIREWALL/);
