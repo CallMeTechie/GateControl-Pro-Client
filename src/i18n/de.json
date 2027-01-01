@@ -238,6 +238,7 @@
       "themeDark": "Dunkel",
       "autostart": "Mit Windows starten",
       "autostartDesc": "GateControl startet bei der Anmeldung im Infobereich.",
+      "autostartPortable": "Die portable App startet nicht mit Windows. Das geht mit der installierten App.",
       "autoConnectDesc": "Beim Start sofort eine Verbindung herstellen.",
       "minimizedDesc": "Kein Fenster beim Start, nur das Symbol im Infobereich."
     },

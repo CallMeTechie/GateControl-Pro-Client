@@ -259,7 +259,7 @@ if (protocol && typeof protocol.registerSchemesAsPrivileged === 'function') {
 const crypto = require('crypto');
 const fsSync = require('fs');
 const { execFile: _execFile } = require('child_process');
-const { systemExe } = require('@gatecontrol/client-core/src/utils/windows-paths');
+const { systemExe, isInstalled } = require('@gatecontrol/client-core/src/utils/windows-paths');
 const { promisify: _promisify } = require('util');
 const execFileAsync = _promisify(_execFile);
 // what the tray shows for an RDP session (its name, the address only without one; same as the window)
@@ -1686,10 +1686,12 @@ function initializeServices() {
 // Autostart via Task Scheduler (requireAdministrator: login items would not
 // start the app elevated). Task from a task XML: no 3-day limit, runs on
 // battery, normal priority (src/main/autostart.js).
+const autostartAvailable = () => e2e || !app.isPackaged || isInstalled();
 const setAutostartTask = createAutostart({
   autostartTask,
   execFile: execFileAsync,
   getExePath: () => app.getPath('exe'),
+  installed: autostartAvailable,
   log,
 });
 
@@ -1766,6 +1768,7 @@ function registerIpcHandlers() {
     },
     checkSystemDns,
     setAutostart: setAutostartTask,
+    autostartAvailable,
     rdpManager,
     rdpWolClient,
     setRdpPanelOpen: (open) => { rdpPanelOpen = open; },
@@ -1951,7 +1954,7 @@ app.on('ready', () => {
   if (gatedrop?.handleArgv(process.argv)) log.info('Started from "Senden an → GateDrop"');
 
   // Autostart mit Windows synchronisieren (Task Scheduler; nicht im E2E-Test)
-  if (!e2e && store.get('app.startWithWindows', true)) {
+  if (!e2e && (store.get('app.startWithWindows', true) || !autostartAvailable())) {
     setAutostartTask(true).catch(err => log.warn('Autostart sync failed:', err.message));
   } else if (!e2e && clientPolicy.getPolicy().autostart === 'forbidden') {
     setAutostartTask(false).catch(() => { /* task did not exist */ });

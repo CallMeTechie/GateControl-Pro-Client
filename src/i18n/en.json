@@ -238,6 +238,7 @@
       "themeDark": "Dark",
       "autostart": "Start with Windows",
       "autostartDesc": "GateControl starts in the notification area when you sign in.",
+      "autostartPortable": "The portable app does not start with Windows. The installed app can.",
       "autoConnectDesc": "Connect immediately on start.",
       "minimizedDesc": "No window on start, only the notification area icon."
     },

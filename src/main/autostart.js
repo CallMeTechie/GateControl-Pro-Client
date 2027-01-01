@@ -22,6 +22,8 @@ const AUTOSTART_TASK = 'GateControlProAutostart';
  * @param {object} o.autostartTask - core utils/autostart-task
  * @param {(file: string, args: string[], opts?: object) => Promise<any>} o.execFile
  * @param {() => string} o.getExePath - app.getPath('exe')
+ * @param {() => boolean} [o.installed] - false: the portable app, which has no autostart
+ * @param {(file: string) => boolean} [o.isInstalledExe] - tests
  * @param {() => string} [o.folder] - where the task XML goes for a moment (tests; else %ProgramData%, asked from Windows)
  * @param {NodeJS.ProcessEnv} [o.env]
  * @param {object} o.log
@@ -32,6 +34,11 @@ function createAutostart(o) {
   const run = (file, args) => o.execFile(file, args, { windowsHide: true });
 
   return async function setAutostartTask(enabled) {
+    // the portable app: none, and one it made earlier goes
+    if (o.installed && !o.installed()) {
+      if (await o.autostartTask.removePortableTask({ taskName: AUTOSTART_TASK, execFile: run, installed: o.isInstalledExe })) o.log.info('Autostart removed (portable app)');
+      return;
+    }
     if (enabled) {
       const exePath = o.getExePath();
       const mode = await o.autostartTask.registerAutostartTask({
