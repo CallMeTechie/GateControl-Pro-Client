@@ -200,6 +200,7 @@
 			const out = [box];
 			if (v.pct !== null) out.push(el('div', { class: 'dv-tr-bar dsv-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(v.pct), 'aria-label': v.text }, [el('span', { style: `width:${v.pct}%` })]));
 			if (v.detail.length) out.push(el('div', { class: 'dsv-detail', text: v.detail.join(' · ') }));
+			if (v.apart) out.push(el('div', { class: 'dsv-detail is-warn', text: v.apart }));
 			return { v, nodes: out };
 		}
 

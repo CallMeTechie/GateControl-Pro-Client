@@ -254,6 +254,7 @@
 .dsv-state.is-err .dsv-state-tx { color: var(--err); }
 .dsv-bar { max-width: 320px; }
 .dsv-detail { font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }
+.dsv-detail.is-warn { color: var(--warn); }
 .dsv-target { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--muted); }
 .dsv-mode { align-self: flex-start; padding: 2px 8px; border-radius: 7px; background: var(--panel2); font-size: 11.5px; font-weight: 600; color: var(--text); }
 .dsv-mode.is-sync { background: var(--info-bg); color: var(--info); }

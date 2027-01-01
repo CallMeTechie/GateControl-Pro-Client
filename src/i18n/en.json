@@ -1988,8 +1988,11 @@
     },
     "sync": {
       "quoted": "“{{name}}”",
-      "skippedNames": "name not allowed on Windows: {{names}}",
-      "skippedNamesMore": "name not allowed on Windows: {{names}} and {{n}} more",
+      "apart": "No longer synced because the new name does not work on the other side: {{list}}. Rename it and it goes on.",
+      "apartMore": "No longer synced because the new name does not work on the other side: {{list}} and {{n}} more. Rename it and it goes on.",
+      "apartItem": "here “{{pc}}”, in Drive “{{drive}}”",
+      "skippedNames": "name not allowed: {{names}}",
+      "skippedNamesMore": "name not allowed: {{names}} and {{n}} more",
       "title": "Back up folders",
       "intro": "Folders of this PC in Drive: backed up only, or kept in step with your other devices. It keeps running while the window is closed.",
       "pauseAll": "Pause all",

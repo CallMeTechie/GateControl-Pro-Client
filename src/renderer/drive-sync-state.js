@@ -98,7 +98,7 @@
 		return FILE_REASONS.includes(c) ? t(`drive.sync.reason.${c}`) : t('drive.sync.reason.file', { code: c || '?' });
 	}
 
-	/** „3 Einträge ausgelassen“, and the names that do not go on this PC. */
+	/** „3 Einträge ausgelassen“, and the names the other side does not take. */
 	function skippedText(f, t) {
 		const base = plural(t, 'drive.sync.skipped', f.skipped);
 		const s = f.skippedNames;
@@ -107,6 +107,16 @@
 		const more = num(s.count) - names.length;
 		const list = names.map((name) => t('drive.sync.quoted', { name })).join(', ');
 		return `${base} (${t(more > 0 ? 'drive.sync.skippedNamesMore' : 'drive.sync.skippedNames', { names: list, n: more })})`;
+	}
+
+	/** What was in step until one side gave it a name the other does not take: it is not any more → one sentence or null. */
+	function apartText(f, t) {
+		const a = f.apart;
+		const items = a && Array.isArray(a.items) ? a.items.filter((x) => x && x.pc && x.drive) : [];
+		if (!items.length) return null;
+		const list = items.map((x) => t('drive.sync.apartItem', { pc: str(x.pc), drive: str(x.drive) })).join(', ');
+		const more = num(a.count) - items.length;
+		return t(more > 0 ? 'drive.sync.apartMore' : 'drive.sync.apart', { list, n: more });
 	}
 
 	/**
@@ -123,6 +133,7 @@
 			cls: 'ok',
 			text: '',
 			detail: [],
+			apart: apartText(f, t),
 			pct: null,
 			busy: false,
 		};

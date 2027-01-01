@@ -1988,8 +1988,11 @@
     },
     "sync": {
       "quoted": "„{{name}}“",
-      "skippedNames": "Name unter Windows nicht erlaubt: {{names}}",
-      "skippedNamesMore": "Name unter Windows nicht erlaubt: {{names}} und {{n}} weitere",
+      "apart": "Wird nicht mehr abgeglichen, weil der neue Name auf der anderen Seite nicht geht: {{list}}. Benenne um, dann läuft es weiter.",
+      "apartMore": "Wird nicht mehr abgeglichen, weil der neue Name auf der anderen Seite nicht geht: {{list}} und {{n}} weitere. Benenne um, dann läuft es weiter.",
+      "apartItem": "hier „{{pc}}“, in Drive „{{drive}}“",
+      "skippedNames": "Name nicht erlaubt: {{names}}",
+      "skippedNamesMore": "Name nicht erlaubt: {{names}} und {{n}} weitere",
       "title": "Ordner sichern",
       "intro": "Ordner dieses PCs liegen im Drive: nur gesichert oder mit deinen anderen Geräten abgeglichen. Das läuft auch weiter, wenn das Fenster geschlossen ist.",
       "pauseAll": "Alle pausieren",

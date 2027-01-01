@@ -55,7 +55,11 @@ describe('folders in words', () => {
     assert.equal(SS.folderView(folder({ state: 'confirm' }), ctx).cls, 'ask');
     assert.equal(SS.folderView(folder({ state: 'confirm', confirm: { count: 12, total: 40 } }), ctx).text, 'drive.sync.state.confirm');
     assert.equal(SS.folderView(folder({ state: 'confirm', confirm: { count: 1, total: 14 } }), ctx).text, 'drive.sync.state.confirmFew');
-    // the names that do not go on this PC
+    // in step until one side gave it a name the other does not take
+    assert.equal(SS.folderView(folder({}), ctx).apart, null);
+    assert.equal(SS.folderView(folder({ apart: { count: 1, items: [{ pc: 'a.txt', drive: 'a?.txt' }] } }), ctx).apart, 'drive.sync.apart(list=drive.sync.apartItem(pc=a.txt,drive=a?.txt),n=0)');
+    assert.match(SS.folderView(folder({ apart: { count: 7, items: [{ pc: 'a', drive: 'b' }] } }), ctx).apart, /^drive\.sync\.apartMore\(.*n=6\)$/);
+    // the names that do not go to the other side
     const left = (o) => SS.folderView(folder({ skipped: 7, lastSyncAt: null, ...o }), ctx).detail.at(-1);
     assert.equal(left({ skippedNames: { count: 0, names: [] } }), 'drive.sync.skipped.other(count=7)');
     assert.equal(left({ skippedNames: { count: 1, names: ['a:b'] } }), 'drive.sync.skipped.other(count=7) (drive.sync.skippedNames(names=drive.sync.quoted(name=a:b),n=0))');
