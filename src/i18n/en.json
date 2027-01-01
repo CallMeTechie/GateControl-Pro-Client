@@ -2363,7 +2363,7 @@
       },
       "stands": {
         "other_account": "Nothing is uploaded or removed. Switch the folder off and on again here, then it starts anew with the current sign-in. The files stay on this PC.",
-        "relocated": "Nothing is uploaded or removed. You can go on using loaded files. Switching off only works once no Windows folder lies in Drive any more.",
+        "relocated": "Nothing is uploaded or removed. Move the Windows folders back first, then you can switch the folder off and on again here.",
         "server_reset": "Nothing is uploaded or removed. Switch the folder off and on again here, then it uploads the files of this PC again, even those that had been deleted in Drive."
       },
       "told": {
@@ -2420,6 +2420,14 @@
         "confirm": "Move"
       },
       "restore": {
+        "textLoaded": "All loaded files go back to {{to}}. Windows then shows the folder there again.",
+        "pointOnline": "Files that are online only cannot be loaded right now. They stay in Drive and are named afterwards.",
+        "pointKept": "Nothing is deleted, neither here nor in Drive.",
+        "leftTitle": "{{name}} is back",
+        "left": {
+          "one": "1 file is online only and therefore missing here:",
+          "other": "{{count}} files are online only and therefore missing here:"
+        },
         "title": "Put {{name}} back?",
         "text": "All files are loaded completely and moved back to {{to}}. Windows shows the folder there again afterwards.",
         "point1": "The copy in Drive stays (online only) – nothing is deleted in Drive.",

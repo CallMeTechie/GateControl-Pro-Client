@@ -56,6 +56,22 @@ describe('the state in words', () => {
     assert.deepEqual(s.detail, ['drive.od.pending.one(count=1)', 'drive.od.fileError(name=a.txt,reason=drive.od.reason.read_only)', 'drive.od.elevated']);
   });
 
+  it('standing still: a Windows folder can come back, none can go into the Drive', () => {
+    const known = { folders: [{ key: 'documents', path: 'C:\\d\\Dokumente', from: 'C:\\u\\Documents', inDrive: true }, { key: 'music', path: 'C:\\u\\Music', inDrive: false }] };
+    const may = (st) => OS.knownRows(known, null, st, t).map((k) => [k.canMove, k.canRestore]);
+    for (const code of ['other_account', 'server_reset']) {
+      const st = on({ state: 'error', errors: [{ code }] });
+      assert.equal(OS.stands(st), true);
+      assert.deepEqual(may(st), [[false, true], [false, false]]);
+      assert.deepEqual(may({ ...st, busy: { kind: 'restore' } }), [[false, false], [false, false]]);
+      assert.deepEqual(may({ ...st, enabled: false }), [[false, false], [false, false]]);
+    }
+    for (const st of [on({ state: 'error', errors: [{ code: 'http_502' }] }), on({ state: 'idle', errors: [] })]) assert.equal(OS.stands(st), false);
+    assert.deepEqual(may(on({ state: 'error', errors: [{ code: 'http_502' }] })), [[false, false], [false, false]]);
+    assert.deepEqual(OS.leftBehind({ ok: true, result: { left: { count: 2, paths: ['a', 'b\\c'] } } }), { count: 2, paths: ['a', 'b\\c'] });
+    for (const r of [null, { ok: true }, { ok: true, result: { moved: 3 } }, { ok: true, result: { left: { count: 0, paths: [] } } }]) assert.equal(OS.leftBehind(r), null);
+  });
+
   it('a mass delete waits for an answer', () => {
     const st = on({ massDelete: { files: 600, items: 2, offline: false, sample: ['C:\\x\\Fotos', 'C:\\x\\Alt'], sum: 'ab12' }, errors: [{ code: 'mass_delete' }] });
     assert.equal(OS.summary(st, { t }).cls, 'ask');
@@ -155,7 +171,7 @@ describe('the page', () => {
       'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized', 'http', 'generic',
       'other_account', 'server_reset', 'set_aside', 'offline']) keys.add(`drive.od.reason.${r}`);
     for (const k of ['stands.relocated', 'stands.other_account', 'stands.server_reset', 'told.other_account', 'told.server_reset', 'told.set_aside']) keys.add(`drive.od.${k}`);
-    for (const p of ['drive.od.pending', 'drive.od.state.loading', 'drive.od.err.unsynced']) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
+    for (const p of ['drive.od.pending', 'drive.od.restore.left', 'drive.od.state.loading', 'drive.od.err.unsynced']) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
     keys.add('drive.sync.err.in_drive');
     assert.ok(keys.size > 90, `only ${keys.size} keys found`);
     for (const k of keys) {

@@ -65,7 +65,9 @@ antworten, wenn das Fenster zu ist; ein kleines natives Programm ohne Laufzeit i
   zurück. Gleichnamiges im Drive (anderer PC) wird nicht überschrieben (Konfliktname). Zurücklegen: Ausstehendes hoch,
   alles vollständig laden (scheitert eine Datei, bricht es ab, bevor sich etwas ändert), Platzhalter zurückverwandeln
   (so löst das Herausschieben kein Löschen beim Server aus), an den alten Ort, Pfad zurück; die Einträge verlassen den
-  Zustand, der nächste Abgleich legt den Drive-Ordner wieder „nur online“ an – im Drive bleibt alles. Ein Ordner, den
+  Zustand, der nächste Abgleich legt den Drive-Ordner wieder „nur online“ an – im Drive bleibt alles. Im Stillstand
+  (`other_account`, `server_reset`) kommt ohne Server nur Geladenes zurück; was nur online ist, bleibt liegen und wird
+  genannt, gelöscht wird nichts. Ein Ordner, den
   „Ordner sichern“ (W2) sichert, wird nicht verlegt und umgekehrt (Pro-Client: Oberfläche und Hauptprozess).
 - **Explorer-Kontextmenü** „GateControl Drive ›“ mit „Link teilen …“, „Im Portal öffnen“, „Ältere Versionen“
   (`src/win/shellmenu.rs`, `src/win/actions.rs`): ohne Shell-Erweiterungs-DLL als statische Verben unter

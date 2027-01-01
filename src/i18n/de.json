@@ -2363,7 +2363,7 @@
       },
       "stands": {
         "other_account": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann beginnt er mit dem jetzigen Zugang neu. Die Dateien bleiben auf diesem PC.",
-        "relocated": "Nichts wird hochgeladen oder entfernt. Geladene Dateien kannst du weiter benutzen. Ausschalten geht erst, wenn kein Windows-Ordner mehr im Drive liegt.",
+        "relocated": "Nichts wird hochgeladen oder entfernt. Leg zuerst die Windows-Ordner zurück, danach kannst du den Ordner hier aus- und wieder einschalten.",
         "server_reset": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann lädt er die Dateien dieses PCs neu hoch, auch solche, die in Drive schon gelöscht waren."
       },
       "told": {
@@ -2420,6 +2420,14 @@
         "confirm": "Verlegen"
       },
       "restore": {
+        "textLoaded": "Alle geladenen Dateien kommen wieder nach {{to}}. Windows zeigt den Ordner danach wieder dort.",
+        "pointOnline": "Dateien, die nur online sind, lassen sich gerade nicht laden. Sie bleiben im Drive und werden danach genannt.",
+        "pointKept": "Gelöscht wird nichts, weder hier noch im Drive.",
+        "leftTitle": "{{name}} ist zurückgelegt",
+        "left": {
+          "one": "1 Datei ist nur online und fehlt deshalb hier:",
+          "other": "{{count}} Dateien sind nur online und fehlen deshalb hier:"
+        },
         "title": "{{name}} zurücklegen?",
         "text": "Alle Dateien werden vollständig geladen und wieder nach {{to}} verschoben. Windows zeigt den Ordner danach wieder dort.",
         "point1": "Die Kopie im Drive bleibt (nur online) – im Drive wird nichts gelöscht.",

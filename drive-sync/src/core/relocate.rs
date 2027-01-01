@@ -32,7 +32,7 @@
 //!      zusätzlich im Drive, auf dem Server wird nichts gelöscht.
 
 use super::engine::Engine;
-use super::localfs::LocalFs;
+use super::localfs::{LocalEntry, LocalFs};
 use super::names;
 use super::protocol::{KnownFolder, ProtoError};
 use serde::{Deserialize, Serialize};
@@ -246,18 +246,7 @@ pub fn restore(
 ) -> Result<Value, ProtoError> {
     let fs = eng.fs();
     let root = eng.cfg.root.clone();
-    let cur = known.get(folder).map_err(|e| fail("known_folder", e))?;
-    if !is_under(&cur, &root) || key(&cur) == key(&root) {
-        return Err(fail("not_relocated", cur.to_string_lossy()));
-    }
-    if !fs.stat(&cur).ok().flatten().is_some_and(|l| l.is_dir) {
-        return Err(fail("folder_missing", cur.to_string_lossy()));
-    }
-    let mut rec = load_records(data_dir);
-    let dest = rec.get(folder.key()).map(|r| r.from.clone()).filter(|f| !is_under(f, &root)).unwrap_or_else(|| known.default_path(folder));
-    if is_under(&dest, &root) {
-        return Err(fail("invalid", dest.to_string_lossy()));
-    }
+    let (cur, dest, mut rec) = way_back(fs.as_ref(), &root, known, data_dir, folder)?;
     // 1. was noch hoch muss, zuerst hoch (scheitert es, bleibt es trotzdem lokal erhalten)
     let _ = eng.process_local();
     // 2. alles vollständig laden
@@ -312,6 +301,115 @@ pub fn restore(
     rec.remove(folder.key());
     let _ = save_records(data_dir, &rec);
     Ok(json!({ "folder": folder.key(), "from": cur.to_string_lossy(), "to": dest.to_string_lossy(), "moved": moved.len() }))
+}
+
+/// Im Stillstand: ohne Server, und wem der Ordner gehört, ist nicht bestätigt.
+pub struct Here<'a> {
+    pub fs: &'a dyn LocalFs,
+    pub root: &'a Path,
+    pub known: &'a dyn KnownFolders,
+    pub data_dir: &'a Path,
+    pub folder: KnownFolder,
+    pub device: &'a str,
+}
+
+fn online_only(l: &LocalEntry) -> bool {
+    !l.is_dir && l.placeholder.as_ref().is_some_and(|p| !p.hydrated)
+}
+
+fn holds_online_only(fs: &dyn LocalFs, dir: &Path) -> std::io::Result<bool> {
+    for l in fs.list(dir)? {
+        if online_only(&l) || (l.is_dir && holds_online_only(fs, &dir.join(&l.name))?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Was hier vollständig liegt, von `from` nach `to`. Was nur online ist, bleibt, wo es ist (`left`).
+fn move_loaded(a: &Here, from: &Path, to: &Path, moved: &mut Vec<(PathBuf, PathBuf)>, left: &mut Vec<PathBuf>) -> Result<(), ProtoError> {
+    let io = |p: &Path, e: std::io::Error| fail("local_io", format!("{}: {e}", p.display())).with_data(json!({ "path": p.to_string_lossy() }));
+    for l in a.fs.list(from).map_err(|e| io(from, e))? {
+        let src = from.join(&l.name);
+        if online_only(&l) {
+            left.push(src);
+            continue;
+        }
+        if l.is_dir && holds_online_only(a.fs, &src).map_err(|e| io(&src, e))? {
+            let mut dst = to.join(&l.name);
+            match a.fs.stat(&dst).map_err(|e| io(&dst, e))? {
+                Some(d) if d.is_dir => {}
+                there => {
+                    if there.is_some() {
+                        dst = to.join(free_name(a.fs, to, &l.name, a.device));
+                    }
+                    a.fs.create_dir(&dst).map_err(|e| io(&dst, e))?;
+                }
+            }
+            move_loaded(a, &src, &dst, moved, left)?;
+            continue;
+        }
+        let inside = if l.is_dir { bottom_up(a.fs, &src) } else { Vec::new() };
+        for (p, _, placeholder) in inside.into_iter().chain([(src.clone(), l.is_dir, l.placeholder.is_some())]) {
+            if placeholder {
+                a.fs.revert_placeholder(&p).map_err(|e| io(&p, e))?;
+            }
+        }
+        let dst = to.join(free_name(a.fs, to, &l.name, a.device));
+        a.fs.move_path(&src, &dst).map_err(|e| fail("move_failed", format!("{}: {e}", src.display())).with_data(json!({ "path": src.to_string_lossy() })))?;
+        moved.push((src, dst));
+    }
+    Ok(())
+}
+
+/// Verlegten Windows-Ordner zurücklegen, ohne etwas zu laden: Alles Geladene kommt an den alten Ort, nur online Vorhandenes
+/// bleibt als Platzhalter liegen und wird genannt. Gelöscht wird nichts. `forget`: Der Abgleich soll das Fehlende unter
+/// diesem Ordner später nicht für gelöscht halten.
+/// → `{folder, from, to, moved, left: {count, paths}}`
+pub fn restore_loaded(a: &Here, forget: &mut dyn FnMut(&Path) -> Result<(), ProtoError>) -> Result<Value, ProtoError> {
+    let (cur, dest, mut rec) = way_back(a.fs, a.root, a.known, a.data_dir, a.folder)?;
+    match a.fs.stat(&dest).map_err(|e| fail("local_io", e.to_string()))? {
+        Some(l) if l.is_dir => {}
+        Some(_) => return Err(fail("target_taken", dest.to_string_lossy())),
+        None => a.fs.create_dir(&dest).map_err(|e| fail("local_io", format!("{}: {e}", dest.display())))?,
+    }
+    // zuerst, und gespeichert: Endet das Programm mittendrin, gilt trotzdem nichts als gelöscht
+    forget(&cur)?;
+    let (mut moved, mut left) = (Vec::new(), Vec::new());
+    let done = move_loaded(a, &cur, &dest, &mut moved, &mut left).and_then(|()| a.known.set(a.folder, &dest).map_err(|e| fail("set_failed", e)));
+    if let Err(mut e) = done {
+        let back = roll_back(a.fs, &moved);
+        let path = e.data.as_ref().and_then(|d| d.get("path").cloned()).unwrap_or(Value::Null);
+        e.data = Some(json!({ "path": path, "rolledBack": back.is_empty(), "left": back }));
+        return Err(e);
+    }
+    rec.remove(a.folder.key());
+    let _ = save_records(a.data_dir, &rec);
+    let paths: Vec<String> = left.iter().take(20).map(|p| p.strip_prefix(&cur).unwrap_or(p).to_string_lossy().to_string()).collect();
+    Ok(json!({
+        "folder": a.folder.key(),
+        "from": cur.to_string_lossy(),
+        "to": dest.to_string_lossy(),
+        "moved": moved.len(),
+        "left": { "count": left.len(), "paths": paths },
+    }))
+}
+
+/// Woher und wohin: der Ort im Drive, der alte Ort, und die Liste der verlegten Ordner.
+fn way_back(fs: &dyn LocalFs, root: &Path, known: &dyn KnownFolders, data_dir: &Path, folder: KnownFolder) -> Result<(PathBuf, PathBuf, Records), ProtoError> {
+    let cur = known.get(folder).map_err(|e| fail("known_folder", e))?;
+    if !is_under(&cur, root) || key(&cur) == key(root) {
+        return Err(fail("not_relocated", cur.to_string_lossy()));
+    }
+    if !fs.stat(&cur).ok().flatten().is_some_and(|l| l.is_dir) {
+        return Err(fail("folder_missing", cur.to_string_lossy()));
+    }
+    let rec = load_records(data_dir);
+    let dest = rec.get(folder.key()).map(|r| r.from.clone()).filter(|f| !is_under(f, root)).unwrap_or_else(|| known.default_path(folder));
+    if is_under(&dest, root) {
+        return Err(fail("invalid", dest.to_string_lossy()));
+    }
+    Ok((cur, dest, rec))
 }
 
 /// Die Windows-Ordner mit ihrem Ort → `[{key, path, inDrive, from}]`.

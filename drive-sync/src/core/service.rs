@@ -512,11 +512,42 @@ impl<P: Platform> Service<P> {
         let (data, device, plat) = (self.platform.data_dir(), self.device_name(), self.platform.clone());
         let progress = self.progress_fn("restore", Some(folder.key()));
         self.log("info", &format!("Windows-Ordner {} wird zurückgelegt", folder.key()));
+        let (known2, data2, device2) = (known.clone(), data.clone(), device.clone());
+        let state = state_file(&data, &self.inner.lock().unwrap().config.as_ref().map(|c| c.server_url.clone()).unwrap_or_default());
         let r = self.run_job(Box::new(move |eng: &mut Engine| {
-            let r = relocate::restore(eng, known.as_ref(), &data, folder, &device, &progress)?;
-            plat.notify_shell(&[PathBuf::from(r["from"].as_str().unwrap_or_default()), PathBuf::from(r["to"].as_str().unwrap_or_default())]);
-            Ok(r)
+            if !eng.stands() {
+                return relocate::restore(eng, known.as_ref(), &data, folder, &device, &progress);
+            }
+            let (fs, root) = (eng.fs(), eng.cfg.root.clone());
+            let here = relocate::Here { fs: fs.as_ref(), root: &root, known: known.as_ref(), data_dir: &data, folder, device: &device };
+            relocate::restore_loaded(&here, &mut |cur| {
+                if let Some(id) = cur.strip_prefix(&root).ok().and_then(|r| eng.state.lookup(r)) {
+                    eng.forget_below(id);
+                }
+                eng.state.save(&state).map_err(|e| ProtoError::new("local_io", e.to_string()))
+            })
         }));
+        let r = match r {
+            // Der Ordner gehört zu einem anderen Zugang: Dann arbeitet niemand mit den Zuständen, sie liegen nur auf der Platte
+            Err(e) if e.code == "other_account" || e.code == "server_reset" => {
+                let (fs, root) = (plat.fs(), plat.sync_root());
+                let here = relocate::Here { fs: fs.as_ref(), root: &root, known: known2.as_ref(), data_dir: &data2, folder, device: &device2 };
+                relocate::restore_loaded(&here, &mut |cur| {
+                    for f in owner::state_files(&data2) {
+                        let mut st = owner::load_any(&f);
+                        if let Some(id) = cur.strip_prefix(&root).ok().and_then(|r| st.lookup(r)) {
+                            st.forget_below(id);
+                            st.save(&f).map_err(|e| ProtoError::new("local_io", e.to_string()))?;
+                        }
+                    }
+                    Ok(())
+                })
+            }
+            r => r,
+        };
+        if let Ok(r) = &r {
+            plat.notify_shell(&[PathBuf::from(r["from"].as_str().unwrap_or_default()), PathBuf::from(r["to"].as_str().unwrap_or_default())]);
+        }
         self.after_folder_job("zurückgelegt", &r);
         r
     }

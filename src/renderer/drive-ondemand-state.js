@@ -30,6 +30,19 @@
 	// the folder stands still until the person decides; off and on again is the way out
 	const STANDS = ['other_account', 'server_reset'];
 
+	/** … is it so now? */
+	function stands(s) {
+		const errs = s && s.state === 'error' && Array.isArray(s.errors) ? s.errors : [];
+		return errs.some((e) => e && STANDS.includes(e.code));
+	}
+
+	/** What stayed in Drive when a Windows folder came back while it stands still → { count, paths } or null. */
+	function leftBehind(r) {
+		const l = r && r.result && r.result.left;
+		const count = num(l && l.count);
+		return count > 0 ? { count, paths: (Array.isArray(l.paths) ? l.paths : []).slice(0, 20).map(str) } : null;
+	}
+
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
 	const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 	const localeTag = (l) => (l === 'en' ? 'en-GB' : 'de-DE');
@@ -206,7 +219,7 @@
 				inDrive,
 				lock,
 				canMove: !inDrive && !lock,
-				canRestore: inDrive && (!lock || lock === 'w2'),
+				canRestore: inDrive && (!lock || lock === 'w2' || (lock === 'off' && st.enabled && stands(st))), // standing still: what is loaded comes back
 				working: !!(st && st.busy && st.busy.folder === key),
 			};
 		}).filter(Boolean);
@@ -244,6 +257,9 @@
 	}
 
 	return {
+		stands,
+		leftBehind,
+		plural,
 		KNOWN,
 		formatBytes,
 		reasonText,

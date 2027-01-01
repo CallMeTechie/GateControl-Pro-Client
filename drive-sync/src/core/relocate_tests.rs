@@ -225,3 +225,52 @@ fn paths_under() {
     assert!(is_under(Path::new("/sync"), Path::new("/sync/")));
     assert!(!is_under(Path::new(r"C:\Users\Max\GateControl Drive 2"), Path::new(r"C:\Users\Max\GateControl Drive")));
 }
+
+#[test]
+fn back_without_a_server_what_is_loaded_moves_what_is_online_only_stays() {
+    for fails in [false, true] {
+        let mut t = setup();
+        t.relocate(None).unwrap();
+        t.e.process_local().unwrap();
+        let docs = t.path(&["Meine Dateien", "Documents"]);
+        t.d.add_file(t.d.find(t.mine, "Documents").unwrap().id, "Nur online.txt", b"online");
+        let tax = t.d.find(t.d.find(t.mine, "Documents").unwrap().id, "Steuer").unwrap();
+        t.d.add_file(tax.id, "2024.pdf", b"%PDF-alt");
+        t.e.sync().unwrap();
+        // am alten Ort liegt inzwischen wieder etwas
+        t.fs.user_mkdir(Path::new("/home/max/Documents"));
+        t.fs.user_write(Path::new("/home/max/Documents/Brief.txt"), b"anderer");
+        *t.known.fail_set.lock().unwrap() = fails;
+        let before = t.fs.paths();
+        t.d.clear_calls();
+        let fs = t.fs.clone();
+        let here =
+            Here { fs: fs.as_ref(), root: Path::new("/sync"), known: &t.known, data_dir: t.data.path(), folder: KnownFolder::Documents, device: "PC-Max" };
+        let mut forgot = 0;
+        let r = restore_loaded(&here, &mut |cur| {
+            assert_eq!(cur, docs);
+            forgot += 1;
+            Ok(())
+        });
+        assert_eq!((forgot, t.d.calls().len()), (1, 0), "ohne Server");
+        if fails {
+            let e = r.unwrap_err();
+            assert_eq!((e.code, e.data.unwrap()["rolledBack"].clone()), ("set_failed", json!(true)));
+            assert!(before.iter().all(|p| t.fs.paths().contains(p)));
+            assert_eq!(t.known.get(KnownFolder::Documents).unwrap(), docs);
+            continue;
+        }
+        let r = r.unwrap();
+        let mut left: Vec<String> = r["left"]["paths"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().replace('\\', "/")).collect();
+        left.sort();
+        assert_eq!((r["left"]["count"].clone(), left), (json!(2), vec!["Nur online.txt".to_string(), "Steuer/2024.pdf".to_string()]));
+        let home = PathBuf::from("/home/max/Documents");
+        assert_eq!(t.known.get(KnownFolder::Documents).unwrap(), home);
+        assert_eq!(t.fs.data(&home.join("Brief.txt")).unwrap(), b"anderer");
+        assert_eq!(t.fs.contents().iter().filter(|c| c.as_slice() == b"Hallo").count(), 1);
+        assert_eq!(t.fs.data(&home.join("Steuer").join("2025.pdf")).unwrap(), b"%PDF-steuer");
+        for p in ["Nur online.txt", "Steuer/2024.pdf"] {
+            assert!(t.fs.get(&docs.join(p)).unwrap().placeholder.is_some_and(|p| !p.hydrated), "{p}");
+        }
+    }
+}
