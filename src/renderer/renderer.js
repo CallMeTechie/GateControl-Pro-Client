@@ -2093,10 +2093,10 @@ function showSavedPrompt(svc, saved, opts) {
 	rdpSavedOpts = { ...opts, seen: saved.seen };
 	const users = (saved.users || []).map((u) => u || '–').join(', ');
 	const ours = saved.typed ? t('rdp.savedTyped') : t('rdp.savedReplace');
-	const text = saved.gateway ? 'rdp.savedGateway' : 'rdp.savedText';
+	const where = saved.gateway ? 'Gateway' : saved.shared ? 'Shared' : '';
 	$('#rdp-saved-title').textContent = GCTargetLabel.rdpLabel(svc);
-	$('#rdp-saved-text').textContent = t(text, { user: users });
-	$('#rdp-saved-note').textContent = t(saved.gateway ? 'rdp.savedNoteGateway' : 'rdp.savedNote', { choice: ours, user: saved.ours || '–' });
+	$('#rdp-saved-text').textContent = t(`rdp.saved${where || 'Text'}`, { user: users });
+	$('#rdp-saved-note').textContent = t(`rdp.savedNote${where}`, { choice: ours, user: saved.ours || '–' });
 	$('#rdp-saved-replace').textContent = ours;
 	showRdpView('saved');
 	$('#rdp-saved-keep').focus();

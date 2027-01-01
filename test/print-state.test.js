@@ -471,7 +471,7 @@ describe('page wiring', () => {
     add('print.wait', ['off', 'busy', 'notAccepting', 'cert', 'office']);
     add('print.fail', ['format', 'convert', 'convertLarge', 'office', 'officeTimeout', 'rejected', 'atPrinter', 'expired', 'device', 'failed']);
     add('print.err', ['network', 'timeout', 'not_configured', 'too_large', 'format', 'damaged', 'printer_format', 'gateway_update', 'convert_off', 'office_off', 'office_missing', 'quota', 'infected', 'scan',
-      'no_right', 'read', 'empty', 'folder', 'too_many', 'unavailable', 'offline', 'cert_changed', 'not_found', 'busy', 'vault_locked', 'source_gone', 'invalid']);
+      'no_right', 'read', 'empty', 'folder', 'too_many', 'unavailable', 'offline', 'cert_changed', 'not_found', 'busy', 'vault_locked', 'source_gone', 'invalid', 'disk_full', 'file_access']);
     add('print.paper', ['a3', 'a4', 'a5', 'a6', 'letter', 'legal', 'photo10x15', 'photo13x18', 'photo9x13']);
     add('print.tray', ['auto', 'main', 'manual', 'photo', 'bypass', 'envelope', 'top', 'middle', 'bottom', 'rear', 'side']);
     for (const k of ['unavailable', 'noRight', 'noPrinter']) add(`print.empty.${k}`, ['title', 'text']);

@@ -13,6 +13,8 @@
     "savedNote": "“{{ choice }}” (user {{ user }}) deletes the saved one from Windows.",
     "savedGateway": "Windows already has a password saved for devices behind this gateway (user {{ user }}). Windows cannot tell these devices apart, so it may belong to another one. Which one should be used?",
     "savedNoteGateway": "“{{ choice }}” (user {{ user }}) deletes the saved one from Windows, also for the other devices behind this gateway.",
+    "savedShared": "Windows already has a password for this address (user {{ user }}). Windows only remembers the address, so it may belong to another device. Which one should be used?",
+    "savedNoteShared": "“{{ choice }}” (user {{ user }}) deletes the saved one in Windows, also for other devices with this address.",
     "savedTyped": "The one you typed",
     "savedKeep": "The saved one",
     "savedReplace": "The one from GateControl",
