@@ -650,7 +650,7 @@
 			const w = NS.eventWhen(x);
 			if (w) row.appendChild(el('span', { class: 'nz-when', text: w }));
 			if (x.pending) {
-				row.appendChild(el('button', { type: 'button', class: 'nz-ib', 'data-act': 'unqueue', title: t('notes.ev.unqueue'), 'aria-label': t('notes.ev.unqueue'), on: { click: async (e) => {
+				row.appendChild(el('button', { type: 'button', class: 'nz-ib', 'data-act': 'unqueue', 'data-del': 'note-unsent', 'data-del-id': x.clientId, title: t('notes.ev.unqueue'), 'aria-label': t('notes.ev.unqueue'), on: { click: async (e) => {
 					e.stopPropagation();
 					const r = await api.unqueueEvent(x.clientId);
 					if (!ok(r)) { fail(r); return; }
@@ -807,7 +807,7 @@
 				if (i.qty) row.appendChild(el('span', { class: 'nz-shop-q', text: i.qty }));
 				if (edit) {
 					row.appendChild(ib('edit', `${t('notes.shop.edit')}: ${i.text}`, () => editShopItem(i), false, { 'data-act': 'shop-edit' }));
-					row.appendChild(ib('trash', `${t('notes.delete')}: ${i.text}`, () => shopOps([{ op: 'item_delete', id: i.id }]), false, { 'data-act': 'shop-delete' }));
+					row.appendChild(ib('trash', `${t('notes.delete')}: ${i.text}`, () => shopOps([{ op: 'item_delete', id: i.id }]), false, { 'data-act': 'shop-delete', 'data-del': 'note-shop', 'data-del-id': i.id }));
 				}
 				card.appendChild(row);
 			}
@@ -1822,7 +1822,7 @@
 						favs.length && canWrite() ? ib('x', t('notes.place.forget', { label: favs.map((f) => f.label).join(', ') }), async () => {
 							for (const f of favs) { const r = await api.setPlaceFav(f.key, null); if (!ok(r)) { fail(r); break; } }
 							again();
-						}, false, { 'data-act': 'place-forget' }) : null,
+						}, false, { 'data-act': 'place-forget', 'data-del': 'note-favs', 'data-del-id': x.id }) : null,
 						canWrite() ? ib('edit', t('notes.place.edit'), () => placeEditor(x, all, again), false, { 'data-act': 'place-edit' }) : null,
 						canWrite() ? ib('trash', t('notes.delete'), async () => {
 							// plugin 1.8.0: a place another plugin uses asks first who uses it, then deletes it all the same (force)

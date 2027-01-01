@@ -353,11 +353,12 @@
 			const max = lim.pollOptionsMax || 12;
 			const q = el('input', { class: 'inp', maxlength: String(lim.pollQuestionMax || 200), placeholder: t('chat.poll.questionPh'), 'aria-label': t('chat.poll.question') });
 			const opts = el('div', { class: 'cv-stack cv-poll-opts' });
+			let optId = 0;
 			const addBtn = el('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => addOpt('') } }, [icon('plus', 13), t('chat.poll.addAnswer', { max })]);
 			const addOpt = (v) => {
 				if (opts.children.length >= max) return;
 				const input = el('input', { class: 'inp', maxlength: String(lim.pollOptionMax || 80), value: v, placeholder: t('chat.poll.answerPh', { n: opts.children.length + 1 }), 'aria-label': t('chat.poll.option') });
-				const row = el('div', { class: 'cv-poll-optrow' }, [input, kit.iconBtn('close', t('chat.common.remove'), () => { if (opts.children.length > 2) { row.remove(); addBtn.disabled = false; } }, 'cv-ib-flat cv-ib-sm')]);
+				const row = el('div', { class: 'cv-poll-optrow' }, [input, kit.iconBtn('close', t('chat.common.remove'), () => { if (opts.children.length > 2) { row.remove(); addBtn.disabled = false; } }, 'cv-ib-flat cv-ib-sm', { 'data-del': 'chat-poll', 'data-del-id': ++optId })]);
 				opts.appendChild(row);
 				addBtn.disabled = opts.children.length >= max;
 				return input;

@@ -200,7 +200,7 @@
 					el('span', { class: 'svc-name', text: f.name }),
 					el('span', { class: 'svc-host', text: f.phone || f.email || '' }),
 				]),
-				el('button', { type: 'button', class: 'btn btn-ghost home-x', title: t('home.fav.unpin', { name: f.name }), 'aria-label': t('home.fav.unpin', { name: f.name }), on: { click: () => pins.pinContact(f.id, false) } }, [icon('close', 13)]),
+				el('button', { type: 'button', class: 'btn btn-ghost home-x', 'data-del': 'home-contacts', 'data-del-id': f.id, title: t('home.fav.unpin', { name: f.name }), 'aria-label': t('home.fav.unpin', { name: f.name }), on: { click: () => pins.pinContact(f.id, false) } }, [icon('close', 13)]),
 			]);
 			return box;
 		}

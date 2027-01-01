@@ -2773,7 +2773,7 @@
 						v.active ? el('div', { class: 'dv-tr-bar' }, [el('span', { style: `width:${v.pct}%` })]) : null,
 					]),
 					v.conflict ? el('button', { type: 'button', class: 'btn btn-sec btn-xs', text: t('drive.transfer.choose'), on: { click: () => askConflict(r) } }) : null,
-					v.cancel && typeof api.cancelUpload === 'function' ? el('button', { type: 'button', class: 'btn btn-ghost btn-xs dv-tr-cancel', 'aria-label': `${t('drive.transfer.cancel')}: ${v.name}`, text: t('drive.transfer.cancel'), on: { click: (e) => { e.currentTarget.disabled = true; Promise.resolve(api.cancelUpload(r.id)).catch(() => {}); } } }) : null,
+					v.cancel && typeof api.cancelUpload === 'function' ? el('button', { type: 'button', class: 'btn btn-ghost btn-xs dv-tr-cancel', 'data-del': 'drive-transfers', 'data-del-id': r.id, 'aria-label': `${t('drive.transfer.cancel')}: ${v.name}`, text: t('drive.transfer.cancel'), on: { click: (e) => { e.currentTarget.disabled = true; Promise.resolve(api.cancelUpload(r.id)).catch(() => {}); } } }) : null,
 					v.path ? el('button', { type: 'button', class: 'btn btn-ghost btn-xs', text: t('drive.transfer.show'), on: { click: () => api.showItem(v.path) } }) : null,
 				]));
 			}

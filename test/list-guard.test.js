@@ -66,6 +66,33 @@ describe('list guard', () => {
     assert.equal(o.click('n'), true);
   });
 
+  it('the same row counts once for a double click, and again later or from another place', () => {
+    const o = start();
+    assert.equal(o.click('a'), true);
+    o.at += 200;
+    assert.equal(o.click('a'), false);
+    assert.equal(o.click('a', { y: 51, detail: 2 }), false);
+    assert.equal(o.click('a', { y: 90 }), true);
+    o.at += LG.REST_MS;
+    assert.equal(o.click('a', { y: 90 }), true);
+    // rows named by their place in the list: the next one has the name of the one that went
+    const q = start();
+    q.click('0');
+    q.g.rows(['0', '1']);
+    q.at += 200;
+    assert.equal(q.click('0'), false);
+  });
+
+  it('after the watch ended, the next click stands for itself', () => {
+    const o = start();
+    o.click('a');
+    o.at += 31000;
+    o.g.forget();
+    o.now = ['a', 'c'];
+    o.at += 3000;
+    assert.equal(o.click('c'), true);
+  });
+
   it('nothing went: every row can be clicked', () => {
     const o = start();
     o.click('a');
@@ -86,7 +113,23 @@ describe('list guard', () => {
   it('the page loads it, and the lists have their rows marked', () => {
     const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', f), 'utf8');
     assert.match(read('index.html'), /src="list-guard\.js"/);
-    const lists = { 'notes-view.js': ['note-subtasks', 'note-places', 'note-files'], 'drive-view.js': ['drive-links'], 'chat-settings.js': ['chat-reminders', 'chat-blocks'], 'chat-view.js': ['chat-outbox'], 'print-view.js': ['print-jobs'] };
-    for (const [f, names] of Object.entries(lists)) for (const n of names) assert.ok(read(f).includes(`'data-del': '${n}'`) || read(f).includes(`'data-del': a === 'again' ? null : '${n}'`), `${f}: ${n}`);
+    const lists = {
+      'notes-view.js': ['note-subtasks', 'note-places', 'note-files', 'note-shop', 'note-unsent', 'note-favs'],
+      'drive-view.js': ['drive-links', 'drive-transfers'],
+      'chat-settings.js': ['chat-reminders', 'chat-blocks'],
+      'chat-view.js': ['chat-outbox', 'chat-pins'],
+      'chat-rich.js': ['chat-poll'],
+      'print-view.js': ['print-jobs'],
+      'mail-view.js': ['mail-filing', 'mail-people', 'mail-files', 'mail-blocked', 'mail-${field}'],
+      'calendar-view.js': ['cal-reminders', 'cal-resources', 'cal-requests'],
+      'contacts-view.js': ['con-conflicts', 'con-addresses', 'con-members', 'con-${listKey}'],
+      'gatedrop-view.js': ['gatedrop-files'],
+      'home-view.js': ['home-contacts'],
+      'quick-actions-view.js': ['home-devices'],
+      'media-sources-view.js': ['media-notes'],
+      'vault-view.js': ['vault-urls', 'vault-apps', 'vault-custom', 'vault-tags'],
+      'renderer.js': ['split-routes', 'rdp-sessions'],
+    };
+    for (const [f, names] of Object.entries(lists)) for (const n of names) assert.match(read(f), new RegExp(`(data-del'?: |dataset\\.del = )(a === 'again' \\? null : )?['\`]${n.replace(/[${}]/g, '\\$&')}['\`]`), `${f}: ${n}`);
   });
 });

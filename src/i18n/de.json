@@ -2130,6 +2130,7 @@
       },
       "ask": {
         "changed": "Inzwischen geht es um andere Dateien, bitte noch einmal ansehen.",
+        "long": "Dauert noch. Du kannst noch einmal antworten.",
         "titleBoth": "„{{name}}“: {{pc}} von {{total}} Dateien auf diesem PC gelöscht, {{drive}} im Drive.",
         "textBoth": "Sollen sie auch auf der jeweils anderen Seite gelöscht werden? Im Drive und unter Windows landen sie im Papierkorb. Oder holst du alle zurück?",
         "titleOne": "In „{{name}}“ wurde 1 von {{total}} Dateien gelöscht.",

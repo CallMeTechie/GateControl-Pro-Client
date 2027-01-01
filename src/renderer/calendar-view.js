@@ -897,7 +897,7 @@
 					const s = el('select', { class: 'ml-input ml-input-sm', 'aria-label': t('mail.cal.reminder') });
 					for (const x of MS.reminderChoices(m)) s.append(el('option', { value: String(x), text: MS.reminderText(x, t), selected: x === m || null }));
 					s.addEventListener('change', () => { F.reminders[i] = Number(s.value); });
-					rem.append(el('span', { class: 'cal-rem' }, [s, el('button', { type: 'button', class: 'ml-rcpt-x', 'aria-label': t('mail.cal.removeReminder'), on: { click: () => { F.reminders.splice(i, 1); drawRem(); } } }, [icon('close', 11)])]));
+					rem.append(el('span', { class: 'cal-rem' }, [s, el('button', { type: 'button', class: 'ml-rcpt-x', 'data-del': 'cal-reminders', 'data-del-id': i, 'aria-label': t('mail.cal.removeReminder'), on: { click: () => { F.reminders.splice(i, 1); drawRem(); } } }, [icon('close', 11)])]));
 				});
 				if (F.reminders.length < max) rem.append(el('button', { type: 'button', class: 'btn btn-ghost btn-xs', on: { click: () => { F.reminders.push(prefs.defaultReminder ?? 15); drawRem(); } } }, [icon('plus', 13), el('span', { text: t('mail.cal.addReminder') })]));
 				if (!F.reminders.length && max === 0) rem.append(el('span', { class: 'ml-note', text: t('mail.cal.noReminders') }));
@@ -937,7 +937,7 @@
 				for (const r of F.resources) {
 					const chip = el('span', { class: 'ml-rcpt cal-res-chip', title: r.name || '' }, [
 						icon('resource', 12), el('span', { text: r.name || t('mail.res.label') }),
-						el('button', { type: 'button', class: 'ml-rcpt-x', 'aria-label': t('mail.res.remove', { name: r.name || '' }), on: { click: () => { F.resources = F.resources.filter((x) => x !== r); drawRes(); planner.refresh(); } } }, [icon('close', 11)]),
+						el('button', { type: 'button', class: 'ml-rcpt-x', 'data-del': 'cal-resources', 'data-del-id': r.email, 'aria-label': t('mail.res.remove', { name: r.name || '' }), on: { click: () => { F.resources = F.resources.filter((x) => x !== r); drawRes(); planner.refresh(); } } }, [icon('close', 11)]),
 					]);
 					chip.style.setProperty('--c', MS.RESOURCE_COLOR);
 					chips.append(chip);
@@ -1344,13 +1344,13 @@
 			};
 			if (acts.decide) {
 				card.append(el('div', { class: 'cal-answer' }, [
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm cal-req-decline', text: t('mail.res.decline'), on: { click: () => decide('decline') } }),
-					acts.approve === 'approve' ? el('button', { type: 'button', class: 'btn btn-pri btn-sm cal-req-approve', text: t('mail.res.approve'), on: { click: () => decide('approve') } }) : null,
-					acts.approve === 'anyway' ? el('button', { type: 'button', class: 'btn btn-sec btn-sm cal-req-anyway', text: t('mail.res.approveAnyway'), on: { click: () => decide('approve', true) } }) : null,
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm cal-req-decline', 'data-del': 'cal-requests', 'data-del-id': b.id, text: t('mail.res.decline'), on: { click: () => decide('decline') } }),
+					acts.approve === 'approve' ? el('button', { type: 'button', class: 'btn btn-pri btn-sm cal-req-approve', 'data-del': 'cal-requests', 'data-del-id': b.id, text: t('mail.res.approve'), on: { click: () => decide('approve') } }) : null,
+					acts.approve === 'anyway' ? el('button', { type: 'button', class: 'btn btn-sec btn-sm cal-req-anyway', 'data-del': 'cal-requests', 'data-del-id': b.id, text: t('mail.res.approveAnyway'), on: { click: () => decide('approve', true) } }) : null,
 				]));
 			}
 			if (acts.cancel) {
-				card.append(el('div', { class: 'cal-answer' }, [el('button', { type: 'button', class: 'btn btn-ghost btn-sm cal-del cal-req-cancel', text: t('mail.res.cancel'), on: { click: async () => {
+				card.append(el('div', { class: 'cal-answer' }, [el('button', { type: 'button', class: 'btn btn-ghost btn-sm cal-del cal-req-cancel', 'data-del': 'cal-requests', 'data-del-id': b.id, text: t('mail.res.cancel'), on: { click: async () => {
 					busy(true);
 					const x = await call(api.cancelBooking(b.id));
 					busy(false);

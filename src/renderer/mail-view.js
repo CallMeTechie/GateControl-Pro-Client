@@ -2381,9 +2381,9 @@
 					])]),
 					f.suggestion ? el('span', { class: 'ml-sub' }, [t('mail.filing.suggestion'), ' ', el('b', { text: f.suggestion.path || f.suggestion.where || '' }), pct !== null ? ` · ${t('mail.drive.sure', { pct })}` : '']) : el('span', { class: 'ml-sub', text: t('mail.filing.noSuggestion') }),
 					el('div', { class: 'ml-att-acts' }, [
-						f.suggestion ? el('button', { type: 'button', class: 'btn btn-pri btn-sm', text: t('mail.filing.file'), on: { click: () => fileOne(f, null) } }) : null,
+						f.suggestion ? el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-del': 'mail-filing', 'data-del-id': f.id, text: t('mail.filing.file'), on: { click: () => fileOne(f, null) } }) : null,
 						el('button', { type: 'button', class: 'btn btn-sec btn-sm', text: t('mail.drive.other'), on: { click: async () => { const p = await pickDriveFolder(t('mail.drive.pickTitle')); if (p && p.folderId) fileOne(f, p.folderId); } } }),
-						el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: t('mail.filing.dismiss'), on: { click: () => dismissOne(f) } }),
+						el('button', { type: 'button', class: 'btn btn-ghost btn-sm', 'data-del': 'mail-filing', 'data-del-id': f.id, text: t('mail.filing.dismiss'), on: { click: () => dismissOne(f) } }),
 					]),
 				]));
 			}
@@ -2692,7 +2692,7 @@
 				for (const r of C[field]) {
 					chips.append(el('span', { class: 'ml-rcpt', title: r.email }, [
 						el('span', { text: MS.recipientLabel(r) }),
-						el('button', { type: 'button', class: 'ml-rcpt-x', 'aria-label': t('mail.compose.removeRecipient', { name: MS.recipientLabel(r) }), on: { click: () => { C[field] = C[field].filter((x) => x !== r); drawChips(); scheduleSave(); } } }, [icon('close', 11)]),
+						el('button', { type: 'button', class: 'ml-rcpt-x', 'data-del': `mail-${field}`, 'data-del-id': r.email || MS.recipientLabel(r), 'aria-label': t('mail.compose.removeRecipient', { name: MS.recipientLabel(r) }), on: { click: () => { C[field] = C[field].filter((x) => x !== r); drawChips(); scheduleSave(); } } }, [icon('close', 11)]),
 					]));
 				}
 			};
@@ -2754,7 +2754,7 @@
 					a.size ? el('span', { class: 'ml-sub', text: MS.bytes(a.size, lang()) }) : null,
 					// Mail 1.8 'scan': a forwarded attachment the virus scan blocks (it cannot be sent)
 					MS.attScan(a, t).chip ? scanChip(MS.attScan(a, t).chip) : null,
-					el('button', { type: 'button', class: 'ml-rcpt-x', 'aria-label': t('mail.att.remove', { name: a.name }), on: { click: () => { C.atts = C.atts.filter((x) => x !== a); renderComposeParts(); scheduleSave(); } } }, [icon('close', 11)]),
+					el('button', { type: 'button', class: 'ml-rcpt-x', 'data-del': 'mail-files', 'data-del-id': C.atts.indexOf(a), 'aria-label': t('mail.att.remove', { name: a.name }), on: { click: () => { C.atts = C.atts.filter((x) => x !== a); renderComposeParts(); scheduleSave(); } } }, [icon('close', 11)]),
 				]));
 			}
 			if (C.uploading) composeParts.atts.append(el('span', { class: 'ml-catt is-busy', text: t('mail.compose.uploadingN', { count: C.uploading }) }));
@@ -2766,7 +2766,7 @@
 				composeParts.warn.append(el('div', { class: `ml-banner${w.kind === 'too_large' ? ' is-info' : w.kind === 'attachment_blocked' ? ' is-err' : ''}` }, [
 					icon(w.kind === 'attachment_blocked' ? 'shield' : 'alert', 14),
 					el('span', { class: 'ml-grow', text: w.text || t(`mail.warn.${w.kind}`) }),
-					blockedAtt ? el('button', { type: 'button', class: 'btn btn-sec btn-xs', text: t('scan.remove'), on: { click: () => removeAtt(blockedAtt) } }) : null,
+					blockedAtt ? el('button', { type: 'button', class: 'btn btn-sec btn-xs', 'data-del': 'mail-blocked', 'data-del-id': blockedAtt.id || blockedAtt.name, text: t('scan.remove'), on: { click: () => removeAtt(blockedAtt) } }) : null,
 				]));
 			}
 			if (C.unsupported && !msBlocked(C)) C.unsupported = false;
@@ -3430,7 +3430,7 @@
 				for (const r of list()) {
 					chips.append(el('span', { class: 'ml-rcpt', title: r.email }, [
 						el('span', { text: MS.recipientLabel(r) }),
-						el('button', { type: 'button', class: 'ml-rcpt-x', 'aria-label': t('mail.compose.removeRecipient', { name: MS.recipientLabel(r) }), on: { click: () => { onChange(list().filter((x) => x !== r)); draw(); } } }, [icon('close', 11)]),
+						el('button', { type: 'button', class: 'ml-rcpt-x', 'data-del': 'mail-people', 'data-del-id': r.email || MS.recipientLabel(r), 'aria-label': t('mail.compose.removeRecipient', { name: MS.recipientLabel(r) }), on: { click: () => { onChange(list().filter((x) => x !== r)); draw(); } } }, [icon('close', 11)]),
 					]));
 				}
 			};
