@@ -198,4 +198,34 @@ test.describe('drive on demand', () => {
     const sums = (await fake(app)).received.filter((m) => m.cmd === 'deletes').map((m) => m.sum);
     expect(sums).toEqual(['sum-640', 'sum-640']);
   });
+
+  test('standing still: a Windows folder comes back, what is online only is named', async ({ launchApp, mock }, ti) => {
+    await mock.setDrive();
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    const { root, card } = await openSync(page);
+    await app.evaluate(() => {
+      const f = globalThis.__gcE2E.driveSyncFake;
+      const k = f.known.get('documents');
+      f.known.set('documents', { path: `${f.status.syncRoot}\\Meine Dateien\\Dokumente`, inDrive: true, from: k.path });
+      f.left = { count: 2, paths: ['Nur online.txt', 'Steuer\\2024.pdf'] };
+    });
+    await card.locator('.dsv-card-head .sw').click();
+    const row = root.locator('.dod-known [data-known="documents"]');
+    await expect(row.locator('.btn')).toBeEnabled();
+    await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.pushStatus({ state: 'error', errors: [{ code: 'other_account', message: 'x', at: new Date().toISOString() }] }));
+    await expect(card.locator('.dsv-pill')).not.toHaveText(/^(Aktuell|Up to date)$/);
+    const back = page.locator('[data-key="od-restore-documents"]');
+    await expect(back).toBeEnabled();
+    await page.screenshot({ path: ti.outputPath('still-karte.png') });
+    await back.click();
+    const dlg = page.locator('.dv-dlg');
+    await expect(dlg).toContainText(/Alle geladenen Dateien|All loaded files/);
+    await page.screenshot({ path: ti.outputPath('still-frage.png') });
+    await dlg.locator('[data-key="od-restore-go"]').click();
+    await expect(dlg.locator('.dod-paths li')).toHaveText(['Nur online.txt', 'Steuer\\2024.pdf']);
+    await page.screenshot({ path: ti.outputPath('still-fehlt.png') });
+    await dlg.locator('[data-key="od-left-close"]').click();
+    await expect(row.locator('.dsv-state-tx')).toHaveText(/Auf diesem PC|On this PC/);
+  });
 });

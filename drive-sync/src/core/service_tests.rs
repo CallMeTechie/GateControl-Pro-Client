@@ -806,3 +806,153 @@ fn after_an_update_from_a_version_without_owner_json() {
         svc.handle(Command::Stop).unwrap();
     }
 }
+
+/// Musik liegt im Drive, mit vier weiteren Liedern; der Ordner gehört jetzt zu einem anderen Zugang und steht still.
+fn music_of_another() -> (Ctx, u64) {
+    let c = ctx();
+    let dd = c.drive.clone();
+    c.plat.fs.set_hydrator(move |id| dd.file_data(id.node));
+    c.svc.handle(configure()).unwrap();
+    c.svc.handle(Command::Start).unwrap();
+    wait_for(|| c.svc.status().state == "idle");
+    for i in 0..4 {
+        c.plat.fs.user_write(&p(Path::new("/home/max"), &["Music", &format!("S{i}.mp3")]), format!("Lied {i}").as_bytes());
+    }
+    c.svc.handle(Command::Relocate { folder: KnownFolder::Music, name: None }).unwrap();
+    wait_for(|| c.drive.find(c.mine, "Music").is_some_and(|d| c.drive.live_children(d.id).len() == 5));
+    wait_for(|| c.svc.status().state == "idle");
+    let music = c.drive.find(c.mine, "Music").unwrap().id;
+    let (d, _) = of_somebody(2, "Kim");
+    set_up(&c, &c.svc, "https://gc.test", "anderer", &d);
+    wait_for(|| stopped_for(&c.svc).is_some());
+    c.drive.clear_calls();
+    (c, music)
+}
+
+/// Im Drive ist noch alles da, auch nach einem weiteren Start.
+fn nothing_is_missing(c: &Ctx, svc: &Arc<Service<FakePlatform>>, music: u64) {
+    for _ in 0..2 {
+        wait_for(|| svc.status().state == "idle");
+        assert!(!c.drive.calls().iter().any(|x| x == "trash") && svc.status().mass_delete.is_none());
+        assert_eq!(c.drive.live_children(music).len(), 5);
+        svc.handle(Command::Stop).unwrap();
+        svc.handle(Command::Start).unwrap();
+    }
+    svc.handle(Command::Shutdown).unwrap();
+}
+
+#[test]
+fn the_former_account_returns_while_its_folder_is_on_the_way_back() {
+    let (c, music) = music_of_another();
+    // das zweite Lied hängt, bis es weitergehen darf
+    let (at, go, n) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), AtomicUsize::new(0));
+    let (at2, go2) = (at.clone(), go.clone());
+    c.plat.fs.on_move(move |_| {
+        if n.fetch_add(1, Ordering::SeqCst) == 1 {
+            at2.store(true, Ordering::SeqCst);
+            while !go2.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        false
+    });
+    let svc = c.svc.clone();
+    let job = std::thread::spawn(move || svc.handle(Command::Restore { folder: KnownFolder::Music }));
+    wait_for(|| at.load(Ordering::SeqCst));
+    // alles antwortet sofort, und der Stand sagt, was läuft
+    set_up(&c, &c.svc, "https://gc.test", "geheim-123", &c.drive);
+    assert_eq!(c.svc.handle(Command::Start).unwrap()["state"], "restoring");
+    assert_eq!(c.svc.handle(Command::Restore { folder: KnownFolder::Music }).unwrap_err().code, "busy");
+    assert_eq!(c.svc.handle(Command::Unregister { force: true }).unwrap_err().code, "busy");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(c.drive.calls().is_empty(), "so lange fragt niemand den Server");
+    go.store(true, Ordering::SeqCst);
+    assert_eq!(job.join().unwrap().unwrap()["moved"], 5);
+    nothing_is_missing(&c, &c.svc, music);
+    assert_eq!(c.plat.fs.data(Path::new("/home/max/Music/S3.mp3")).unwrap(), b"Lied 3");
+}
+
+#[test]
+fn the_program_ends_while_a_folder_is_on_the_way_back() {
+    let (c, music) = music_of_another();
+    let n = AtomicUsize::new(0);
+    c.plat.fs.on_move(move |_| {
+        assert!(n.fetch_add(1, Ordering::SeqCst) != 2, "hier endet das Programm");
+        false
+    });
+    let svc = c.svc.clone();
+    assert!(std::thread::spawn(move || svc.handle(Command::Restore { folder: KnownFolder::Music })).join().is_err());
+    c.plat.fs.on_move(|_| false);
+    *c.server.lock().unwrap() = c.drive.clone();
+    let svc = service(&c.plat, &c.server);
+    set_up(&c, &svc, "https://gc.test", "geheim-123", &c.drive);
+    svc.handle(Command::Start).unwrap();
+    nothing_is_missing(&c, &svc, music);
+    assert!(c.plat.fs.contents().iter().filter(|d| d.starts_with(b"Lied")).count() >= 4);
+}
+
+#[test]
+fn a_copy_whose_original_stays_is_named() {
+    for still in [true, false] {
+        let (c, _) = music_of_another();
+        if !still {
+            set_up(&c, &c.svc, "https://gc.test", "geheim-123", &c.drive);
+            wait_for(|| c.svc.status().state == "idle");
+        }
+        c.plat.fs.on_move(|to| to.ends_with("S1.mp3") && to.starts_with("/home/max/Music"));
+        let e = c.svc.handle(Command::Restore { folder: KnownFolder::Music }).unwrap_err();
+        let data = e.data.unwrap();
+        assert_eq!(
+            (e.code, &data["rolledBack"], &data["left"]),
+            ("move_failed", &json!(false), &json!([Path::new("/home/max/Music").join("S1.mp3")])),
+            "{still}"
+        );
+        assert!(c.plat.fs.data(Path::new("/home/max/Music/S1.mp3")).is_some());
+        assert_eq!(c.svc.relocated(), vec!["music"]);
+        c.svc.handle(Command::Shutdown).unwrap();
+    }
+}
+
+#[test]
+fn a_windows_folder_comes_back_while_the_folder_stands_still() {
+    for other in [true, false] {
+        let c = ctx();
+        let dd = c.drive.clone();
+        c.plat.fs.set_hydrator(move |id| dd.file_data(id.node));
+        for i in 0..5 {
+            c.drive.add_file(c.mine, &format!("Alt {i}.txt"), b"alt");
+        }
+        c.svc.handle(configure()).unwrap();
+        c.svc.handle(Command::Start).unwrap();
+        wait_for(|| c.svc.status().state == "idle");
+        c.svc.handle(Command::Relocate { folder: KnownFolder::Music, name: None }).unwrap();
+        wait_for(|| c.drive.find(c.mine, "Music").is_some_and(|d| c.drive.find(d.id, "Lied.mp3").is_some()));
+        let music = c.drive.find(c.mine, "Music").unwrap().id;
+        c.drive.add_file(music, "Online.mp3", b"nur online");
+        c.svc.handle(Command::SyncNow).unwrap();
+        let online = p(&c.plat.root, &["Meine Dateien", "Music", "Online.mp3"]);
+        wait_for(|| c.plat.fs.get(&online).is_some());
+        wait_for(|| c.svc.status().state == "idle");
+
+        let (d, _) = of_somebody(if other { 2 } else { 1 }, if other { "Kim" } else { "Max" });
+        let code = if other { "other_account" } else { "server_reset" };
+        set_up(&c, &c.svc, "https://gc.test", "anderer", &d);
+        wait_for(|| stopped_for(&c.svc).as_deref() == Some(code));
+        assert_eq!(c.svc.handle(Command::Unregister { force: true }).unwrap_err().code, "relocated");
+        let r = c.svc.handle(Command::Restore { folder: KnownFolder::Music }).unwrap();
+        assert_eq!(r["left"], json!({ "count": 1, "paths": ["Online.mp3"] }), "{code}");
+        let home = PathBuf::from("/home/max/Music");
+        assert_eq!(c.plat.known.get(KnownFolder::Music).unwrap(), home);
+        assert_eq!(c.plat.fs.data(&home.join("Lied.mp3")).unwrap(), b"la la la");
+        assert!(c.plat.fs.get(&online).is_some() && !wrote(&d) && c.svc.relocated().is_empty());
+
+        // der frühere Zugang kommt zurück: in seinem Drive fehlt nichts
+        c.drive.clear_calls();
+        set_up(&c, &c.svc, "https://gc.test", "geheim-123", &c.drive);
+        wait_for(|| c.svc.status().state == "idle");
+        wait_for(|| c.plat.fs.get(&p(&c.plat.root, &["Meine Dateien", "Music", "Lied.mp3"])).is_some());
+        assert_eq!(c.drive.live_children(music).len(), 2);
+        assert!(!c.drive.calls().iter().any(|x| x == "trash") && c.svc.status().mass_delete.is_none());
+        c.svc.handle(Command::Unregister { force: false }).unwrap();
+    }
+}

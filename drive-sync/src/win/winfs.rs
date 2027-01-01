@@ -315,11 +315,8 @@ impl LocalFs for WinFs {
                     let _ = if to.is_dir() { std::fs::remove_dir_all(to) } else { std::fs::remove_file(to) };
                     return Err(e);
                 }
-                if from.is_dir() {
-                    std::fs::remove_dir_all(from)
-                } else {
-                    std::fs::remove_file(from)
-                }
+                let gone = if from.is_dir() { std::fs::remove_dir_all(from) } else { std::fs::remove_file(from) };
+                gone.map_err(|e| io::Error::new(e.kind(), CopyStays(e)))
             }
             r => r,
         }

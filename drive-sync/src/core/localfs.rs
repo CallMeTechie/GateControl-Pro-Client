@@ -57,6 +57,24 @@ pub struct PlaceholderMeta {
     pub ctime_ms: i64,
 }
 
+/// Auf ein anderes Laufwerk verschoben: Am neuen Ort liegt alles, das Original ging aber nicht (ganz) weg.
+#[derive(Debug)]
+pub struct CopyStays(pub io::Error);
+
+impl std::fmt::Display for CopyStays {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "kopiert, aber das Original ging nicht ganz weg: {}", self.0)
+    }
+}
+
+impl std::error::Error for CopyStays {}
+
+impl CopyStays {
+    pub fn is(e: &io::Error) -> bool {
+        e.get_ref().is_some_and(|x| x.is::<CopyStays>())
+    }
+}
+
 pub trait LocalFs: Send + Sync {
     /// `None`, wenn es den Pfad nicht gibt.
     fn stat(&self, path: &Path) -> io::Result<Option<LocalEntry>>;
@@ -89,7 +107,7 @@ pub trait LocalFs: Send + Sync {
     }
     /// Datei oder Ordner verschieben – auch auf ein anderes Laufwerk (dann
     /// kopieren, und das Original erst löschen, wenn alles kopiert ist). Ziel
-    /// darf nicht existieren.
+    /// darf nicht existieren. Bleibt dabei vom Original etwas liegen: `CopyStays`.
     fn move_path(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.rename(from, to)
     }

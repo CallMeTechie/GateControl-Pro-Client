@@ -530,8 +530,21 @@
 		return { chip: SCAN.chip(scan, t), blocked, warn: SCAN.isWarning(scan), reason: blocked ? SCAN.reason(scan, t) : null };
 	}
 
+	/** Mail 1.20.1: the mail an attachment came from was deleted, so it cannot be sent. */
+	function goneText(name, t) {
+		return name ? t('mail.err.attachment_gone', { name }) : t('mail.err.attachment_gone_one');
+	}
+
+	/** Sending refused because the virus scan blocks an attachment: why, and that the mail can go without it. */
+	function blockedAsk(name, scan, t) {
+		const kind = SCAN && scan ? (SCAN.chip(scan, t) || {}).kind : null;
+		const why = { malware: 'Malware', removed: 'Malware', unscannable: 'Unscannable', checking: 'Checking' }[kind] || '';
+		return t(`mail.compose.blockedAsk${why}`, { name });
+	}
+
 	/** The text of a failed outbox entry (`error`: a code, e.g. Mail 1.8 attachment_blocked, or the server's text). */
-	function outboxError(error, t) {
+	function outboxError(error, t, name = null) {
+		if (error === 'attachment_gone') return goneText(name, t);
 		const scanText = SCAN ? SCAN.refusalText({ code: error }, t) : null;
 		return scanText || str(error);
 	}
@@ -1761,6 +1774,7 @@
 		// Mail 1.9.0: which kind of „not supported“, a booking in the past, the rules a refusal names
 		if (code === 'not_supported' && NOT_SUPPORTED_KEYS[d.what]) return t(`mail.err.${NOT_SUPPORTED_KEYS[d.what]}`);
 		if (code === 'invalid' && d.reason === 'past') return t('mail.err.past');
+		if (code === 'attachment_gone') return goneText(str(r.name || d.name), t);
 		const key = ERR_KEYS[code] || (/^http_5/.test(code) ? 'offline' : 'failed');
 		let base = t(`mail.err.${key}`);
 		if (code === 'rule_violation' && Array.isArray(d.violations) && d.violations.length) base = `${base} (${d.violations.map((v) => ruleText(v, t)).join(', ')})`;
@@ -1837,6 +1851,8 @@
 		participants,
 		fromSender,
 		contactOf,
+		blockedAsk,
+		goneText,
 		errorText,
 		// Phase 2: calendar
 		WEEKDAYS,

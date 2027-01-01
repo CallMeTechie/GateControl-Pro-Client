@@ -289,14 +289,24 @@
 			dlg.foot.append(el('span', { class: 'dv-grow' }), el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.cancel'), on: { click: () => dlg.close() } }), go);
 		}
 
+		function leftDialog(k, left) {
+			const dlg = openDialog({ title: t('drive.od.restore.leftTitle', { name: k.label }), host, closeLabel: t('drive.close') });
+			dlg.body.append(
+				el('p', { class: 'dv-p', text: OS.plural(t, 'drive.od.restore.left', left.count) }),
+				el('ul', { class: 'dod-list dod-paths' }, [...left.paths.map((p) => el('li', { text: p })), left.count > left.paths.length ? el('li', { text: '…' }) : null]),
+			);
+			dlg.foot.append(el('span', { class: 'dv-grow' }), el('button', { type: 'button', class: 'btn btn-sec', 'data-key': 'od-left-close', text: t('drive.close'), on: { click: () => dlg.close() } }));
+		}
+
 		function restoreDialog(k) {
 			const dlg = openDialog({ title: t('drive.od.restore.title', { name: k.label }), host, closeLabel: t('drive.close') });
 			const to = k.from || t('drive.od.restore.defaultPlace');
+			const still = OS.stands(st); // nothing can be loaded then: what is here comes back
 			dlg.body.append(
-				el('p', { class: 'dv-p', text: t('drive.od.restore.text', { to }) }),
+				el('p', { class: 'dv-p', text: t(still ? 'drive.od.restore.textLoaded' : 'drive.od.restore.text', { to }) }),
 				el('ul', { class: 'dod-list' }, [
-					el('li', { text: t('drive.od.restore.point1') }),
-					el('li', { text: t('drive.od.restore.point2') }),
+					el('li', { text: t(still ? 'drive.od.restore.pointOnline' : 'drive.od.restore.point1') }),
+					el('li', { text: t(still ? 'drive.od.restore.pointKept' : 'drive.od.restore.point2') }),
 				]),
 			);
 			const go = el('button', { type: 'button', class: 'btn btn-pri', 'data-key': 'od-restore-go', text: t('drive.od.restore.confirm') });
@@ -305,6 +315,8 @@
 				const r = await call(() => api.restore(k.key), 'drive.od.done.restoredFolder');
 				if (r) loadKnown();
 				loadUsage();
+				const left = OS.leftBehind(r);
+				if (left) leftDialog(k, left);
 			});
 			dlg.foot.append(el('span', { class: 'dv-grow' }), el('button', { type: 'button', class: 'btn btn-sec', text: t('drive.cancel'), on: { click: () => dlg.close() } }), go);
 		}

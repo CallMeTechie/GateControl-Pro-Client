@@ -30,6 +30,19 @@
 	// the folder stands still until the person decides; off and on again is the way out
 	const STANDS = ['other_account', 'server_reset'];
 
+	/** … is it so now? */
+	function stands(s) {
+		const errs = s && s.state === 'error' && Array.isArray(s.errors) ? s.errors : [];
+		return errs.some((e) => e && STANDS.includes(e.code));
+	}
+
+	/** What stayed in Drive when a Windows folder came back while it stands still → { count, paths } or null. */
+	function leftBehind(r) {
+		const l = r && r.result && r.result.left;
+		const count = num(l && l.count);
+		return count > 0 ? { count, paths: (Array.isArray(l.paths) ? l.paths : []).slice(0, 20).map(str) } : null;
+	}
+
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
 	const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 	const localeTag = (l) => (l === 'en' ? 'en-GB' : 'de-DE');
@@ -92,6 +105,8 @@
 			switch (st.state) {
 				case 'starting': out.cls = 'run'; out.text = t('drive.od.state.starting'); break;
 				case 'syncing': out.cls = 'run'; out.text = t('drive.od.state.syncing'); break;
+				case 'restoring':
+				case 'relocating': out.cls = 'run'; out.text = t(`drive.od.state.${st.state}`); break;
 				case 'paused': out.cls = 'pause'; out.text = t('drive.od.state.paused'); break;
 				case 'offline': out.cls = 'warn'; out.text = t('drive.od.state.offline'); break;
 				case 'error':
@@ -206,7 +221,7 @@
 				inDrive,
 				lock,
 				canMove: !inDrive && !lock,
-				canRestore: inDrive && (!lock || lock === 'w2'),
+				canRestore: inDrive && (!lock || lock === 'w2' || (lock === 'off' && st.enabled && stands(st))), // standing still: what is loaded comes back
 				working: !!(st && st.busy && st.busy.folder === key),
 			};
 		}).filter(Boolean);
@@ -232,6 +247,9 @@
 			const n = num(r && r.data && r.data.count);
 			return plural(t, 'drive.od.err.unsynced', n || 1);
 		}
+		// not everything is back where it was: say where it lies
+		const left = r && r.data && Array.isArray(r.data.left) ? r.data.left.map(str).filter(Boolean) : [];
+		if ((code === 'move_failed' || code === 'set_failed') && left.length) return t('drive.od.err.leftAt', { paths: left.slice(0, 3).join(', ') + (left.length > 3 ? ' …' : '') });
 		if (code === 'network') return t('drive.od.err.offline');
 		if (ERRORS.includes(code)) return t(`drive.od.err.${code}`);
 		return t('drive.od.err.generic', { code: code || '?' });
@@ -244,6 +262,9 @@
 	}
 
 	return {
+		stands,
+		leftBehind,
+		plural,
 		KNOWN,
 		formatBytes,
 		reasonText,

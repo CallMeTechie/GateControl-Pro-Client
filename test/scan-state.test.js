@@ -154,6 +154,14 @@ describe('Mail 1.8', () => {
     assert.equal(MS.errorText({ code: 'busy' }, t, 'de'), 'mail.err.busy');
     assert.equal(MS.outboxError('attachment_blocked', t), 'scan.attachmentBlocked');
     assert.equal(MS.outboxError('SMTP 550', t), 'SMTP 550');
+    // sending refused: the reason the scan gave, never a made-up one
+    const why = (scan) => MS.blockedAsk('a.pdf', scan, t).replace('(name=a.pdf)', '');
+    assert.deepEqual([INFECTED, { state: 'unscannable', blocked: true }, { state: 'pending', blocked: true }, { state: 'unchecked', blocked: true }, null, undefined].map(why),
+      ['mail.compose.blockedAskMalware', 'mail.compose.blockedAskUnscannable', 'mail.compose.blockedAskChecking', 'mail.compose.blockedAsk', 'mail.compose.blockedAsk', 'mail.compose.blockedAsk']);
+    for (const l of ['de', 'en']) for (const k of ['', 'Malware', 'Unscannable', 'Checking']) assert.match(require(`../src/i18n/${l}.json`).mail.compose[`blockedAsk${k}`], /\{\{name\}\}/);
+    // Mail 1.20.1: the mail of the attachment was deleted
+    assert.deepEqual([{ code: 'attachment_gone', detail: { name: 'a.pdf', attachmentId: 9 } }, { code: 'attachment_gone' }].map((r) => MS.errorText(r, t, 'de')), ['mail.err.attachment_gone(name=a.pdf)', 'mail.err.attachment_gone_one']);
+    assert.deepEqual([MS.outboxError('attachment_gone', t, 'a.pdf'), MS.outboxError('attachment_gone', t)], ['mail.err.attachment_gone(name=a.pdf)', 'mail.err.attachment_gone_one']);
   });
 });
 

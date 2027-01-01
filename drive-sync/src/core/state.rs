@@ -176,6 +176,13 @@ impl State {
         self.by_id.values()
     }
 
+    /// Was unter diesem Ordner bekannt ist, vergessen: Fehlt es hier, gilt es dann nicht als gelöscht.
+    pub fn forget_below(&mut self, id: u64) {
+        for c in self.children_of(id).iter().map(|e| e.id).collect::<Vec<_>>() {
+            self.remove(c);
+        }
+    }
+
     pub fn files(&self) -> usize {
         self.by_id.values().filter(|e| !e.is_dir).count()
     }

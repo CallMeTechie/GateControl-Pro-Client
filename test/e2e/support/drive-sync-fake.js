@@ -82,7 +82,7 @@ function createDriveSyncFake({ dir }) {
         fake.send({ event: 'progress', op: 'restore', folder: msg.folder, phase: 'load', done: 2, total: 5 });
         setTimeout(() => {
           fake.known.set(key, { path: k.from, inDrive: false, from: null });
-          reply({ folder: msg.folder, from: k.path, to: k.from, moved: 3 });
+          reply({ folder: msg.folder, from: k.path, to: k.from, moved: 3, ...(fake.left ? { left: fake.left } : {}) });
         }, 300);
         return undefined;
       }

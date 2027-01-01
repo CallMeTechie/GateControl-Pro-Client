@@ -2326,6 +2326,8 @@
           "other": "Loading {{count}} files"
         },
         "locked": "Stopped by Drive: unusual changes",
+        "restoring": "A Windows folder is being put back …",
+        "relocating": "A Windows folder is being moved into Drive …",
         "suspect": "Unusual changes – please decide"
       },
       "busy": {
@@ -2366,7 +2368,7 @@
       },
       "stands": {
         "other_account": "Nothing is uploaded or removed. Switch the folder off and on again here, then it starts anew with the current sign-in. The files stay on this PC.",
-        "relocated": "Nothing is uploaded or removed. You can go on using loaded files. Switching off only works once no Windows folder lies in Drive any more.",
+        "relocated": "Nothing is uploaded or removed. Move the Windows folders back first, then you can switch the folder off and on again here.",
         "server_reset": "Nothing is uploaded or removed. Switch the folder off and on again here, then it uploads the files of this PC again, even those that had been deleted in Drive."
       },
       "told": {
@@ -2423,6 +2425,14 @@
         "confirm": "Move"
       },
       "restore": {
+        "textLoaded": "All loaded files go back to {{to}}. Windows then shows the folder there again.",
+        "pointOnline": "Files that are online only cannot be loaded right now. They stay in Drive and are named afterwards.",
+        "pointKept": "Nothing is deleted, neither here nor in Drive.",
+        "leftTitle": "{{name}} is back",
+        "left": {
+          "one": "1 file is online only and therefore missing here:",
+          "other": "{{count}} files are online only and therefore missing here:"
+        },
         "title": "Put {{name}} back?",
         "text": "All files are loaded completely and moved back to {{to}}. Windows shows the folder there again afterwards.",
         "point1": "The copy in Drive stays (online only) – nothing is deleted in Drive.",
@@ -2450,6 +2460,7 @@
         "not_restored": "Not everything could be restored.",
         "not_relocated": "The folder does not lie in Drive",
         "move_failed": "A file could not be moved (open?) – everything is back where it was",
+        "leftAt": "Not everything could be moved. Nothing is deleted, but a part now lies here: {{paths}}",
         "set_failed": "Windows did not accept the new place – everything is back where it was",
         "hydrate_failed": "A file could not be loaded – nothing was put back",
         "revert_failed": "A file could not be converted – nothing was put back",
@@ -4129,6 +4140,13 @@
       "back": "Back in the drafts"
     },
     "compose": {
+      "goneAsk": "The attachment “{{name}}” is no longer there because its mail was deleted. You can send the mail without it, or cancel and attach it again.",
+      "blockedAsk": "The attachment “{{name}}” is blocked. You can send the mail without it, or cancel.",
+      "blockedAskMalware": "The attachment “{{name}}” is blocked because it contains malware. You can send the mail without it, or cancel.",
+      "blockedAskUnscannable": "The attachment “{{name}}” is blocked because it could not be checked for viruses. You can send the mail without it, or cancel.",
+      "blockedAskChecking": "The attachment “{{name}}” is still being checked for viruses. You can send the mail without it, or cancel and try again in a moment.",
+      "sendWithout": "Send without attachment",
+      "goneTitle": "An attachment is missing",
       "new": "New mail",
       "reply": "Reply",
       "replyAll": "Reply all",
@@ -4302,6 +4320,8 @@
       "confirmDeleteHint": "For the quick actions and for several mails. Off: you can click “Undo” for a moment. Mails in the trash always ask."
     },
     "err": {
+      "attachment_gone": "The attachment “{{name}}” is no longer there because its mail was deleted. Remove it and send again.",
+      "attachment_gone_one": "An attachment is no longer there because its mail was deleted. Remove it and send again.",
       "disk_full": "There is no free space left on this PC.",
       "file_access": "The file on this PC could not be read or written.",
       "offline": "The server cannot be reached right now.",

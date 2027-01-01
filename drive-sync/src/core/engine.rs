@@ -506,6 +506,11 @@ impl Engine {
         ApiError::new(Some(409), "server_reset", "Der Server kennt den bisherigen Inhalt nicht – nichts wird hochgeladen oder entfernt")
     }
 
+    /// Der Server kennt nicht, was hier liegt: Es steht still, bis die Person etwas ändert.
+    pub fn stands(&self) -> bool {
+        self.reset
+    }
+
     pub fn checked(&self) -> bool {
         self.checked
     }
@@ -2032,9 +2037,7 @@ impl Engine {
     /// Abgleich legt sie wieder als Platzhalter an, statt sie als „offline
     /// gelöscht“ zu behandeln).
     pub fn forget_below(&mut self, id: u64) {
-        for c in self.state.children_of(id).iter().map(|e| e.id).collect::<Vec<_>>() {
-            self.state.remove(c);
-        }
+        self.state.forget_below(id);
         self.needs_full = true;
     }
 

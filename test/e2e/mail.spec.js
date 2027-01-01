@@ -391,6 +391,42 @@ test.describe('mail', () => {
     await expect(undo).toBeHidden();
   });
 
+  test('an attachment whose mail was deleted: said with its name, taken out, sent without it', async ({ launchApp, mock }, testInfo) => {
+    const m = await mock.setMail();
+    const { page, answerOpenDialogs } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await page.evaluate(() => window.gatecontrol.locale.set('de'));
+    const root = await openMail(page);
+    await root.locator('.ml-new').click();
+    await root.locator('.ml-rcpt-in').first().fill('tim@firma.de,');
+    await root.locator('.ml-subj-in').fill('Rechnung');
+    const file = testInfo.outputPath('Rechnung.pdf');
+    require('fs').writeFileSync(file, '%PDF-1.4 Rechnung');
+    await answerOpenDialogs([file]);
+    await root.locator('.ml-read-bar .btn-sec').first().click();
+    await page.locator('.ml-menu-item').first().click();
+    const draft = () => [...m.srv.state.drafts.values()].pop();
+    await expect.poll(() => (draft() ? draft().attachments.length : 0)).toBe(1);
+    const refuse = (code, scan = null) => { m.srv.state.fail['POST drafts/:id/send'] = { status: 409, code, extra: { attachmentId: draft().attachments[0].id, name: 'Rechnung.pdf', ...(scan ? { scan } : {}) } }; };
+    const dlg = page.locator('.ml-dlg');
+    // one the virus scan blocks is asked about in the same way; „Abbrechen“ leaves everything as it is
+    refuse('attachment_blocked', { state: 'unscannable', blocked: true });
+    await root.locator('.ml-split .btn-pri').first().click();
+    await expect(dlg).toContainText('Der Anhang „Rechnung.pdf“ ist gesperrt, weil er nicht auf Viren geprüft werden konnte. Du kannst die Mail ohne ihn senden oder abbrechen.');
+    await page.screenshot({ path: testInfo.outputPath('anhang-gesperrt.png') });
+    await dlg.getByRole('button', { name: 'Abbrechen' }).click();
+    expect([draft().attachments.length, m.srv.state.outbox.size]).toEqual([1, 0]);
+    refuse('attachment_gone');
+    await root.locator('.ml-split .btn-pri').first().click();
+    await expect(dlg).toContainText('Der Anhang „Rechnung.pdf“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Du kannst die Mail ohne ihn senden oder abbrechen und ihn neu anhängen.');
+    await page.screenshot({ path: testInfo.outputPath('anhang-weg.png') });
+    expect(m.srv.state.outbox.size).toBe(0);
+    delete m.srv.state.fail['POST drafts/:id/send'];
+    await dlg.getByRole('button', { name: 'Ohne Anhang senden' }).click();
+    await expect.poll(() => m.srv.state.outbox.size).toBe(1);
+    expect(draft().attachments).toEqual([]);
+  });
+
   test('Microsoft account: a file of this PC blocks sending with a hint; a body not on the server yet', async ({ launchApp, mock }, testInfo) => {
     const m = await mock.setMail();
     const { page, answerOpenDialogs } = await launchApp();
