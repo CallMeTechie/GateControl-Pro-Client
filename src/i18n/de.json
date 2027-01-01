@@ -137,6 +137,44 @@
     "reconnectFailed": "Reconnect fehlgeschlagen — bitte manuell neu verbinden"
   },
   "ui": {
+    "redirect": {
+      "title": "Der Server leitet auf eine andere Adresse um",
+      "text": "Er verweist auf {{address}}. Die App folgt dem nicht, deshalb kommen keine Daten vom Server. Gehört die Adresse zu deinem Server, trag sie in den Einstellungen ein.",
+      "open": "Server-Einstellungen"
+    },
+    "unsent": {
+      "title": "Nicht mehr gesendet",
+      "askTitle": "Noch nicht gesendet",
+      "ask": "{{what}}. Nicht sicher ist, ob das zum neuen Zugang gehört. Du kannst es auf der Übersicht ansehen.",
+      "question": "{{what}}. Gehört das zu dir?",
+      "names": "Gespeichert wurde es für {{was}}. Angemeldet ist jetzt {{now}}.",
+      "installation": "Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt.",
+      "number": "Auf dem Server gibt es zwei Konten mit diesem Namen, oder deins hat eine neue Nummer bekommen.",
+      "quit": "Beendest du GateControl, bevor du antwortest, werden sie nicht mehr hochgeladen.",
+      "hint": "Nicht sicher ist, ob das zum neuen Zugang gehört. Bis zu deiner Antwort geht nichts hinaus.",
+      "view": "Ansehen",
+      "ok": "OK",
+      "failed": "Deine Antwort ist nicht angekommen",
+      "failedText": "Ohne Verbindung zum Server lässt sich nicht prüfen, wem es gehört. Es geht nichts hinaus, und die Frage bleibt auf der Übersicht stehen.",
+      "dropped": "„Nicht senden“ löscht sie von diesem Gerät.",
+      "askDrive": "{{what}}. Nicht sicher ist, ob das zum neuen Zugang gehört. Du kannst es auf der Übersicht ansehen. Beendest du GateControl vorher, werden sie nicht mehr hochgeladen.",
+      "unknown": "Für wen es gespeichert wurde, ist nicht bekannt.",
+      "send": "Weiter senden",
+      "drop": "Nicht senden",
+      "later": "Später",
+      "wait": {
+        "notesOne": "1 Änderung an Einkaufslisten oder Terminen wartet",
+        "notes": "{{n}} Änderungen an Einkaufslisten oder Terminen warten",
+        "driveOne": "1 Datei für Drive wartet",
+        "drive": "{{n}} Dateien für Drive warten"
+      },
+      "chatsOne": "1 Chat-Nachricht wurde nicht gesendet, weil ein anderer Zugang eingerichtet wurde.",
+      "chats": "{{n}} Chat-Nachrichten wurden nicht gesendet, weil ein anderer Zugang eingerichtet wurde.",
+      "notesOne": "1 Änderung an Einkaufslisten oder Terminen wurde nicht gesendet, weil ein anderer Zugang eingerichtet wurde.",
+      "notes": "{{n}} Änderungen an Einkaufslisten oder Terminen wurden nicht gesendet, weil ein anderer Zugang eingerichtet wurde.",
+      "driveOne": "1 Datei wurde nicht in Drive hochgeladen, weil ein anderer Zugang eingerichtet wurde. Sie liegt weiter auf diesem PC.",
+      "drive": "{{n}} Dateien wurden nicht in Drive hochgeladen, weil ein anderer Zugang eingerichtet wurde. Sie liegen weiter auf diesem PC."
+    },
     "open": {
       "copyTitle": "Nur zum Ansehen",
       "copy": "Diese Kopie ist nur zum Ansehen. Zum Bearbeiten nimm „Speichern unter“.",
@@ -2032,6 +2070,26 @@
       "resume": "Fortsetzen",
       "openLocal": "Im Explorer öffnen",
       "remove": "Entfernen",
+      "stopped": {
+        "title": "Ordner wird nicht mehr gesichert",
+        "other_server": "„{{name}}“ gehört zu einem anderen Server und wird seit dem Wechsel nicht gesichert.",
+        "other_person": "„{{name}}“ gehört einer anderen Person. Angemeldet ist jetzt {{person}}. Der Ordner wird nicht gesichert.",
+        "other_person_unknown": "„{{name}}“ gehört einer anderen Person und wird nicht gesichert.",
+        "moved_area": "„{{name}}“ liegt in Drive jetzt in „{{area}}“. Der Ordner wird erst weiter gesichert, wenn du es in Drive unter „Ordner sichern“ bestätigst.",
+        "unsure": "Bei „{{name}}“ ist nicht sicher, ob der Ordner zum neuen Zugang gehört. Bestätige es in Drive unter „Ordner sichern“."
+      },
+      "moved": {
+        "title": "„{{name}}“ liegt jetzt in „{{area}}“",
+        "text": "Der Ordner wurde in Drive in einen anderen Bereich verschoben. Alle dort sehen die Dateien. Weiter sichern?"
+      },
+      "again": {
+        "title": "„{{name}}“ weiter sichern?",
+        "text": "Der Ordner steht still, seit dieser PC einen neuen Zugang hat. Ist es deine Sicherung, geht es dort weiter. Gleiche Dateien werden nicht noch einmal hochgeladen, gelöscht wird nichts.",
+        "textNumber": "Auf dem Server gibt es zwei Konten mit diesem Namen, oder deins hat eine neue Nummer bekommen. Ist es deine Sicherung, geht es dort weiter. Gleiche Dateien werden nicht noch einmal hochgeladen, gelöscht wird nichts.",
+        "textServer": "Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt. Ist es deine Sicherung, geht es dort weiter. Gleiche Dateien werden nicht noch einmal hochgeladen, gelöscht wird nichts.",
+        "go": "Weiter sichern",
+        "other": "In Drive gibt es diesen Ordner für deinen Zugang nicht. Entferne ihn hier und füge ihn neu hinzu."
+      },
       "removeTitle": "„{{name}}“ nicht mehr sichern?",
       "removeText": "Der Ordner wird nicht mehr gesichert. Es wird nichts gelöscht – weder auf diesem PC noch im Drive ({{target}}).",
       "removeTextSync": "Der Ordner wird nicht mehr abgeglichen. Es wird nichts gelöscht – weder auf diesem PC noch im Drive ({{target}}).",
@@ -2052,6 +2110,10 @@
         "unavailable": "Drive ist nicht verfügbar",
         "not_home": "nicht im Heimnetz",
         "no_vpn": "VPN nicht verbunden",
+        "other_person": "gehört einer anderen Person, angemeldet ist {{person}}",
+        "other_person_unknown": "gehört einer anderen Person",
+        "unsure": "nicht sicher, ob er zum neuen Zugang gehört",
+        "moved_area": "liegt in Drive jetzt in einem anderen Bereich",
         "other_server": "gehört zu einem anderen Server",
         "folder_missing": "Ordner auf dem PC nicht gefunden",
         "target_gone": "Drive-Ordner gibt es nicht mehr",
@@ -2304,6 +2366,7 @@
       },
       "stands": {
         "other_account": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann beginnt er mit dem jetzigen Zugang neu. Die Dateien bleiben auf diesem PC.",
+        "relocated": "Nichts wird hochgeladen oder entfernt. Geladene Dateien kannst du weiter benutzen. Ausschalten geht erst, wenn kein Windows-Ordner mehr im Drive liegt.",
         "server_reset": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann lädt er die Dateien dieses PCs neu hoch, auch solche, die in Drive schon gelöscht waren."
       },
       "told": {
@@ -5910,6 +5973,12 @@
     }
   },
   "remoteHost": {
+    "switchedOffNoAnswer": "Der Server hat nicht gesagt, wer jetzt angemeldet ist.",
+    "switchedOffTitle": "Fernzugriff ist aus",
+    "switchedOffBoth": "„Remote Desktop erlauben“ und „Bildschirm teilen“ sind aus, weil ein neuer Zugang eingerichtet wurde. Du kannst sie in den Einstellungen wieder einschalten.",
+    "switchedOffRdp": "„Remote Desktop erlauben“ ist aus, weil ein neuer Zugang eingerichtet wurde. Du kannst es in den Einstellungen wieder einschalten.",
+    "switchedOffScreen": "„Bildschirm teilen“ ist aus, weil ein neuer Zugang eingerichtet wurde. Du kannst es in den Einstellungen wieder einschalten.",
+    "stillOpen": "Port 3389 ließ sich nach einer Sitzung noch nicht schließen. GateControl versucht es weiter.",
     "enableRdp": "In Windows einschalten",
     "codeTitle": "Code für den Zugriff",
     "codeHint": "Gilt einmal, bis {{ time }}. Nach jeder Sitzung gibt es einen neuen.",

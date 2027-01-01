@@ -90,6 +90,8 @@ function registerProIpc(ipcMain, ctx) {
     // disconnect and connect as one: who disconnects meanwhile wins
     'tunnel:status': () => ctx.connectionState(),
     'tunnel:reconnect': () => ctx.restartTunnel(),
+    // what waits for an answer after a new access: the question, as from its notification
+    'unsent:show': () => ctx.showUnsent(),
     // Renderer expects the raw server answer (vpnDns) and combines it with
     // dns:check-system itself.
     'dns:leak-test': () => apiClient?.dnsCheck(),

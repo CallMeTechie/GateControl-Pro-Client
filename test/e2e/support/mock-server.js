@@ -220,6 +220,9 @@ async function startMockServer() {
     return entry;
   }
 
+  const tokens = new Set([API_TOKEN]); // the devices set up at this server
+  let person = null; // who is signed in, for GET me/profile
+  let redirect = null; // the address it sends every request of the app to
   const server = https.createServer({ cert, key }, (req, res) => {
     const url = new URL(req.url, 'https://127.0.0.1');
     const chunks = [];
@@ -266,10 +269,11 @@ async function startMockServer() {
       }
 
       if (!url.pathname.startsWith('/api/v1/client/')) return json(404, { ok: false });
+      if (redirect) return json(302, { ok: false }, { Location: `${redirect}${url.pathname}` });
       const route = url.pathname.slice('/api/v1/client/'.length);
 
       if (route === 'actions' || route.startsWith('actions/')) {
-        if (req.headers['x-api-token'] !== API_TOKEN) return json(401, { ok: false, error: 'unauthorized' });
+        if (!tokens.has(req.headers['x-api-token'])) return json(401, { ok: false, error: 'unauthorized' });
         if (!actions) return json(404, { ok: false, error: 'not_found' });
         if (route === 'actions' && req.method === 'GET') {
           // `listDelay` (ms): the list comes late (while the dialog is used)
@@ -295,7 +299,7 @@ async function startMockServer() {
       if (route === 'config/check' && config) return json(200, url.searchParams.get('hash') === 'e2e-new' ? { ok: true, updated: false } : { ok: true, updated: true, config, hash: 'e2e-new' });
 
       if (route === 'push' || route.startsWith('push/')) {
-        if (req.headers['x-api-token'] !== API_TOKEN) return json(401, { ok: false, error: 'unauthorized' });
+        if (!tokens.has(req.headers['x-api-token'])) return json(401, { ok: false, error: 'unauthorized' });
         if (!push) return json(404, { ok: false, error: 'not_found' });
         if (route === 'push' && req.method === 'GET') {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -363,7 +367,7 @@ async function startMockServer() {
       if (route === 'enroll') {
         return json(200, { ok: true, token: API_TOKEN, peerId: PEER_ID, config: null });
       }
-      if (req.headers['x-api-token'] !== API_TOKEN) return json(401, { ok: false, error: 'unauthorized' });
+      if (!tokens.has(req.headers['x-api-token'])) return json(401, { ok: false, error: 'unauthorized' });
 
       // Medien (plugin gatecontrol-medien, app API v1): the sources from the server; the plugin list names it beside
       // every other plugin that is set.
@@ -376,6 +380,8 @@ async function startMockServer() {
       }
 
       // Meine Orte (GateControl 1.299): the profile's places and the address search; an older server: 404.
+      // who is signed in (setPerson), for what goes on only with the same person
+      if (req.method === 'GET' && route === 'me/profile' && person) return json(200, { ok: true, user: person });
       if (route.startsWith('me/profile/places') || route.startsWith('me/places/')) {
         if (places && places.handle(req, res, raw)) return undefined;
         return json(404, { ok: false, error: 'Not found' });
@@ -552,6 +558,12 @@ async function startMockServer() {
     token: API_TOKEN,
     peerId: PEER_ID,
     requests,
+    /** One more device token, as after setting this PC up anew. */
+    addToken(token) { tokens.add(token); },
+    /** GET me/profile names this person: { id, name } (null: an older server, 404). */
+    setPerson(p) { person = p; },
+    /** The server sends the app to another address from now on (null: answers itself again). */
+    setRedirect(origin) { redirect = origin; },
     setUpdate(offer) { update = offer; },
     /** The admin has changed the configuration: another address of this device. */
     setPeerEnabled(on) { peerEnabled = on; },

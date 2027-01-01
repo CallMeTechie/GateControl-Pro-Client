@@ -27,6 +27,7 @@
 
 const path = require('path');
 const { fileURLToPath, pathToFileURL } = require('url');
+const { accessOf } = require('./access');
 const { setupFiles } = require('./terminal-files');
 const { guardIpc } = require('@gatecontrol/client-core/src/ipc/sender');
 
@@ -111,9 +112,9 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain:
   const toMain = (ch, payload) => { const w = getMainWindow(); if (w && !w.isDestroyed?.()) w.webContents.send(ch, payload); };
 
   const rf = remoteFiles || (core.RemoteFiles && dialog ? new core.RemoteFiles({ apiClient, userFiles, log }) : null);
-  const serverKey = () => `${store.get('server.url', '')}\n${store.get('server.apiKey', '')}`;
+  const serverKey = () => accessOf(store);
   // the client is set up right after the settings are saved: a tab belongs to both
-  const who = () => [serverKey(), apiClient && apiClient.serverUrl, apiClient && apiClient.apiKey].join('\n');
+  const who = () => [serverKey(), apiClient && (apiClient.scopeUrl || apiClient.serverUrl), apiClient && apiClient.apiKey].join('\n');
   const files = rf ? setupFiles({ files: rf, who, userFiles, term: rt, log, dialog, t, startDir, getWindow: () => win, send: (ch, p) => toWin(ch, p) }) : null;
   let server = serverKey();
   let moved = false; // the sessions ended because of that: what the window says until the next one

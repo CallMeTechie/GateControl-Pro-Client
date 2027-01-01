@@ -35,7 +35,7 @@ process.on('unhandledRejection', (reason) => {
 writeCrashLog('STARTUP', 'Process starting...');
 
 let app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, Notification, screen, shell, clipboard, safeStorage, powerMonitor, globalShortcut, protocol, powerSaveBlocker;
-let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, personDir, openedDir, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
+let createSupportBundleSender, loadUpdatePublicKey, reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake, networkAddresses, personDir, openedDir, runAs, explorerShell, userPath, createPortalOpener, recoverKillSwitch, createConnectionFlow, createAutoConnect, inOrder, createTrayIcon, updateMenuItems, updateToast;
 let e2e = null; // E2E test hooks (unpackaged dev runs only, see e2e-guard.js)
 let setupRemoteHost; // ./remote-host.js (loaded with the other services)
 let setupTerminal; // ./terminal.js — Fernzugriff stage 3, the SSH terminal window with tabs
@@ -62,6 +62,7 @@ let DriveStreamService;
 let MediaService, MediaStore, MediaStreamService, MediaServerSources, MediaCastReceiver;
 let VaultService, windowsHello, windowsOcr, setupVaultQuick;
 let GateDropService, gatedropShell, setupGateDrop;
+let accessOf;
 let createDriveOnDemand, driveOnDemandExePath, parseDriveActionArgv, drivePathsOverlap;
 let getMachineFingerprint, collectSupportBundle, shortDeviceId, withDeviceId;
 let installWindowGuard, autostartTask, createAutostart;
@@ -93,6 +94,7 @@ try {
   ({ setupRemoteHost } = require('./remote-host'));
   ({ setupScreenBar } = require('./screen-bar'));
   ({ setupTerminal } = require('./terminal'));
+  ({ accessOf } = require('./access'));
   // Medien: no sleep while a film plays (the player of the page says playing / paused / stopped)
   ({ createMediaAwake } = require('./media-awake'));
 
@@ -105,6 +107,7 @@ try {
   ({ reconnectDelay, shouldOpenPortal, connectSteps, waitForHandshake } = require('@gatecontrol/client-core/src/utils/tunnel-logic'));
   ({ networkAddresses } = require('@gatecontrol/client-core/src/utils/network-addresses'));
   ({ personDir, openedDir } = require('@gatecontrol/client-core/src/utils/admin-dir'));
+  ({ runAs } = require('@gatecontrol/client-core/src/utils/session-user'));
   // files, folders and links through the desktop of the person
   ({ explorerShell } = require('@gatecontrol/client-core/src/utils/reveal'));
   // the folders of the person signed in, also when another Windows user runs the app (UAC with an admin account)
@@ -314,6 +317,7 @@ const proSchema = {
       url:    { type: 'string', default: '' },
       apiKey: { type: 'string', default: '' },
       peerId: { type: 'string', default: '' },
+      scopeUrl: { type: 'string' }, // the address before it became https (core ApiClient.onHttps)
     },
     default: {},
   },
@@ -367,6 +371,7 @@ const proSchema = {
     type: 'object',
     properties: {
       screenShare: { type: 'boolean', default: false },
+      owner: { type: ['object', 'null'] }, // for whom the switches of this PC are on (core RemoteHost)
     },
     default: {},
   },
@@ -824,7 +829,61 @@ async function applyClientPolicy({ startup = false } = {}) {
   mainWindow?.webContents.send('policy:changed', clientPolicy.getState());
 }
 
-/** What the window shows when something else changed: a connection being made is not „disconnected“. */
+// What waits although it is not certain that it belongs to the person of now (core question()): kind → the question
+const unsentNow = new Map();
+let unsentDialog = null; // { id, abort } of the one that is open
+
+/** Said once; the overview says it for as long as it is open. */
+function tellUnsent(kind, q) {
+  const what = t(`ui.unsent.wait.${kind}${q.count === 1 ? 'One' : ''}`, { n: q.count });
+  notify(t(kind === 'drive' ? 'ui.unsent.askDrive' : 'ui.unsent.ask', { what }), {
+    title: t('ui.unsent.askTitle'), collapseKey: `unsent-ask-${kind}`, force: true, onClick: () => { showUnsent(); },
+  });
+}
+
+function unsentChanged(kind, q) {
+  if (q) unsentNow.set(kind, q); else unsentNow.delete(kind);
+  // the access has changed while it was asked: that question is not the one any more
+  if (unsentDialog && ![...unsentNow.values()].some((x) => x.id === unsentDialog.id)) unsentDialog.abort.abort();
+  broadcastState(tunnelStatus());
+}
+
+/**
+ * Asks what is open, one after the other. An answer counts only for the question that was shown (core); "Später" leaves it open.
+ * Another access meanwhile: the question closes, and the next one is not opened under the mouse – the overview has it.
+ */
+async function showUnsent() {
+  showWindow();
+  if (unsentDialog) return;
+  const answer = { notes: (id, yes) => notes.answerLeft(id, yes), drive: (id, yes) => drive.answerHeld(id, yes) };
+  const later = new Set();
+  try {
+    for (;;) {
+      const [kind, q] = [...unsentNow].find(([, x]) => !later.has(x.id)) || [];
+      if (!q) break;
+      unsentDialog = { id: q.id, abort: new AbortController() };
+      const what = t(`ui.unsent.wait.${kind}${q.count === 1 ? 'One' : ''}`, { n: q.count });
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'question', noLink: true, defaultId: 2, cancelId: 2, signal: unsentDialog.abort.signal,
+        buttons: [t('ui.unsent.send'), t('ui.unsent.drop'), t('ui.unsent.later')],
+        message: t('ui.unsent.question', { what }),
+        detail: [t({ installation: 'ui.unsent.installation', number: 'ui.unsent.number', name: 'ui.unsent.names' }[q.why] || 'ui.unsent.unknown', { was: q.was, now: q.now }), t(kind === 'notes' ? 'ui.unsent.dropped' : 'ui.unsent.quit')].join('\n\n'),
+      });
+      if (unsentDialog.abort.signal.aborted || (response !== 2 && !(await answer[kind](q.id, response === 0)))) break;
+      if (response === 2) later.add(q.id);
+    }
+  } catch (err) {
+    log.warn(`What waited could not be settled: ${err.message}`);
+    // without a connection nobody can say whose it is: the question stays open
+    dialog.showMessageBox(mainWindow, { type: 'warning', noLink: true, buttons: [t('ui.unsent.ok')], message: t('ui.unsent.failed'), detail: t('ui.unsent.failedText') }).catch(() => {});
+  } finally { unsentDialog = null; }
+}
+
+/** What was not sent when another server or token was set up: how many, never what. */
+function notifyDropped(kind, count) {
+  notify(t(`ui.unsent.${kind}${count === 1 ? 'One' : ''}`, { n: count }), { title: t('ui.unsent.title'), collapseKey: `unsent-${kind}`, force: true });
+}
+
 // „GateControl Drive im Explorer“ stands still, or its files of before lie beside it now: said once, the card says it as long as it lasts
 const driveFolderTold = new Set();
 function tellDriveFolder(st) {
@@ -842,6 +901,7 @@ function tellDriveFolder(st) {
   }
 }
 
+/** What the window shows when something else changed: a connection being made is not „disconnected“. */
 function tunnelStatus() {
   if (flow?.busy && !flow.up) return flow.reconnecting ? 'reconnecting' : 'connecting';
   if (!flow?.up && (autoConnect?.active || (connectsSoon && connectsSoon.stops === flow.stops))) return 'connecting'; // also in the pause between two attempts
@@ -864,6 +924,8 @@ function connectionState(status, error = null) {
     killSwitch: store.get('tunnel.killSwitch', false),
     blocking: killSwitchSvc?.enabled === true, // the kill switch blocks now
     rdpAllow: store.get('tunnel.rdpAllow', false),
+    waiting: [...unsentNow].map(([kind, q]) => ({ kind, count: q.count })), // for an answer (showUnsent)
+    redirectedTo: apiClient?.redirectedTo || null, // the server sends the app to another address, and it does not follow
   };
 }
 
@@ -1365,8 +1427,13 @@ function initializeServices() {
 
   apiClient = new ApiClientPro(serverUrl, apiKey, log, peerId, {
     clientVersion: require('../../package.json').version,
+    scopeUrl: store.get('server.scopeUrl', '') || null,
     clientType: 'pro',
   });
+
+  // The server only became https: both addresses are kept together, for what is stored with the first one it is the same server.
+  apiClient.onHttps = ({ url, before }) => { store.set('server', { ...store.get('server'), url, scopeUrl: before }); };
+  apiClient.onRedirect = () => broadcastState(tunnelStatus());
 
   updater = new UpdateControl(system.update, { log });
 
@@ -1408,6 +1475,10 @@ function initializeServices() {
     getMainWindow: () => mainWindow,
     onChange: () => updateTray(trayState),
   });
+  // taken here, before any window asks (chat:status): said once; what was there before this listener too
+  const chatsDropped = () => { const n = chats.messenger.takeDropped(); if (n) notifyDropped('chats', n); };
+  chats.messenger.on('dropped', chatsDropped);
+  chatsDropped();
 
   // Schule: shown while the server lists the plugin; its toasts open the page.
   school = SchoolService ? new SchoolService({
@@ -1519,11 +1590,18 @@ function initializeServices() {
     // erkannter Text auf Bildern für die Suche (Windows.Media.Ocr, wenn eine OCR-Sprache da ist)
     ocr: windowsOcr && typeof windowsOcr.createWindowsOcr === 'function' ? windowsOcr.createWindowsOcr({ log }) : null,
   }) : null;
+  notes?.on('dropped', ({ count }) => notifyDropped('notes', count));
+  drive?.on('dropped', ({ count }) => notifyDropped('drive', count));
+  for (const [kind, service] of [['notes', notes], ['drive', drive]]) {
+    service?.on('question', (q) => unsentChanged(kind, q));
+    service?.on('ask', (q) => tellUnsent(kind, q));
+  }
 
   // once: what versions before left of opened attachments and nobody can assign (core notes-old-copies.js)
   notes?.on('oldCopies', ({ count, dir }) => {
     // they lie with the Windows user who runs the app: when that is somebody else, the person cannot open the folder
-    const other = openedDirOf() !== app.getPath('temp') && !dir.startsWith(openedDirOf() + path.sep);
+    const own = openedDirOf() !== app.getPath('temp') && dir.startsWith(openedDirOf() + path.sep);
+    const other = !own && runAs().differs === true;
     if (other) notify(t('notes.oldCopiesOther', { n: count, dir }), { title: t('notes.oldCopiesTitle'), force: true });
     else notify(t('notes.oldCopies', { n: count }), { title: t('notes.oldCopiesTitle'), force: true, onClick: () => { shell.openPath(dir).catch(() => {}); } });
   });
@@ -1614,6 +1692,10 @@ function initializeServices() {
   // The tray entry (pause / resume) follows the folders and the pause.
   const driveSyncTrayKey = (st) => (st && st.folders && st.folders.length ? (st.paused ? 'resume' : 'pause') : '');
   if (driveSync) driveSyncTray = driveSyncTrayKey(driveSync.status());
+  // A folder stands still since another access was set up: said once, the page says it for as long as it lasts
+  driveSync?.on('stopped', ({ reason, name, person, area }) => notify(t(`drive.sync.stopped.${reason === 'other_person' && !person ? 'other_person_unknown' : reason}`, { name, person, area }), {
+    title: t('drive.sync.stopped.title'), force: true, onClick: () => { showWindow(); mainWindow?.webContents.send('navigate', 'drive'); },
+  }));
   driveSync?.on('change', (st) => {
     const key = driveSyncTrayKey(st);
     if (key !== driveSyncTray) { driveSyncTray = key; updateTray(trayState); }
@@ -1724,6 +1806,14 @@ function initializeServices() {
     remoteHost = setupRemoteHost && core.RemoteHost ? setupRemoteHost({
       core, apiClient, log, store, notificationCenter: notifications?.notificationCenter, remoteDesktop,
       getMainWindow: () => mainWindow, showWindow, appVersion: require('../../package.json').version,
+      // set up anew, and it is not certain that it is the same person: the switches are off, said once
+      onSwitchedOff: ({ rdp, screen: shared, answered }) => {
+        broadcastState(tunnelStatus());
+        const off = t(rdp && shared ? 'remoteHost.switchedOffBoth' : rdp ? 'remoteHost.switchedOffRdp' : 'remoteHost.switchedOffScreen');
+        notify(answered === false ? `${t('remoteHost.switchedOffNoAnswer')} ${off}` : off, {
+          title: t('remoteHost.switchedOffTitle'), force: true, onClick: () => { showWindow(); mainWindow?.webContents.send('navigate', 'settings'); },
+        });
+      },
       electron: e2e ? null : { BrowserWindow, desktopCapturer, screen, session, powerMonitor }, bar: screenBar,
     }) : null;
   } catch (err) {
@@ -1927,6 +2017,16 @@ async function checkSystemDns() {
 // validated config imports, setup codes incl. setup QR, https-only server
 // setup, http(s)-only shell:open-external); Pro adds/overrides the rest.
 function registerIpcHandlers() {
+  // Another server or token (only after a setup that worked): remote desktops and what this PC shares belong to the access
+  // before. Terminal and files: ./terminal.js. The same access set up once more: they stay.
+  const accessNow = () => accessOf(store);
+  let access = accessNow();
+  const endSessionsOfBefore = () => {
+    if (accessNow() === access) return;
+    access = accessNow();
+    try { rdpManager?.serverChanged(); } catch (err) { log.error(`The remote desktops of the access before: ${err.message}`); }
+    Promise.resolve().then(() => remoteHost?.serverChanged()).catch((err) => log.error(`What this PC shared for the access before: ${err.message}`));
+  };
   const ctx = {
     openedDir: openedDirOf,
     app,
@@ -1945,8 +2045,14 @@ function registerIpcHandlers() {
     connectTunnel,
     disconnectTunnel,
     restartTunnel,
+    showUnsent,
     // set up at a server (again): a tunnel that is up or being built belongs to the old one
-    onServerChanged: () => (flow.busy || flow.up || autoConnect.active ? restartTunnel() : undefined),
+    // somebody is connected to this PC: asked before another access ends it; also when the app was started in such a session
+    remoteSession: () => remoteHost?.connected() === true || /^RDP-/i.test(process.env.SESSIONNAME || ''),
+    onServerChanged: () => {
+      endSessionsOfBefore();
+      return flow.busy || flow.up || autoConnect.active ? restartTunnel() : undefined;
+    },
     toggleKillSwitch,
     toggleRdpAllow: async (enabled) => {
       try {
@@ -2434,7 +2540,9 @@ app.on('before-quit', (e) => {
   // gc-drive-sync.exe beenden (endet sonst mit dem Prozess über --parent-pid).
   driveOnDemand?.stop().catch(() => {});
   // Fernzugriff: a running "Bildschirm teilen" ends (input stops, bye), the bar and the capture window go.
-  try { remoteHost?.stop(); } catch (err) { log.warn('Remote host stop failed:', err.message); }
+  // the rules of its sessions: closed before the app is gone
+  let rulesClosed = null;
+  try { if (remoteHost?.holdsRules()) rulesClosed = remoteHost.stop(); else remoteHost?.stop(); } catch (err) { log.warn('Remote host stop failed:', err.message); }
   // the SSH sessions say bye (their tmux keeps running on the devices), the terminal window goes
   try { terminal?.stop(); } catch (err) { log.warn('SSH terminal stop failed:', err.message); }
   // Vault: forget the keys, stop timers, release Strg+Alt+P.
@@ -2453,8 +2561,8 @@ app.on('before-quit', (e) => {
     rdpManager.cleanupAll();
   }
 
-  if (!killSwitchSvc?.enabled && !rdpAllowSvc?.enabled && !flow?.busy && !autoConnect?.active && !firewallSteps) return;
+  if (!killSwitchSvc?.enabled && !rdpAllowSvc?.enabled && !flow?.busy && !autoConnect?.active && !firewallSteps && !rulesClosed) return;
   e.preventDefault();
   const timeout = new Promise((resolve) => setTimeout(resolve, 15000));
-  Promise.race([Promise.all([releaseFirewallOnQuit(), releaseRdpOnQuit()]), timeout]).finally(() => app.quit());
+  Promise.race([Promise.all([releaseFirewallOnQuit(), releaseRdpOnQuit(), rulesClosed]), timeout]).finally(() => app.quit());
 });

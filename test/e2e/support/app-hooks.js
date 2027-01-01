@@ -319,7 +319,7 @@ function install({ app, env }) {
   dialog.showMessageBox = async (...args) => {
     if (!state.dialogAnswers.length) return realShowMessageBox(...args);
     const opts = args[args.length - 1] || {};
-    state.dialogs.push({ message: opts.message, detail: opts.detail, buttons: opts.buttons });
+    state.dialogs.push({ message: opts.message, detail: opts.detail, buttons: opts.buttons, defaultId: opts.defaultId, cancelId: opts.cancelId });
     record('dialog.messageBox', { message: opts.message });
     return { response: state.dialogAnswers.shift(), checkboxChecked: false };
   };
@@ -449,6 +449,25 @@ function install({ app, env }) {
     const downloads = path.join(dir, 'Downloads');
     return { exe: process.execPath, spawn: (...a) => options(downloads, state.filesHelper || '').spawn(...a) };
   };
+
+  // the connection to the server as the app has it (state.apiClient)
+  const RealApiClient = require(coreFile('src/services/api-client'));
+  const createClient = RealApiClient.prototype._createClient;
+  RealApiClient.prototype._createClient = function (...a) { state.apiClient = this; return createClient.apply(this, a); };
+  const RealDriveSync = require(coreFile('src/services/drive-sync'));
+  const startSync = RealDriveSync.prototype.start;
+  RealDriveSync.prototype.start = function (...a) { state.driveSync = this; return startSync.apply(this, a); };
+
+  const RealMessenger = require(coreFile('src/services/messenger'));
+  const startChats = RealMessenger.prototype.start;
+  RealMessenger.prototype.start = function (...x) { state.messenger = this; return startChats.apply(this, x); };
+
+  const RealRemoteHost = require(coreFile('src/services/remote-host'));
+  const startHost = RealRemoteHost.prototype.start;
+  RealRemoteHost.prototype.start = function (...x) { state.remoteHost = this; return startHost.apply(this, x); };
+  const RealNotes = require(coreFile('src/services/notes'));
+  const startNotes = RealNotes.prototype.start;
+  RealNotes.prototype.start = function (...x) { state.notes = this; return startNotes.apply(this, x); };
 
   globalThis.__gcE2E = state;
   record('e2e.installed', { pid: process.pid });

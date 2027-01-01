@@ -205,6 +205,8 @@ function refreshTexts() {
 	renderSetupProgress();
 	renderUpdateCard();
 	renderExpiry();
+	renderRedirect();
+	renderWaiting();
 	renderAbout();
 	applyPolicyUi();
 	renderInbox();
@@ -541,6 +543,8 @@ function connectedSeconds() {
 tunnel.onState((newState) => {
 	const was = connState();
 	state = { ...state, ...newState };
+	renderRedirect();
+	renderWaiting();
 	updateUI();
 	// Kameras: live video only through the VPN — the server decides anew when it comes up / goes down
 	const now = connState();
@@ -551,6 +555,8 @@ tunnel.onState((newState) => {
 tunnel.getStatus().then(async (s) => {
 	if (s) {
 		state = { ...state, ...s };
+		renderRedirect();
+		renderWaiting();
 		updateUI();
 		if (s.connected) {
 			await loadPermissions();
@@ -757,8 +763,15 @@ function renderRemoteHost(s) {
 	$('#ss-desc').textContent = shareOn && scr.status === 'unavailable' ? t('screenShare.unavailable') : t('screenShare.desc');
 	renderScreenSession(scr.session);
 	const panel = $('#rh-panel');
-	panel.hidden = !(s.enabled || shareOn);
+	panel.hidden = !(s.enabled || shareOn || s.stillOpen);
 	if (panel.hidden) return;
+	if (!(s.enabled || shareOn)) { // off, but a rule of a session is still there: only that is said
+		for (const id of ['#rh-status-row', '#rh-code-row', '#rh-open-row']) $(id).hidden = true;
+		$('#rh-warn-row').hidden = false;
+		setText($('#rh-warn'), t('remoteHost.stillOpen'));
+		return;
+	}
+	$('#rh-status-row').hidden = false;
 	let text;
 	if (s.status === 'ready') text = t(!s.enabled ? 'screenShare.statusReady' : (s.shareMode === 'open' && s.allowOpen ? 'remoteHost.status.readyOpen' : 'remoteHost.status.ready'));
 	else if (s.status === 'error') text = t('remoteHost.status.error', { code: s.error || '?' });
@@ -774,8 +787,8 @@ function renderRemoteHost(s) {
 	setSwitch($('#rh-open-toggle'), s.shareMode === 'open' && s.allowOpen);
 	$('#rh-open-toggle').disabled = !s.allowOpen;
 	$('#rh-open-desc').textContent = s.allowOpen ? t('remoteHost.openDesc') + (shareOn ? ' ' + t('screenShare.openNote') : '') : t('remoteHost.openLocked');
-	$('#rh-warn-row').hidden = !(s.enabled && registered && s.builtInOpen === true);
-	$('#rh-warn').textContent = t('remoteHost.builtInOpen');
+	$('#rh-warn-row').hidden = !(s.stillOpen || (s.enabled && registered && s.builtInOpen === true));
+	setText($('#rh-warn'), t(s.stillOpen ? 'remoteHost.stillOpen' : 'remoteHost.builtInOpen'));
 }
 
 /** Stage 7: the running session of "Bildschirm teilen" — who, how, since when; "Nur ansehen" and "Beenden". */
@@ -2411,6 +2424,8 @@ $('#btn-save-server').addEventListener('click', async () => {
 		serverUrl = url;
 		showServerStatus(t(result.enrolled ? 'server.enrolled' : 'server.registered', { peerId: result.peerId }), 'success');
 		reloadServerFields();
+	} else if (result.cancelled) {
+		el.serverStatus.hidden = true;
 	} else {
 		showServerStatus(t('server.testError', { error: result.error }), 'error');
 	}
@@ -3145,6 +3160,25 @@ function renderExpiry() {
 	$('#expiry-text').textContent = msg;
 	banner.hidden = false;
 }
+
+function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+/** state.redirectedTo: the address the server sends the app to (from outside: shown as text, never as a link). */
+function renderRedirect() {
+	// only what is new: screen readers read a status again whenever it is set
+	const to = typeof state.redirectedTo === 'string' ? state.redirectedTo : '';
+	$('#redirect-banner').hidden = !to;
+	setText($('#redirect-text'), to ? t('ui.redirect.text', { address: to }) : '');
+}
+$('#redirect-settings').addEventListener('click', () => navigateTo('settings', { tab: 'conn' }));
+
+/** state.waiting: [{ kind, count }] – what waits for an answer after a new access. Stays until it is given. */
+function renderWaiting() {
+	const open = Array.isArray(state.waiting) ? state.waiting : [];
+	$('#waiting-banner').hidden = !open.length;
+	setText($('#waiting-title'), open.map((w) => t(`ui.unsent.wait.${w.kind}${w.count === 1 ? 'One' : ''}`, { n: w.count })).join(' · '));
+}
+$('#waiting-show').addEventListener('click', () => window.gatecontrol.showUnsent());
 
 $('#expiry-dismiss').addEventListener('click', () => { expiryHidden = true; renderExpiry(); });
 

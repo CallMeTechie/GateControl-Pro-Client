@@ -395,8 +395,14 @@ test('the app gets another sign-in: terminal and files end, the window says why'
   const { page, win, area, f } = await start({ launchApp, mock });
   await win.locator('#btn-files').click();
   await expect(row(area, 'index.html')).toBeVisible();
+  const setup = () => page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+  // a setup that does not work changes nothing: what runs goes on
+  expect((await setup()).success).toBe(false);
+  await row(area, 'notizen.txt').locator('.rf-open').click();
+  await expect(area.locator('textarea')).toHaveValue(/Logo/);
   const asked = f.ops.length;
-  await page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+  mock.addToken('gc_another_token');
+  expect((await setup()).success).toBe(true);
   await expect(win.locator('#dlg-title')).toHaveText('Die Sitzungen sind beendet');
   if (process.env.GC_SHOTS) await win.screenshot({ path: `${process.env.GC_SHOTS}/serverwechsel.png` });
   await expect(win.locator('#tab-list .tab')).toHaveCount(0);
