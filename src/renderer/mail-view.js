@@ -1477,6 +1477,8 @@
 			S.items = S.items.filter((m) => !set.has(m.id));
 			if (S.view.kind === 'search') {
 				find.drop(ids);
+				// forgotten too, so that „Rückgängig“ brings them back with the next look (refresh)
+				for (const id of ids) find.state.part.delete(id);
 				if (back) back.items = back.items.filter((m) => !set.has(m.id));
 			}
 			S.sel = MB.without(S.sel, ids);
