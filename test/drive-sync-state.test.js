@@ -47,9 +47,19 @@ describe('folders in words', () => {
     assert.ok(v.detail.includes('drive.sync.last(when=drive.sync.ago.min(n=2))'));
     v = SS.folderView(folder({ state: 'error', reason: 'some_failed', failed: 2, failure: { name: 'x.iso', code: 'quota' } }), ctx);
     assert.equal(v.text, 'drive.sync.state.failed.other(count=2)');
-    assert.ok(v.detail.includes('drive.sync.failure(name=x.iso,code=quota)'));
+    assert.ok(v.detail.includes('drive.sync.failure(name=x.iso,code=drive.sync.reason.quota)'));
+    assert.equal(SS.fileText('file_access', ctx.t), 'drive.sync.reason.file_access');
+    assert.equal(SS.fileText('timeout', ctx.t), 'drive.sync.reason.offline');
+    assert.equal(SS.fileText('weird', ctx.t), 'drive.sync.reason.file(code=weird)');
     assert.equal(SS.folderView(folder({ state: 'error', reason: 'weird' }), ctx).text, 'drive.sync.state.error(reason=drive.sync.reason.generic(code=weird))');
     assert.equal(SS.folderView(folder({ state: 'confirm' }), ctx).cls, 'ask');
+    assert.equal(SS.folderView(folder({ state: 'confirm', confirm: { count: 12, total: 40 } }), ctx).text, 'drive.sync.state.confirm');
+    assert.equal(SS.folderView(folder({ state: 'confirm', confirm: { count: 1, total: 14 } }), ctx).text, 'drive.sync.state.confirmFew');
+    // the names that do not go on this PC
+    const left = (o) => SS.folderView(folder({ skipped: 7, lastSyncAt: null, ...o }), ctx).detail.at(-1);
+    assert.equal(left({ skippedNames: { count: 0, names: [] } }), 'drive.sync.skipped.other(count=7)');
+    assert.equal(left({ skippedNames: { count: 1, names: ['a:b'] } }), 'drive.sync.skipped.other(count=7) (drive.sync.skippedNames(names=drive.sync.quoted(name=a:b),n=0))');
+    assert.match(left({ skippedNames: { count: 7, names: ['a', 'b', 'c', 'd', 'e'] } }), /skippedNamesMore\(.*,n=2\)/);
     v = SS.folderView(folder({ pendingDeletes: 1, conflicts: 3, skipped: 2, lastSyncAt: null }), ctx);
     assert.equal(v.text, 'drive.sync.state.idle');
     assert.deepEqual(v.detail.slice(1), ['drive.sync.pendingDeletes.one(count=1)', 'drive.sync.conflicts.other(count=3)', 'drive.sync.skipped.other(count=2)']);

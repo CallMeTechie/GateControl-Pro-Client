@@ -57,6 +57,7 @@
 		quota_exceeded: 'quota', infected: 'infected', quarantined: 'infected', scan_blocked: 'infected', scan_pending: 'scan', scan_unavailable: 'scan', no_right: 'no_right', forbidden: 'no_right',
 		missing: 'read', read: 'read', empty: 'empty', folder: 'folder', too_many: 'too_many', unavailable: 'unavailable', drive_unavailable: 'read', offline: 'offline', cert_changed: 'cert_changed',
 		not_found: 'not_found', busy: 'busy', vault_locked: 'vault_locked', vault_decrypt: 'read', vault_invalid: 'read', source_gone: 'source_gone', not_picked: 'source_gone', invalid: 'invalid',
+		disk_full: 'disk_full', file_access: 'file_access',
 	};
 	const PAPER = {
 		iso_a3_297x420mm: 'a3', iso_a4_210x297mm: 'a4', iso_a5_148x210mm: 'a5', iso_a6_105x148mm: 'a6', 'na_letter_8.5x11in': 'letter', 'na_legal_8.5x14in': 'legal',
