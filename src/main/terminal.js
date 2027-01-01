@@ -328,8 +328,21 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain:
       return fontPx();
     },
     'term:ask-paste': (_e, on) => { store.set('terminal.askPaste', on === true); return on === true; },
-    'term:clip-read': () => String(clipboard.readText() || '').slice(0, MAX_INPUT),
-    'term:clip-write': (_e, text) => { if (typeof text === 'string' && text.length <= 8 * MAX_INPUT) clipboard.writeText(text); return true; },
+    // Electron ≥ 44: the clipboard answers with a Promise. Only a string reaches the terminal, anything else is no text
+    'term:clip-read': async () => {
+      try {
+        const text = await clipboard.readText();
+        return typeof text === 'string' ? text.slice(0, MAX_INPUT) : '';
+      } catch (err) {
+        log.warn(`Terminal: clipboard not read: ${err && err.message}`);
+        return '';
+      }
+    },
+    'term:clip-write': async (_e, text) => {
+      if (typeof text !== 'string' || text.length > 8 * MAX_INPUT) return true;
+      try { await clipboard.writeText(text); } catch (err) { log.warn(`Terminal: clipboard not written: ${err && err.message}`); }
+      return true;
+    },
     'term:select': (_e, id) => { focusId = String(id); },
     'term:add': () => { showMain(); },
   };

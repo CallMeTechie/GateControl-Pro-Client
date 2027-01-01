@@ -71,7 +71,8 @@ function setup() {
   const mainSent = [];
   const mainWin = { webContents: { send: (c, p) => mainSent.push([c, p]) }, isDestroyed: () => false };
   let clip = 'line one\nline two';
-  const clipboard = { readText: () => clip, writeText: (x) => { clip = x; } };
+  // as Electron ≥ 44 has it: everything a Promise
+  const clipboard = { readText: async () => clip, writeText: async (x) => { clip = x; } };
   const term = setupTerminal({ core: {}, term: rt, apiClient: {}, log: { warn() {}, info() {} }, store, t: (k) => `«${k}»`, BrowserWindow: FakeWindow,
     ipcMain, clipboard, preload: 'p.js', html: 'terminal.html', getMainWindow: () => mainWin, getTheme: () => 'light' });
   const fromWin = () => from(wins[wins.length - 1]);
@@ -103,7 +104,7 @@ test('open without a recording hint: a session, the window, sandboxed and withou
 });
 
 test('the window\'s channels: only from the window; input, resize, trust, font, clipboard', async () => {
-  const { rt, term, handlers, call, store, getClip } = setup();
+  const { rt, term, handlers, call, store, clipboard, getClip } = setup();
   await term.channels['remote-term:open']({}, { deviceId: 2, recording: 'off' });
   await call('term:ready');
   await assert.rejects(async () => handlers.get('term:input')({ sender: {} }, 'term_1', 'x'), /not from this window/);
@@ -118,6 +119,14 @@ test('the window\'s channels: only from the window; input, resize, trust, font, 
   assert.equal(await call('term:clip-read'), 'line one\nline two');
   await call('term:clip-write', 'copied');
   assert.equal(getClip(), 'copied');
+  // an older Electron answers at once; what is no text, or cannot be read, is nothing to paste
+  for (const [read, want] of [[() => 'sync', 'sync'], [async () => null, ''], [() => undefined, ''], [async () => ({ text: 'x' }), ''], [async () => 7, ''],
+    [async () => { throw new Error('busy'); }, ''], [() => { throw new Error('busy'); }, '']]) {
+    clipboard.readText = read;
+    assert.equal(await call('term:clip-read'), want);
+  }
+  clipboard.writeText = async () => { throw new Error('busy'); };
+  assert.equal(await call('term:clip-write', 'x'), true);
   await call('term:ask-paste', false);
   assert.equal(store.get('terminal.askPaste'), false);
 });
