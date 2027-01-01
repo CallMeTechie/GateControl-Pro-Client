@@ -218,6 +218,8 @@ shell = explorerShell(shell, {
   platform: e2e ? 'e2e' : process.platform,
   log: { warn: (...a) => log.warn(...a) },
   onError: (err) => notify(t(err.code === 'no_desktop' || err.code === 'timeout' ? 'ui.open.desktop' : 'ui.open.failed'), { title: t('ui.open.title'), collapseKey: 'open', force: true }),
+  // a copy in the folder of openedDirOf() cannot be changed there; when Windows refuses the notification, the window shows it
+  onOpened: (file) => { if (openedBase && openedBase !== app.getPath('temp') && path.resolve(file).startsWith(openedBase + path.sep)) notify(t('ui.open.copy'), { title: t('ui.open.copyTitle'), collapseKey: 'open', force: true }); },
 });
 // Opened copies: in the temp folder. When the app runs as another Windows user, in a folder only the person signed in can read;
 // the uninstaller removes it (build/installer.nsh GC_OPENED_DIR).
@@ -1434,6 +1436,7 @@ function initializeServices() {
     apiClient, log, store, shell, dialog,
     getMainWindow: () => mainWindow,
     tempDir: () => path.join(openedDirOf(), 'gatecontrol-drive'),
+    oldTempDirs: () => [path.join(app.getPath('temp'), 'gatecontrol-drive')],
     vaultDir,
     getLang: () => getLocale(),
     pushClient: notifications?.pushClient,
@@ -1486,6 +1489,7 @@ function initializeServices() {
     apiClient, log, store, shell, dialog,
     getMainWindow: () => mainWindow,
     tempDir: () => path.join(openedDirOf(), 'gatecontrol-notizen'),
+    oldTempDirs: () => [path.join(app.getPath('temp'), 'gatecontrol-notizen')],
     vaultDir,
     getLang: () => getLocale(),
     pushClient: notifications?.pushClient,
@@ -1501,7 +1505,10 @@ function initializeServices() {
 
   // once: what versions before left of opened attachments and nobody can assign (core notes-old-copies.js)
   notes?.on('oldCopies', ({ count, dir }) => {
-    notify(t('notes.oldCopies', { n: count }), { title: t('notes.oldCopiesTitle'), force: true, onClick: () => { shell.openPath(dir).catch(() => {}); } });
+    // they lie with the Windows user who runs the app: when that is somebody else, the person cannot open the folder
+    const other = openedDirOf() !== app.getPath('temp') && !dir.startsWith(openedDirOf() + path.sep);
+    if (other) notify(t('notes.oldCopiesOther', { n: count, dir }), { title: t('notes.oldCopiesTitle'), force: true });
+    else notify(t('notes.oldCopies', { n: count }), { title: t('notes.oldCopiesTitle'), force: true, onClick: () => { shell.openPath(dir).catch(() => {}); } });
   });
 
   // Meine Orte: the profile's places (GateControl ≥ 1.299); the push event `places` and a reconnect load the pages again.

@@ -81,7 +81,8 @@
     "files": [
       "src/**/*",
       "package.json",
-      "!node_modules/@gatecontrol/client-core/files-helper/**"
+      "!node_modules/@gatecontrol/client-core/files-helper/**",
+      "!node_modules/@gatecontrol/client-core/vpn-service/**"
     ],
     "asarUnpack": [
       "node_modules/unpdf/**/*"
