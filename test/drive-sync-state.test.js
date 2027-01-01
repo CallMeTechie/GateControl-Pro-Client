@@ -111,6 +111,14 @@ describe('folders in words', () => {
     assert.deepEqual(ask({ count: 12, total: 14, from: 'pc', also: 1 }).title, 'drive.sync.ask.titleBoth(name=Documents,pc=12,drive=1,total=14)');
     assert.deepEqual(ask({ count: 1, total: 14, from: 'pc' }, 'backup'), { title: 'drive.sync.ask.titleOne(name=Documents,count=1,total=14)', text: 'drive.sync.ask.textBackupOne', both: false });
     assert.deepEqual(ask({ count: 20, total: 30, from: 'drive' }), { title: 'drive.sync.ask.titleDrive(name=Documents,count=20,total=30)', text: 'drive.sync.ask.textDrive', both: false });
+    // the answer goes out only to the question that was shown
+    const at = (confirm) => ({ folders: [{ ...b, confirm }] });
+    const eleven = { count: 11, total: 14, from: 'drive' };
+    const shown = SS.confirms(at(eleven))[0];
+    assert.equal(SS.mayAnswer(shown, at(eleven)), true);
+    for (const other of [{ ...eleven, count: 12 }, { ...eleven, from: 'pc' }, { ...eleven, also: 2 }, null]) assert.equal(SS.mayAnswer(shown, at(other)), false);
+    assert.equal(SS.mayAnswer(shown, at(eleven), 200), false);
+    assert.equal(SS.mayAnswer(shown, at(eleven), 900), true);
   });
 
   it('options, labels, the add check and error texts', () => {

@@ -164,6 +164,19 @@
 			].filter(Boolean));
 		}
 
+		const shownAsks = new Map(); // folder id → { c, at: when it took the place of another question, else null }
+
+		/** The answer to the question as it was shown; it asks something else by now: that is shown instead. */
+		async function answer(c, decision, both) {
+			const before = shownAsks.get(c.id);
+			const since = before && before.at !== null ? now() - before.at : null;
+			let fresh = null;
+			try { fresh = await api.status(); } catch { /* as it was shown */ }
+			if (fresh && fresh.folders) apply(fresh);
+			if (!SS.mayAnswer(c, fresh && fresh.folders ? fresh : st, since)) return;
+			await call(() => (both ? api.deletes(c.id, decision, true) : api.deletes(c.id, decision)));
+		}
+
 		function renderAsks() {
 			clear(asks);
 			for (const c of SS.suspects(st)) {
@@ -180,14 +193,16 @@
 			}
 			for (const c of SS.confirms(st)) {
 				const q = SS.askText(c, t);
+				const was = shownAsks.get(c.id);
+				if (!was || !SS.sameQuestion(was.c, c)) shownAsks.set(c.id, { c, at: was ? now() : null });
 				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert' }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
 						el('div', { class: 'dsv-ask-h', text: q.title }),
 						el('div', { class: 'dv-p', text: q.text }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => call(() => api.deletes(c.id, 'restore', q.both)) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => call(() => api.deletes(c.id, 'apply', q.both)) } }),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => answer(c, 'restore', q.both) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => answer(c, 'apply', q.both) } }),
 				]));
 			}
 		}

@@ -248,6 +248,18 @@
 		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc', also: num(f.confirm.also) }));
 	}
 
+	const sameQuestion = (a, b) => ['count', 'total', 'from', 'also'].every((k) => a[k] === b[k]);
+
+	/**
+	 * May the answer to the question `shown` go out, with the status `st` of now? Only while it still asks the same, and not
+	 * for a click that was meant for the one before (`since`: ms since it took that one's place, null: it did not).
+	 */
+	function mayAnswer(shown, st, since = null) {
+		if (since !== null && since < 700) return false;
+		const c = confirms(st).find((x) => x.id === shown.id);
+		return !!c && sameQuestion(shown, c);
+	}
+
 	/** The question to one of them → { title, text, both }: both: it names the files deleted on either side, the answer is for all. */
 	function askText(c, t) {
 		if (c.also > 0) {
@@ -305,6 +317,8 @@
 		otherFolders,
 		confirms,
 		askText,
+		sameQuestion,
+		mayAnswer,
 		suspects,
 		addCheck,
 		errorText,
