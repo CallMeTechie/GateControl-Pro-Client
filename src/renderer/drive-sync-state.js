@@ -302,7 +302,7 @@
 			const backup = f.mode === 'backup';
 			const parts = [['up', o.up], ['both', o.both], ['down', o.down]].filter(([, n]) => num(n) > 0)
 				.map(([k, n]) => plural(t, `drive.sync.older.${k === 'both' && backup ? 'bothBackup' : k}`, num(n)));
-			return { id: f.id, name: str(f.name), title: t('drive.sync.older.title', { name: str(f.name) }), text: [t('drive.sync.older.text'), ...parts, t('drive.sync.older.safe')].join(' '), go: t(`drive.sync.older.${backup ? 'goBackup' : 'go'}`) };
+			return { id: f.id, name: str(f.name), title: t('drive.sync.older.title', { name: str(f.name) }), text: [t('drive.sync.older.text'), ...parts, ...(num(o.up) > 0 && (backup || num(o.down) > 0) ? [t('drive.sync.older.renamed')] : []), t('drive.sync.older.safe')].join(' '), go: t(`drive.sync.older.${backup ? 'goBackup' : 'go'}`) };
 		});
 	}
 

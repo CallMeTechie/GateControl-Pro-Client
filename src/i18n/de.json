@@ -2308,6 +2308,7 @@
           "one": "1 Datei, die hier fehlt, kommt aus dem Drive zurück, auch wenn du sie inzwischen gelöscht hast.",
           "other": "{{count}} Dateien, die hier fehlen, kommen aus dem Drive zurück, auch wenn du sie inzwischen gelöscht hast."
         },
+        "renamed": "Was seitdem umbenannt wurde, liegt danach unter beiden Namen da.",
         "safe": "Gelöscht wird nichts.",
         "go": "Abgleichen",
         "goBackup": "Sichern"
