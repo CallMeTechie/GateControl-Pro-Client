@@ -166,7 +166,7 @@
 				break;
 			case 'confirm':
 				v.cls = 'ask';
-				v.text = f.reason === 'suspect' ? t('drive.sync.state.suspect') : t(f.confirm && num(f.confirm.count) < 10 ? 'drive.sync.state.confirmFew' : 'drive.sync.state.confirm'); // few: another folder in its place
+				v.text = f.reason === 'suspect' ? t('drive.sync.state.suspect') : f.reason === 'older' ? t('drive.sync.state.older') : t(f.confirm && num(f.confirm.count) < 10 ? 'drive.sync.state.confirmFew' : 'drive.sync.state.confirm'); // few: another folder in its place
 				break;
 			case 'locked':
 				v.cls = 'err';
@@ -247,7 +247,7 @@
 	/** The folders waiting for an answer about a mass delete → [{ id, name, count, total, mode, from, also, sum }] */
 	function confirms(st) {
 		const folders = st && Array.isArray(st.folders) ? st.folders : [];
-		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc', also: num(f.confirm.also), sum: str(f.confirm.sum) }));
+		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.reason !== 'older' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc', also: num(f.confirm.also), sum: str(f.confirm.sum) }));
 	}
 
 	/**
@@ -294,6 +294,18 @@
 		}));
 	}
 
+	/** Folders where many files would go over after Drive was put back to an older backup → [{ id, name, title, text, go }] */
+	function olders(st, t) {
+		const folders = st && Array.isArray(st.folders) ? st.folders : [];
+		return folders.filter((f) => f.state === 'confirm' && f.reason === 'older' && f.older).map((f) => {
+			const o = f.older;
+			const backup = f.mode === 'backup';
+			const parts = [['up', o.up], ['both', o.both], ['down', o.down]].filter(([, n]) => num(n) > 0)
+				.map(([k, n]) => plural(t, `drive.sync.older.${k === 'both' && backup ? 'bothBackup' : k}`, num(n)));
+			return { id: f.id, name: str(f.name), title: t('drive.sync.older.title', { name: str(f.name) }), text: [t('drive.sync.older.text'), ...parts, t('drive.sync.older.safe')].join(' '), go: t(`drive.sync.older.${backup ? 'goBackup' : 'go'}`) };
+		});
+	}
+
 	/** Can the dialog "Ordner hinzufügen" add? { ok, code } */
 	function addCheck(draft) {
 		const d = draft || {};
@@ -329,6 +341,7 @@
 		knownRows,
 		otherFolders,
 		confirms,
+		olders,
 		unsure,
 		askText,
 		askLock,

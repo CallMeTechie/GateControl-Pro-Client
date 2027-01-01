@@ -2152,6 +2152,7 @@
         "error": "Fehler: {{reason}}",
         "idleSince": "Aktuell · {{when}}",
         "idle": "Aktuell",
+        "older": "Drive auf älterem Stand – bitte entscheiden",
         "suspect": "Ungewöhnliche Änderungen – bitte entscheiden",
         "locked": "Von Drive gestoppt: ungewöhnliche Änderungen"
       },
@@ -2287,6 +2288,29 @@
       "held": {
         "one": "1 Datei nach „Rückgängig machen“ zurückgehalten (nicht hochgeladen)",
         "other": "{{count}} Dateien nach „Rückgängig machen“ zurückgehalten (nicht hochgeladen)"
+      },
+      "older": {
+        "title": "„{{name}}“: Drive ist auf einem älteren Stand",
+        "text": "Auf dem Server wurde eine Sicherung eingespielt.",
+        "up": {
+          "one": "1 Datei von diesem PC fehlt dort und wird wieder hochgeladen.",
+          "other": "{{count}} Dateien von diesem PC fehlen dort und werden wieder hochgeladen."
+        },
+        "both": {
+          "one": "1 Datei gibt es in zwei Fassungen, beide bleiben.",
+          "other": "{{count}} Dateien gibt es in zwei Fassungen, beide bleiben."
+        },
+        "bothBackup": {
+          "one": "1 Datei ist dort älter. Die Fassung von diesem PC wird gesichert, die ältere bleibt im Verlauf.",
+          "other": "{{count}} Dateien sind dort älter. Die Fassungen von diesem PC werden gesichert, die älteren bleiben im Verlauf."
+        },
+        "down": {
+          "one": "1 Datei, die hier fehlt, kommt aus dem Drive zurück.",
+          "other": "{{count}} Dateien, die hier fehlen, kommen aus dem Drive zurück."
+        },
+        "safe": "Gelöscht wird nichts.",
+        "go": "Abgleichen",
+        "goBackup": "Sichern"
       },
       "suspect": {
         "title": "„{{name}}“: {{count}} Dateien ungewöhnlich geändert",

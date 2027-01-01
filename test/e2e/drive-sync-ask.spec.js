@@ -147,3 +147,50 @@ test('an answer goes out once; when it is about other files by now, the page say
   await expect(page.locator('.toast-text').last()).toHaveText(/^Dauert noch/);
   await expect(apply).not.toHaveAttribute('aria-disabled', 'true');
 });
+
+test('Drive is put back to an older backup: many files are asked about, and nothing is deleted', async ({ launchApp, mock }, ti) => {
+  const d = await mock.setDrive();
+  const { page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await page.evaluate(() => window.gatecontrol.locale.set('de'));
+  await page.reload();
+  await page.locator('#nav-drive').click();
+  await page.locator('#page-drive .dv-tool[data-view="sync"]').click();
+  const dirs = { Projekte: ti.outputPath('Projekte'), Bilder: ti.outputPath('Bilder') };
+  const row = (name) => page.locator('.dsv-row[data-folder]', { hasText: name });
+  const put = (dir, name, text) => fs.writeFileSync(path.join(dir, name), text);
+  for (const [name, dir] of Object.entries(dirs)) {
+    fs.mkdirSync(dir);
+    for (const n of ['a', 'b', 'c']) put(dir, `${n}.txt`, `${name} ${n}`);
+    await page.evaluate((a) => window.gatecontrol.drive.sync.add(a), name === 'Projekte' ? { path: dir, mode: 'sync', targetId: 10 } : { path: dir, mode: 'backup' });
+    await expect(row(name).locator('.dsv-state-tx')).toHaveText(/^Aktuell/, { timeout: 30000 });
+  }
+  const saved = d.srv.backup();
+  const live = (re) => [...d.srv.state.nodes.values()].filter((n) => !n.deleted && re.test(n.name)).length;
+  for (const [name, dir] of Object.entries(dirs)) {
+    for (let i = 0; i < 12; i++) put(dir, `neu${i}.txt`, `${name} neu ${i}`);
+    put(dir, 'a.txt', `${name} a, neuer`);
+    fs.unlinkSync(path.join(dir, 'b.txt'));
+  }
+  await page.locator('[data-key="run-all"]').click();
+  await expect.poll(() => live(/^neu\d+\.txt$/), { timeout: 30000 }).toBe(24);
+  for (const name of Object.keys(dirs)) await expect(row(name).locator('.dsv-state-tx')).toHaveText(/^Aktuell/, { timeout: 30000 });
+  d.srv.putBack(saved);
+  await page.locator('[data-key="run-all"]').click();
+  const ask = (name) => page.locator('.dsv-ask', { hasText: `„${name}“` });
+  await expect(ask('Projekte')).toContainText('12 Dateien von diesem PC fehlen dort', { timeout: 20000 });
+  await expect(ask('Projekte')).toContainText('1 Datei gibt es in zwei Fassungen, beide bleiben. 1 Datei, die hier fehlt, kommt aus dem Drive zurück. Gelöscht wird nichts.');
+  await expect(ask('Bilder')).toContainText('die ältere bleibt im Verlauf. Gelöscht wird nichts.', { timeout: 20000 });
+  expect(live(/^neu\d+\.txt$/)).toBe(0);
+  if (process.env.GC_SHOT) { await page.waitForTimeout(1200); await page.screenshot({ path: process.env.GC_SHOT }); }
+  await ask('Bilder').locator('[data-key^="older-keep-"]').click();
+  await expect(row('Bilder').locator('.dsv-state-tx')).toHaveText(/^Pausiert/);
+  await expect(ask('Projekte').locator('[data-key^="older-go-"]')).not.toHaveAttribute('aria-disabled', 'true');
+  await page.waitForTimeout(1000);
+  await ask('Projekte').locator('[data-key^="older-go-"]').click();
+  await expect.poll(() => live(/^neu\d+\.txt$/), { timeout: 30000 }).toBe(12);
+  await expect(row('Projekte').locator('.dsv-state-tx')).toHaveText(/^Aktuell/, { timeout: 30000 });
+  const here = fs.readdirSync(dirs.Projekte);
+  expect(here.filter((n) => /^(neu\d+|a|b|c)\.txt$/.test(n))).toHaveLength(15);
+  expect(here.filter((n) => n.startsWith('a (Konflikt '))).toHaveLength(1);
+});
