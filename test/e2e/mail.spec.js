@@ -407,14 +407,22 @@ test.describe('mail', () => {
     await page.locator('.ml-menu-item').first().click();
     const draft = () => [...m.srv.state.drafts.values()].pop();
     await expect.poll(() => (draft() ? draft().attachments.length : 0)).toBe(1);
-    m.srv.state.fail['POST drafts/:id/send'] = { status: 409, code: 'attachment_gone', extra: { attachmentId: draft().attachments[0].id, name: 'Rechnung.pdf' } };
-    await root.locator('.ml-split .btn-pri').first().click();
+    const refuse = (code) => { m.srv.state.fail['POST drafts/:id/send'] = { status: 409, code, extra: { attachmentId: draft().attachments[0].id, name: 'Rechnung.pdf' } }; };
     const dlg = page.locator('.ml-dlg');
-    await expect(dlg).toContainText('Der Anhang „Rechnung.pdf“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.');
+    // one the virus scan blocks is asked about in the same way; „Abbrechen“ leaves everything as it is
+    refuse('attachment_blocked');
+    await root.locator('.ml-split .btn-pri').first().click();
+    await expect(dlg).toContainText('Der Anhang „Rechnung.pdf“ ist gesperrt, weil er Schadsoftware enthält. Du kannst die Mail ohne ihn senden oder abbrechen.');
+    await page.screenshot({ path: testInfo.outputPath('anhang-gesperrt.png') });
+    await dlg.getByRole('button', { name: 'Abbrechen' }).click();
+    expect([draft().attachments.length, m.srv.state.outbox.size]).toEqual([1, 0]);
+    refuse('attachment_gone');
+    await root.locator('.ml-split .btn-pri').first().click();
+    await expect(dlg).toContainText('Der Anhang „Rechnung.pdf“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Du kannst die Mail ohne ihn senden oder abbrechen und ihn neu anhängen.');
     await page.screenshot({ path: testInfo.outputPath('anhang-weg.png') });
     expect(m.srv.state.outbox.size).toBe(0);
     delete m.srv.state.fail['POST drafts/:id/send'];
-    await dlg.locator('.btn-danger').click();
+    await dlg.getByRole('button', { name: 'Ohne Anhang senden' }).click();
     await expect.poll(() => m.srv.state.outbox.size).toBe(1);
     expect(draft().attachments).toEqual([]);
   });

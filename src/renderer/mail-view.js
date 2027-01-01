@@ -2796,7 +2796,7 @@
 
 		/**
 		 * Mail 1.8: sending refused with 409 attachment_blocked { attachmentId, name } — „Der Anhang <name> ist gesperrt
-		 * (Schadsoftware) – entfernen?“; „Entfernen“ takes it out and sends again.
+		 * (Schadsoftware)“; „Ohne Anhang senden“ takes it out and sends. The same with 409 attachment_gone (Mail 1.20.1).
 		 */
 		function askRemoveBlocked(r, sendAt) {
 			const C = S.compose;
@@ -2806,10 +2806,13 @@
 			if (att && r.scan) att.scan = r.scan;
 			renderComposeParts();
 			const dlg = openDialog({ title: t(r.code === 'attachment_gone' ? 'mail.compose.goneTitle' : 'scan.fileBlocked'), closeLabel: t('mail.close') });
-			dlg.body.append(el('p', { class: 'ml-p', text: r.code === 'attachment_gone' ? MS.goneText(r.name || (r.detail && r.detail.name) || (att && att.name), t) : errText(r) }));
+			const name = r.name || (r.detail && r.detail.name) || (att && att.name) || null;
+			// without the attachment here nothing can be taken out: only why
+			const text = att ? t(r.code === 'attachment_gone' ? 'mail.compose.goneAsk' : 'mail.compose.blockedAsk', { name }) : r.code === 'attachment_gone' ? MS.goneText(name, t) : errText(r);
+			dlg.body.append(el('p', { class: 'ml-p', text }));
 			dlg.foot.append(...[
 				el('button', { type: 'button', class: 'btn btn-sec', text: t('mail.cancel'), on: { click: () => dlg.close() } }),
-				att ? el('button', { type: 'button', class: 'btn btn-danger', text: t('scan.remove'), on: { click: async () => {
+				att ? el('button', { type: 'button', class: 'btn btn-pri', 'data-key': 'mail-send-without', text: t('mail.compose.sendWithout'), on: { click: async () => {
 					dlg.close();
 					const d = await removeAtt(att);
 					if (d && S.compose === C) send(sendAt);

@@ -4137,6 +4137,9 @@
       "back": "Back in the drafts"
     },
     "compose": {
+      "goneAsk": "The attachment “{{name}}” is no longer there because its mail was deleted. You can send the mail without it, or cancel and attach it again.",
+      "blockedAsk": "The attachment “{{name}}” is blocked because it contains malware. You can send the mail without it, or cancel.",
+      "sendWithout": "Send without attachment",
       "goneTitle": "An attachment is missing",
       "new": "New mail",
       "reply": "Reply",

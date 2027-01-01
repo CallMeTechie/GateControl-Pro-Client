@@ -4137,6 +4137,9 @@
       "back": "Zurück in den Entwürfen"
     },
     "compose": {
+      "goneAsk": "Der Anhang „{{name}}“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Du kannst die Mail ohne ihn senden oder abbrechen und ihn neu anhängen.",
+      "blockedAsk": "Der Anhang „{{name}}“ ist gesperrt, weil er Schadsoftware enthält. Du kannst die Mail ohne ihn senden oder abbrechen.",
+      "sendWithout": "Ohne Anhang senden",
       "goneTitle": "Ein Anhang fehlt",
       "new": "Neue Mail",
       "reply": "Antworten",
