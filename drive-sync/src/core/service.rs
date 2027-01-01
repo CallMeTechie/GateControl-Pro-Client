@@ -335,18 +335,18 @@ impl<P: Platform> Service<P> {
                 Ok(json!({ "locked": locked, "undo": undo }))
             }
             Command::Suspect { upload } => {
-                self.run_job(Box::new(move |eng: &mut Engine| {
-                    eng.decide_suspect(upload);
-                    Ok(json!(upload))
-                }))?;
                 if !upload {
-                    // „Pausiert lassen“
+                    // „Pausiert lassen“: zuerst, sonst prüft der nächste Durchlauf gleich wieder
                     let mut inner = self.inner.lock().unwrap();
                     inner.paused = true;
                     if let Some(r) = &inner.runner {
                         let _ = r.tx.send(Msg::Pause(true));
                     }
                 }
+                self.run_job(Box::new(move |eng: &mut Engine| {
+                    eng.decide_suspect(upload);
+                    Ok(json!(upload))
+                }))?;
                 self.publish();
                 Ok(json!({ "upload": upload }))
             }
@@ -603,7 +603,7 @@ impl<P: Platform> Service<P> {
             match self.run_job(Box::new(check)) {
                 Ok(_) => {}
                 // Server nie erreicht, oder der Ordner gehört zu einem anderen Zugang (keine Engine): wie ohne Abgleich prüfen
-                Err(e) if e.code == "offline" || e.code == "other_account" => self.check_offline(force)?,
+                Err(e) if ["offline", "other_account", "server_reset"].contains(&e.code) => self.check_offline(force)?,
                 Err(e) => return Err(e),
             }
         } else {
@@ -789,6 +789,13 @@ impl Remote for NoRemote {
     }
 }
 
+/// Der Ordner steht still, bis die Person etwas ändert: Dann genügt es, ab und zu nachzusehen.
+const STANDS_RECHECK: Duration = Duration::from_secs(60 * 60);
+
+fn stands(e: &ApiError) -> bool {
+    e.is("other_account") || e.is("server_reset")
+}
+
 /// Warum es nicht weitergeht, als Antwort auf einen Befehl.
 fn claim_error(e: ApiError) -> ProtoError {
     let code = ["other_account", "server_reset", "local_io"].into_iter().find(|c| e.is(c)).unwrap_or("offline");
@@ -853,9 +860,9 @@ fn run_loop<P: Platform>(
         let new = |st: State, sh: Arc<Shared>| {
             Engine::new(EngineConfig { root: root.clone(), device_name: config.device_name.clone() }, remote.clone(), fs.clone(), st, sh)
         };
-        let proof = |st: State| new(st, Arc::new(Shared::default())).knows(me.latest, true);
+        let proof = |st: State, mine: bool| new(st, Arc::new(Shared::default())).knows(me.latest, mine);
         let claimed = owner::claim(&data_dir, &config.server_url, &who, relocated || owner::in_use(fs.as_ref(), &root), &proof);
-        shared.foreign.store(claimed.as_ref().is_err_and(|e| e.code == "other_account"), Ordering::Relaxed);
+        shared.foreign.store(claimed.as_ref().is_err_and(|e| e.code == "other_account" || e.code == "server_reset"), Ordering::Relaxed);
         let mut e = new(claimed?, shared.clone());
         let lg = svc.clone();
         e.set_logger(move |lvl, msg| {
@@ -997,7 +1004,7 @@ fn run_loop<P: Platform>(
                     set_state(if err.offline() { "offline" } else { "error" });
                     run.lock().unwrap().errors = vec![StatusError { code: err.code.clone(), message: err.message.clone(), path: None, at: now_iso() }];
                     publish();
-                    next_poll = Instant::now() + backoff;
+                    next_poll = Instant::now() + if stands(&err) { STANDS_RECHECK } else { backoff };
                     backoff = (backoff * 2).min(Duration::from_secs(300));
                     continue;
                 }
@@ -1007,6 +1014,10 @@ fn run_loop<P: Platform>(
         for p in settled {
             settling.remove(&p);
             eng.queue_local(p);
+        }
+        // noch nichts bestätigt: erst der Vollabgleich, wenn er an der Reihe ist
+        if !due && !eng.checked() {
+            continue;
         }
         if std::mem::take(&mut pending_undo) {
             eng.after_undo();
@@ -1058,7 +1069,7 @@ fn run_loop<P: Platform>(
                     r.errors.push(StatusError { code: e.code.clone(), message: e.message.clone(), path: None, at: now_iso() });
                 }
                 set_state(if e.offline() { "offline" } else { "error" });
-                next_poll = Instant::now() + backoff;
+                next_poll = Instant::now() + if stands(&e) { STANDS_RECHECK } else { backoff };
                 backoff = (backoff * 2).min(Duration::from_secs(300));
             }
         }

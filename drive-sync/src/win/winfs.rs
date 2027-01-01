@@ -10,7 +10,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use windows::core::{HRESULT, PCWSTR};
-use windows::Win32::Foundation::FILETIME;
+use windows::Win32::Foundation::{ERROR_NO_MORE_FILES, FILETIME};
 use windows::Win32::Storage::CloudFilters::*;
 use windows::Win32::Storage::FileSystem::*;
 
@@ -192,7 +192,14 @@ impl LocalFs for WinFs {
             if name != "." && name != ".." {
                 out.push(Self::entry(&dir.join(&name), &d));
             }
-            if unsafe { FindNextFileW(h, &mut d) }.is_err() {
+            if let Err(e) = unsafe { FindNextFileW(h, &mut d) } {
+                if e.code() != ERROR_NO_MORE_FILES.to_hresult() {
+                    // ein halb gelesener Ordner sähe aus, als fehlte der Rest
+                    unsafe {
+                        let _ = FindClose(h);
+                    }
+                    return Err(werr(e));
+                }
                 break;
             }
         }

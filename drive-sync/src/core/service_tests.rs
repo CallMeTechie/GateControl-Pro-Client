@@ -678,7 +678,8 @@ fn the_same_person_goes_on_where_the_content_proves_it() {
         ("https://gc.test", "Max", None, true),
         ("https://gc.test", "Maximilian", None, true),
         ("https://neu.test", "Max", None, true),
-        ("https://gc.test", "Max", Some("b"), false),
+        ("https://gc.test", "Max", Some("b"), true),
+        ("https://gc.test", "Kim", Some("b"), false),
         ("https://neu.test", "Maximilian", Some("a"), true),
     ] {
         let c = ctx();
@@ -758,4 +759,50 @@ fn a_server_set_up_anew_gets_the_files_only_after_off_and_on() {
     wait_for(|| c.svc.status().state == "idle");
     assert_eq!(c.plat.fs.data(&old).unwrap(), b"alt");
     c.svc.handle(Command::Stop).unwrap();
+}
+
+#[test]
+fn after_an_update_from_a_version_without_owner_json() {
+    // was lag wo, und ist es noch derselbe Server?
+    for (area, same) in [("mine:1", true), ("family:1", true), ("", true), ("mine:1", false), ("family:1", false)] {
+        let c = ctx();
+        let root = if area == "family:1" { c.drive.add_area("family:1", "Familie", Role::Write) } else { c.mine };
+        let dir = if area == "family:1" { "Familie" } else { "Meine Dateien" };
+        if !area.is_empty() {
+            for i in 0..5 {
+                c.drive.add_file(root, &format!("Alt {i}.txt"), b"alt");
+            }
+        }
+        c.svc.handle(configure()).unwrap();
+        c.svc.handle(Command::Start).unwrap();
+        wait_for(|| c.svc.status().state == "idle");
+        c.svc.handle(Command::Shutdown).unwrap();
+        // so hinterließ es die frühere Fassung
+        std::fs::remove_file(c.plat.data.join("owner.json")).unwrap();
+        let f = owner::state_files(&c.plat.data).remove(0);
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("marks").unwrap();
+        std::fs::write(&f, v.to_string()).unwrap();
+        let new = p(&c.plat.root, &[dir, "Neu.txt"]);
+        c.plat.fs.user_write(&new, b"neu");
+
+        let d = if same { c.drive.clone() } else { Arc::new(FakeDrive::new()) };
+        if !same {
+            d.set_up_later();
+            d.add_area("mine:1", "Meine Dateien", Role::Manage);
+            d.add_area("family:1", "Familie", Role::Write);
+        }
+        d.clear_calls();
+        let svc = service(&c.plat, &c.server);
+        set_up(&c, &svc, "https://gc.test", "geheim-123", &d);
+        svc.handle(Command::Start).unwrap();
+        if same {
+            wait_for(|| d.find(root, "Neu.txt").is_some());
+            wait_for(|| svc.status().state == "idle");
+        } else {
+            wait_for(|| stopped_for(&svc).as_deref() == Some("server_reset"));
+            assert!(!wrote(&d) && c.plat.fs.data(&new).unwrap() == b"neu");
+        }
+        svc.handle(Command::Stop).unwrap();
+    }
 }

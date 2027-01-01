@@ -24,7 +24,7 @@ use super::model::*;
 use super::names;
 use super::protocol::{MassDelete, StatusError, Suspect};
 use super::remote::{ApiError, ReadAt, Remote};
-use super::state::{AreaDir, Entry, State};
+use super::state::{AreaDir, Entry, Mark, State};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io;
@@ -94,10 +94,66 @@ impl Shared {
     }
 }
 
-/// Was vor dem Vollabgleich bekannt war, und was das Protokoll des Servers seitdem als weg nennt.
+/// Was vor dem Vollabgleich bekannt war, und was das Protokoll des Servers seitdem sagt.
 struct Known {
     before: State,
+    feed: Feed,
+}
+
+/// Das Änderungsprotokoll seit dem letzten Abgleich, gelesen ab dem letzten Eintrag, der damals schon da war.
+#[derive(Default)]
+struct Feed {
+    mark: Option<Mark>,
+    /// Der Eintrag steht noch genau so da: Es ist dasselbe Protokoll.
+    met: bool,
+    /// Er steht nicht mehr so da (Server neu aufgesetzt oder auf einem älteren Stand): Seine Nummern sagen nichts.
+    broken: bool,
+    cursor: u64,
+    /// Gibt es nicht mehr: gelöscht, auch endgültig, oder verschoben.
     gone: HashSet<u64>,
+    /// Kam seitdem dazu: Die Nummer kann neu vergeben sein.
+    made: HashSet<u64>,
+}
+
+impl Feed {
+    fn take(&mut self, c: &Change) -> bool {
+        if let Some(m) = &self.mark {
+            if c.seq == m.seq {
+                self.met = *m == Mark::of(c);
+                self.broken |= !self.met;
+            } else if c.seq > m.seq && !self.met {
+                self.broken = true;
+            }
+        }
+        if c.seq <= self.cursor {
+            return false;
+        }
+        if c.op == "create" {
+            self.made.insert(c.node_id);
+        }
+        if c.node.as_ref().is_none_or(|n| n.deleted) {
+            self.gone.insert(c.node_id);
+        } else {
+            self.gone.remove(&c.node_id);
+        }
+        true
+    }
+
+    /// Nennt es den Eintrag oder einen Ordner darüber als weg?
+    fn names(&self, of: &State, e: &Entry, sure: bool) -> bool {
+        if sure && self.made.contains(&e.id) {
+            return false;
+        }
+        let mut up = Some(e);
+        for _ in 0..200 {
+            let Some(x) = up else { break };
+            if self.gone.contains(&x.id) && !(sure && self.made.contains(&x.id)) {
+                return true;
+            }
+            up = of.get(x.parent);
+        }
+        false
+    }
 }
 
 #[derive(PartialEq)]
@@ -166,10 +222,14 @@ pub struct Engine {
     ent_cache: HashMap<PathBuf, f64>,
     /// Verdächtige Änderungen, die schon hochgingen (Zeit, Ordner, Name) – im Zeitfenster.
     recent_suspect: VecDeque<(std::time::Instant, String, String, PathBuf)>,
-    /// Der Server kennt fast nichts von dem, was hier liegt: nichts geht hoch, nichts wird entfernt.
-    unconfirmed: bool,
+    /// Ein Vollabgleich hat bestätigt, dass der Server kennt, was hier liegt. Vorher geht nichts hoch, und nichts wird entfernt.
+    checked: bool,
+    /// … und er hat das Gegenteil ergeben.
+    reset: bool,
     /// Nur während des Vollabgleichs.
     known: Option<Known>,
+    /// Nur während `poll`.
+    feed: Feed,
 }
 
 fn io_err(e: io::Error) -> ApiError {
@@ -224,8 +284,10 @@ impl Engine {
             deletes: Vec::new(),
             held: Vec::new(),
             held_offline: false,
-            unconfirmed: false,
+            checked: false,
+            reset: false,
             known: None,
+            feed: Feed::default(),
             asked: HashMap::new(),
             confirmed: HashMap::new(),
             recent_deletes: VecDeque::new(),
@@ -427,7 +489,7 @@ impl Engine {
         if self.needs_full_later && self.last_full.is_none_or(|t| t.elapsed() >= FULL_SYNC_RETRY) {
             self.needs_full = true;
         }
-        if self.needs_full || self.state.cursor == 0 || periodic {
+        if self.needs_full || !self.checked || self.state.cursor == 0 || periodic {
             self.full_sync()?;
         } else {
             self.poll()?;
@@ -438,45 +500,77 @@ impl Engine {
     }
 
     fn server_reset(&mut self) -> ApiError {
-        self.unconfirmed = true;
+        self.checked = false;
+        self.reset = true;
         self.needs_full = true;
         ApiError::new(Some(409), "server_reset", "Der Server kennt den bisherigen Inhalt nicht – nichts wird hochgeladen oder entfernt")
     }
 
-    /// Knoten, die es laut Protokoll seit dem letzten Abgleich nicht mehr gibt (gelöscht, auch endgültig, oder verschoben).
-    fn gone_since(&self, latest: u64) -> Result<HashSet<u64>, ApiError> {
-        let mut gone = HashSet::new();
-        let mut at = self.state.cursor;
-        if at == 0 || latest < at {
-            return Ok(gone);
+    pub fn checked(&self) -> bool {
+        self.checked
+    }
+
+    /// Der jüngste gemerkte Eintrag aus einem Bereich, den es noch gibt.
+    fn new_feed(&self, areas: &[Area]) -> Feed {
+        let mark = self.state.marks.iter().filter(|(a, _)| areas.iter().any(|n| n.id == **a)).map(|(_, m)| m).max_by_key(|m| m.seq).cloned();
+        Feed { mark, cursor: self.state.cursor, ..Default::default() }
+    }
+
+    /// Das Protokoll seit dem letzten Abgleich, ohne etwas zu ändern.
+    fn read_feed(&self, latest: u64, areas: &[Area]) -> Result<Feed, ApiError> {
+        let mut feed = self.new_feed(areas);
+        if feed.cursor == 0 {
+            return Ok(Feed::default());
         }
+        if latest < feed.cursor {
+            return Ok(Feed { broken: true, ..Default::default() });
+        }
+        let mut at = feed.mark.as_ref().map_or(feed.cursor, |m| (m.seq - 1).min(feed.cursor));
         for _ in 0..10_000 {
             self.check_stop()?;
             let page = self.remote.changes(at)?;
             for c in &page.changes {
-                if c.node.as_ref().is_none_or(|n| n.deleted) {
-                    gone.insert(c.node_id);
-                } else {
-                    gone.remove(&c.node_id);
-                }
+                feed.take(c);
                 at = at.max(c.seq);
             }
-            if !page.more || page.changes.is_empty() {
+            if feed.broken || !page.more || page.changes.is_empty() {
                 break;
             }
         }
-        Ok(gone)
+        if feed.broken || (feed.mark.is_some() && !feed.met) {
+            return Ok(Feed { broken: true, ..Default::default() });
+        }
+        Ok(feed)
+    }
+
+    /// Nach einem Vollabgleich: den letzten sichtbaren Eintrag je Bereich merken.
+    fn remember_feed(&mut self) -> Result<(), ApiError> {
+        self.state.marks.clear();
+        let latest = self.state.cursor;
+        for back in [50, 1000, 20_000] {
+            let mut at = latest.saturating_sub(back);
+            for _ in 0..1000 {
+                self.check_stop()?;
+                let page = self.remote.changes(at)?;
+                for c in page.changes.iter().filter(|c| c.seq <= latest) {
+                    self.state.marks.insert(c.area_id.clone(), Mark::of(c));
+                }
+                let end = page.changes.last().map_or(latest, |c| c.seq);
+                at = at.max(end);
+                if !page.more || at >= latest {
+                    break;
+                }
+            }
+            if !self.state.marks.is_empty() || back >= latest {
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn fate(&self, known: &Known, e: &Entry) -> Result<Fate, ApiError> {
-        let mut up = Some(e);
-        let mut depth = 0;
-        while let Some(x) = up {
-            if known.gone.contains(&x.id) {
-                return Ok(Fate::Deleted);
-            }
-            depth += 1;
-            up = if depth < 200 { known.before.get(x.parent) } else { None };
+        if known.feed.names(&known.before, e, false) {
+            return Ok(Fate::Deleted);
         }
         match self.remote.node(e.id) {
             Ok(n) if n.deleted => Ok(Fate::Deleted),
@@ -491,12 +585,12 @@ impl Engine {
     /// Gelöschtes zählt als bekannt, solange das Protokoll es nennt: Viel zu löschen ist erlaubt, nicht zu wissen, was weg
     /// ist, nicht. Deshalb genügt die Hälfte. `mine`: nur aus „Meine Dateien“, das beweist auch die Person.
     pub fn knows(&self, latest: u64, mine: bool) -> Result<Option<bool>, ApiError> {
-        let known = Known { before: self.state.clone(), gone: self.gone_since(latest)? };
-        self.knows_of(&known, mine)
+        let areas = self.remote.areas()?;
+        let known = Known { before: self.state.clone(), feed: self.read_feed(latest, &areas)? };
+        self.knows_of(&known, &areas, mine)
     }
 
-    fn knows_of(&self, known: &Known, mine: bool) -> Result<Option<bool>, ApiError> {
-        let now = self.remote.areas()?;
+    fn knows_of(&self, known: &Known, now: &[Area], mine: bool) -> Result<Option<bool>, ApiError> {
         let offered = |a: &AreaDir| now.iter().any(|n| n.id == a.id && n.root_id == a.root_id);
         if known.before.areas.iter().any(|a| a.kind == "mine" && !offered(a)) {
             return Ok(Some(false));
@@ -505,7 +599,9 @@ impl Engine {
         let areas: HashSet<&str> = known.before.areas.iter().filter(|a| offered(a) && (!mine || a.kind == "mine")).map(|a| a.id.as_str()).collect();
         let mut all: Vec<&Entry> = known.before.entries().filter(|e| e.parent != 0 && areas.contains(e.area.as_str())).collect();
         if all.is_empty() {
-            return Ok(None);
+            // nichts zu vergleichen, aber ein Bereich mit Inhalt fehlt: nicht zu wissen ist kein Ja
+            let lost = known.before.entries().any(|e| e.parent != 0 && known.before.area(&e.area).is_none_or(|a| !offered(a)));
+            return Ok(if lost && !mine { Some(false) } else { None });
         }
         all.sort_by_key(|e| e.id);
         let n = all.len().min(SAMPLE);
@@ -517,58 +613,67 @@ impl Engine {
         Ok(Some(good * 2 >= n))
     }
 
-    /// Weiß der Server nichts von dem Knoten dieses Platzhalters?
-    fn lost(&self, id: &Identity) -> Result<bool, ApiError> {
-        let Some(known) = &self.known else { return Ok(false) };
-        match known.before.get(id.node) {
-            Some(e) => Ok(self.fate(known, e)? == Fate::Unknown),
-            // der Zustand ging verloren: nur, was der Platzhalter selbst sagt
-            None if known.gone.contains(&id.node) => Ok(false),
-            None => match self.remote.node(id.node) {
-                Ok(n) => Ok(n.area_id != id.area),
-                Err(x) if x.not_found() || x.forbidden() => Ok(true),
-                Err(x) => Err(x),
-            },
+    /// Darf der geladene Inhalt dieses Platzhalters hier weg? Nur wenn der Server sicher sagt, dass genau diese Datei gelöscht
+    /// wurde, oder sie selbst noch hat, in dieser oder einer neueren Fassung.
+    fn may_go(&self, id: &Identity) -> Result<bool, ApiError> {
+        let (of, feed) = self.known.as_ref().map_or((&self.state, &self.feed), |k| (&k.before, &k.feed));
+        let e = of.get(id.node);
+        match self.remote.node(id.node) {
+            Ok(n) => {
+                // ohne Zustand beweist nur die Medien-Kennung, dass es dieselbe ist
+                let same = e.map_or(id.media.is_some() && n.media_id == id.media, |e| same_node(e, &n));
+                Ok(same && (n.deleted || n.media_id == id.media || n.rev > id.rev))
+            }
+            Err(x) if x.not_found() => Ok(feed.met && !feed.broken && e.is_some_and(|e| feed.names(of, e, true))),
+            Err(x) if x.forbidden() => Ok(false),
+            Err(x) => Err(x),
         }
     }
 
-    /// Liegen hier Inhalte, nicht nur Platzhalter?
-    fn has_content(&self, path: &Path, l: &LocalEntry) -> bool {
-        if l.is_dir {
-            return self.fs.list(path).unwrap_or_default().iter().any(|c| self.has_content(&path.join(&c.name), c));
-        }
-        l.placeholder.as_ref().is_none_or(|p| p.hydrated && l.size > 0)
+    /// Liegt hier etwas, das mehr ist als ein Platzhalter „nur online“?
+    fn precious(l: &LocalEntry) -> bool {
+        l.size > 0 && l.placeholder.as_ref().is_none_or(|p| !p.in_sync || p.hydrated || p.pin == Pin::Pinned)
     }
 
-    /// Der Server weiß nichts davon: Geladenes bleibt hier, als normale Datei und zurückgehalten. Was nur online war, geht.
-    fn keep_here(&mut self, path: &Path) -> Result<(), ApiError> {
-        let Some(l) = self.fs.stat(path).map_err(io_err)? else { return Ok(()) };
-        if !l.is_dir {
-            if l.in_sync() && !self.has_content(path, &l) {
-                return self.fs.remove_file(path).map_err(io_err);
+    /// Die einzige Stelle, an der der Abgleich hier eine Datei löscht. → weg?
+    fn drop_file(&mut self, path: &Path, l: &LocalEntry) -> Result<bool, ApiError> {
+        if Self::precious(l) {
+            let Some(id) = l.identity().filter(|_| l.in_sync()) else { return Ok(false) };
+            if !self.may_go(id)? {
+                return Ok(false);
             }
-            if l.placeholder.is_some() {
-                self.fs.revert_placeholder(path).map_err(io_err)?;
-            }
-            return self.hold_back(path);
         }
-        for c in self.fs.list(path).map_err(io_err)? {
-            self.keep_here(&path.join(&c.name))?;
-        }
-        if self.fs.list(path).map_err(io_err)?.is_empty() {
-            return self.fs.remove_dir(path).map_err(io_err);
+        self.fs.remove_file(path).map_err(io_err)?;
+        Ok(true)
+    }
+
+    /// Sie bleibt: Geladenes als normale Datei und zurückgehalten, unvollständig Geladenes so, wie es ist.
+    fn keep(&mut self, path: &Path, l: &LocalEntry) -> Result<(), ApiError> {
+        if l.placeholder.as_ref().is_some_and(|p| !p.hydrated) {
+            return Ok(());
         }
         if l.placeholder.is_some() {
             self.fs.revert_placeholder(path).map_err(io_err)?;
         }
-        Ok(())
+        self.hold_back(path)
     }
 
-    /// Wie `keep_here`, unter einem eigenen Namen: Der alte gehört jetzt einer anderen Datei.
+    /// Wie `keep`, unter einem eigenen Namen: Der alte gehört jetzt einer anderen Datei oder Fassung.
     fn keep_aside(&mut self, path: &Path, l: &LocalEntry) -> Result<(), ApiError> {
         let to = self.set_aside(path, l)?;
         self.queue.remove(&to);
+        if l.placeholder.as_ref().is_some_and(|p| !p.hydrated) {
+            return Ok(());
+        }
         self.hold_back(&to)
+    }
+
+    /// Ein Ordner hier. Nicht lesbar ist nicht leer.
+    fn list(&self, dir: &Path) -> Result<Vec<LocalEntry>, ApiError> {
+        match self.fs.list(dir) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_err(e)),
+            r => Ok(r.unwrap_or_default()),
+        }
     }
 
     pub fn full_sync(&mut self) -> Result<(), ApiError> {
@@ -581,20 +686,22 @@ impl Engine {
         } else if me.guard.is_some() {
             self.shared.locked.store(false, Ordering::Relaxed);
         }
-        let known = Known { before: self.state.clone(), gone: self.gone_since(me.latest)? };
-        if self.knows_of(&known, false)? == Some(false) {
+        let areas = self.remote.areas()?;
+        let known = Known { before: self.state.clone(), feed: self.read_feed(me.latest, &areas)? };
+        if self.knows_of(&known, &areas, false)? == Some(false) {
             return Err(self.server_reset());
         }
-        self.unconfirmed = false;
         self.known = Some(known);
         let done = self.scan(had_state);
         let known = self.known.take();
         done?;
-        // ein älterer Stand des Servers (wiederhergestellt): seine Zählung gilt
-        let back = known.is_some_and(|k| me.latest < k.before.cursor);
+        self.checked = true;
+        self.reset = false;
+        // ein anderes Protokoll (etwa der Server auf einem älteren Stand): seine Zählung gilt
+        let back = known.is_some_and(|k| k.feed.broken);
         self.state.cursor = if back { me.latest } else { self.state.cursor.max(me.latest) };
         self.needs_full = false;
-        self.needs_full_later = false;
+        self.remember_feed()?;
         if self.restoring {
             // was noch in der Warteschlange liegt (lokal geändert, neu): zurückhalten statt hochladen
             for path in std::mem::take(&mut self.queue) {
@@ -609,6 +716,7 @@ impl Engine {
 
     fn scan(&mut self, had_state: bool) -> Result<(), ApiError> {
         self.sync_areas()?;
+        self.needs_full_later = false;
         let roots: Vec<u64> = self.state.areas.iter().map(|a| a.root_id).collect();
         let mut offline_deletes: Vec<(u64, PathBuf)> = Vec::new();
         let mut orphans: Vec<(Identity, PathBuf, LocalEntry)> = Vec::new();
@@ -622,10 +730,21 @@ impl Engine {
     pub fn poll(&mut self) -> Result<(), ApiError> {
         self.check_stop()?;
         self.sync_areas()?;
+        let areas = self.remote.areas()?;
+        self.feed = self.new_feed(&areas);
+        let mut at = self.feed.mark.as_ref().map_or(self.state.cursor, |m| (m.seq - 1).min(self.state.cursor));
         for _ in 0..10_000 {
-            let page = self.remote.changes(self.state.cursor)?;
+            let page = self.remote.changes(at)?;
             for c in &page.changes {
                 self.check_stop()?;
+                at = at.max(c.seq);
+                let new = self.feed.take(c);
+                if self.feed.broken {
+                    break;
+                }
+                if !new {
+                    continue;
+                }
                 match self.apply_change(c) {
                     Ok(()) => {}
                     Err(e) if e.code == "local_io" => {
@@ -635,11 +754,19 @@ impl Engine {
                     Err(e) => return Err(e),
                 }
                 self.state.cursor = self.state.cursor.max(c.seq);
+                self.state.marks.insert(c.area_id.clone(), Mark::of(c));
+            }
+            if self.feed.broken {
+                break;
             }
             self.state.cursor = self.state.cursor.max(page.next);
+            at = at.max(page.next);
             if !page.more || page.changes.is_empty() {
                 break;
             }
+        }
+        if self.feed.broken || (self.feed.mark.is_some() && !self.feed.met) {
+            self.needs_full = true;
         }
         if self.needs_full {
             self.full_sync()?;
@@ -763,7 +890,16 @@ impl Engine {
             self.check_stop()?;
             let Some(dir_path) = self.path_of(dir_id) else { continue };
             let remote = self.list_all(dir_id)?;
-            let mut local: HashMap<String, LocalEntry> = self.fs.list(&dir_path).unwrap_or_default().into_iter().map(|l| (names::key(&l.name), l)).collect();
+            let here = match self.list(&dir_path) {
+                Ok(v) => v,
+                Err(e) => {
+                    // gerade nicht lesbar: beim nächsten Mal, und bis dahin gilt hier nichts als gelöscht
+                    self.error(&e.code, &e.message, Some(&dir_path));
+                    self.needs_full_later = true;
+                    continue;
+                }
+            };
+            let mut local: HashMap<String, LocalEntry> = here.into_iter().map(|l| (names::key(&l.name), l)).collect();
             let ids: HashSet<u64> = remote.iter().map(|n| n.id).collect();
             let stale: Vec<u64> = self.state.children_of(dir_id).iter().filter(|e| !ids.contains(&e.id)).map(|e| e.id).collect();
             let mut stale_entries: HashMap<u64, Entry> = HashMap::new();
@@ -812,7 +948,7 @@ impl Engine {
         let e = Entry::from_node(r);
         let Some(l) = local else {
             if let Some(o) = old {
-                if offline_delete_ok && o.rev == r.rev && o.parent == e.parent && o.name == e.name {
+                if offline_delete_ok && o.rev == r.rev && o.parent == e.parent && o.name == e.name && same_node(o, r) {
                     return Ok(Outcome::OfflineDelete);
                 }
             }
@@ -834,8 +970,8 @@ impl Engine {
                     } else {
                         self.apply_pin(&path, &l);
                     }
-                } else if content_changed && l.in_sync() && old.is_some_and(|o| !same_node(o, r)) && self.has_content(&path, &l) {
-                    // die Nummer gehört jetzt einer anderen Datei
+                } else if content_changed && l.in_sync() && Self::precious(&l) && !(r.rev > id.rev && old.is_some_and(|o| same_node(o, r))) {
+                    // die Nummer gehört jetzt einer anderen Datei, oder der Server hat nur noch eine ältere Fassung
                     self.keep_aside(&path, &l)?;
                     self.fs.create_placeholder(dir, &r.name, &meta(&e)).map_err(io_err)?;
                 } else if !l.in_sync() && content_changed {
@@ -853,17 +989,15 @@ impl Engine {
                 }
                 Ok(Outcome::Done)
             }
-            Some(id) => {
+            Some(_) => {
                 // Platzhalter eines anderen Knotens unter diesem Namen
                 if l.in_sync() && l.is_dir && r.is_dir {
                     self.fs.update_placeholder(&path, &meta(&e), false).map_err(io_err)?;
                     return Ok(Outcome::Descend);
                 }
                 if l.in_sync() && !l.is_dir {
-                    if self.has_content(&path, &l) && self.lost(&id)? {
+                    if !self.drop_file(&path, &l)? {
                         self.keep_aside(&path, &l)?;
-                    } else {
-                        self.fs.remove_file(&path).map_err(io_err)?;
                     }
                 } else {
                     self.set_aside(&path, &l)?;
@@ -901,7 +1035,7 @@ impl Engine {
     /// Lokales Element unter einen Konfliktnamen legen und zum Hochladen vormerken.
     fn set_aside(&mut self, path: &Path, l: &LocalEntry) -> Result<PathBuf, ApiError> {
         let dir = path.parent().unwrap_or(&self.cfg.root).to_path_buf();
-        if l.placeholder.is_some() {
+        if l.placeholder.as_ref().is_some_and(|p| p.hydrated || l.is_dir) {
             self.fs.revert_placeholder(path).map_err(io_err)?;
         }
         let c = self.free_conflict_name(&dir, &l.name);
@@ -946,17 +1080,13 @@ impl Engine {
                 continue;
             }
             if l.in_sync() && self.state.get(id.node).is_none_or(|e| self.path_of(e.id).is_some_and(|p| !same_path(&p, &path))) {
-                if self.has_content(&path, &l) && self.lost(&id)? {
-                    self.keep_here(&path)?;
-                } else {
-                    self.remove_local_tree(&path)?;
-                }
+                self.remove_local_tree(&path)?;
             } else {
                 if l.placeholder.as_ref().is_some_and(|p| p.hydrated || l.is_dir) {
                     self.fs.revert_placeholder(&path).map_err(io_err)?;
                     self.queue.insert(path);
                 } else {
-                    self.fs.remove_file(&path).map_err(io_err)?;
+                    self.drop_file(&path, &l)?;
                 }
             }
         }
@@ -1047,14 +1177,17 @@ impl Engine {
         Ok(())
     }
 
-    /// Lokal entfernen, was abgeglichen ist; Geändertes und Neues bleibt
+    /// Lokal entfernen, was abgeglichen ist (`drop_file`); Geändertes und Neues bleibt
     /// (als normale Datei) und wird später neu hochgeladen.
     fn remove_local_tree(&mut self, path: &Path) -> Result<bool, ApiError> {
         let Some(l) = self.fs.stat(path).map_err(io_err)? else { return Ok(true) };
         if !l.is_dir {
             if l.in_sync() {
-                self.fs.remove_file(path).map_err(io_err)?;
-                return Ok(true);
+                let gone = self.drop_file(path, &l)?;
+                if !gone {
+                    self.keep(path, &l)?;
+                }
+                return Ok(gone);
             }
             if l.placeholder.is_some() {
                 self.fs.revert_placeholder(path).map_err(io_err)?;
@@ -1063,7 +1196,7 @@ impl Engine {
             return Ok(false);
         }
         let mut all = true;
-        for c in self.fs.list(path).map_err(io_err)? {
+        for c in self.list(path)? {
             all &= self.remove_local_tree(&path.join(&c.name))?;
         }
         if all {
@@ -1090,9 +1223,9 @@ impl Engine {
 
     /// Alle vorgemerkten Pfade abarbeiten (Eltern vor Kindern).
     pub fn process_local(&mut self) -> Result<(), ApiError> {
-        if self.unconfirmed {
+        if !self.checked {
             self.update_pending();
-            return Err(self.server_reset());
+            return Err(if self.reset { self.server_reset() } else { ApiError::network("noch nicht abgeglichen") });
         }
         let retry = std::mem::take(&mut self.retry);
         self.queue.extend(retry);
@@ -1281,6 +1414,16 @@ impl Engine {
             self.needs_full = true; // wiederherstellen
             return Err(ApiError::new(Some(403), "read_only", "Nur Lesen – nicht gelöscht"));
         }
+        // die Nummer kann inzwischen einer anderen Datei gehören
+        match self.remote.node(node) {
+            Ok(n) if !same_node(&e, &n) => {
+                self.needs_full = true;
+                return Ok(());
+            }
+            Ok(_) => {}
+            Err(x) if x.not_found() => {}
+            Err(x) => return Err(x),
+        }
         match self.remote.trash(node) {
             Ok(()) => {}
             Err(err) if err.not_found() => {}
@@ -1360,7 +1503,7 @@ impl Engine {
                     // Platzhalter eines unbekannten Knotens: als neue Datei behandeln
                     let hydrated = l.placeholder.as_ref().is_some_and(|p| p.hydrated);
                     if !l.is_dir && !hydrated {
-                        self.fs.remove_file(path).map_err(io_err)?;
+                        self.drop_file(path, &l)?;
                         return Ok(());
                     }
                     self.fs.revert_placeholder(path).map_err(io_err)?;
@@ -1838,7 +1981,12 @@ impl Engine {
         let mut out = Vec::new();
         let mut stack: Vec<PathBuf> = self.state.areas.iter().map(|a| self.cfg.root.join(&a.dir)).collect();
         while let Some(dir) = stack.pop() {
-            let Ok(list) = self.fs.list(&dir) else { continue };
+            let Ok(list) = self.list(&dir) else {
+                // nicht lesbar: lieber einmal zu viel nennen
+                count += 1;
+                out.push(dir);
+                continue;
+            };
             for l in list {
                 if names::is_ignored(&l.name) {
                     continue;
@@ -1924,6 +2072,12 @@ impl Engine {
                 }
             }
             Pin::Unpinned if ph.hydrated && ph.in_sync && l.size > 0 => {
+                // freigeben, was der Server wirklich noch hat
+                let there = ph.identity.as_ref().is_some_and(|i| self.remote.node(i.node).is_ok_and(|n| n.media_id == i.media));
+                if !there {
+                    self.needs_full_later = true;
+                    return;
+                }
                 if let Err(e) = self.fs.dehydrate(path) {
                     self.error("dehydrate", &e.to_string(), Some(path));
                 }

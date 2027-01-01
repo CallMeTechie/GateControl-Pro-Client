@@ -189,6 +189,9 @@ mit Exit-Code 5, wenn eine Sync-Root angemeldet ist, aber kein Explorer läuft, 
 - **Nur solange der Pro-Client läuft** (Fenster darf zu sein); ohne ihn lassen sich nur geladene Dateien öffnen.
 - **Konto-/Serverwechsel**: `owner.json` nennt Server, Installation und Person des Ordners (`src/core/owner.rs`). Ohne
   Bestätigung steht der Abgleich still (`other_account`, `server_reset` in PROTOCOL.md).
+- **Löschen auf diesem PC**: Geladenes entfernt der Abgleich nur an einer Stelle (`Engine::drop_file`), und nur wenn der Server
+  sicher sagt, dass genau diese Datei gelöscht wurde, oder er sie selbst noch hat. Sonst bleibt sie als normale Datei,
+  zurückgehalten.
 - **Sehr große Bäume** (≫ 100 000 Einträge): erster Abgleich listet alles; ggf. später Population „Full“.
 - **Löschen offline**: Löschungen, während der Server nicht erreichbar ist, werden lokal ausgeführt und beim nächsten
   Abgleich übertragen (Papierkorb des Servers); umgekehrt gewinnt eine Server-Änderung gegen eine lokale Löschung.

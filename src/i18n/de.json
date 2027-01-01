@@ -2304,7 +2304,7 @@
       },
       "stands": {
         "other_account": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann beginnt er mit dem jetzigen Zugang neu. Die Dateien bleiben auf diesem PC.",
-        "server_reset": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann lädt er die Dateien dieses PCs neu hoch."
+        "server_reset": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann lädt er die Dateien dieses PCs neu hoch, auch solche, die in Drive schon gelöscht waren."
       },
       "told": {
         "other_account": "Der Ordner im Explorer gehört zu einem anderen Zugang. Er steht still, nichts wird hochgeladen oder entfernt.",

@@ -25,7 +25,7 @@ pub struct Owner {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Who {
     Same,
-    /// Dieselbe Nummer, aber anderer Name oder andere Adresse: Nur der Inhalt kann es beweisen.
+    /// Dieselbe Nummer, aber anderer Name, andere Adresse oder andere Installation: Nur der Inhalt kann es beweisen.
     Unsure,
     Other,
 }
@@ -54,7 +54,12 @@ impl Owner {
 
     pub fn is(&self, now: &Owner) -> Who {
         if let (Some(a), Some(b)) = (&self.installation, &now.installation) {
-            return if a == b && self.user == now.user { Who::Same } else { Who::Other };
+            return match (a == b, self.user == now.user) {
+                (true, true) => Who::Same,
+                // neu aufgesetzt, oder aus einer Sicherung, die die Kennung noch nicht kannte
+                (false, true) if self.server == now.server && !self.name.is_empty() && self.name == now.name => Who::Unsure,
+                _ => Who::Other,
+            };
         }
         if self.user != now.user {
             return Who::Other;
@@ -68,8 +73,13 @@ impl Owner {
 }
 
 /// Liegt im Ordner etwas, das es woanders vielleicht nicht gibt: geladene, angeheftete oder noch nicht hochgeladene Dateien?
+/// Nicht lesbar heißt ja.
 pub fn in_use(fs: &dyn LocalFs, root: &Path) -> bool {
-    fs.list(root).unwrap_or_default().iter().any(|l| {
+    let list = match fs.list(root) {
+        Ok(l) => l,
+        Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+    };
+    list.iter().any(|l| {
         if l.is_dir {
             return in_use(fs, &root.join(&l.name));
         }
@@ -105,9 +115,15 @@ fn other() -> ApiError {
     ApiError::new(Some(409), "other_account", "Der Ordner auf diesem PC gehört zu einem anderen Zugang – nichts wird hochgeladen oder entfernt")
 }
 
-/// Der Zustand, mit dem es weitergeht, oder warum nicht. `proof`: Kennt der Server den Inhalt von „Meine Dateien“ aus diesem
-/// Zustand (`Engine::knows`)? Alles hier Gespeicherte bleibt, wie es ist, solange es nicht bestätigt ist.
-pub fn claim(data_dir: &Path, server_url: &str, now: &Owner, in_use: bool, proof: &dyn Fn(State) -> Result<Option<bool>, ApiError>) -> Result<State, ApiError> {
+/// Der Zustand, mit dem es weitergeht, oder warum nicht. `proof`: Kennt der Server den Inhalt aus diesem Zustand
+/// (`Engine::knows`), mit `true` nur den von „Meine Dateien“? Alles hier Gespeicherte bleibt, wie es ist, solange es nicht bestätigt ist.
+pub fn claim(
+    data_dir: &Path,
+    server_url: &str,
+    now: &Owner,
+    in_use: bool,
+    proof: &dyn Fn(State, bool) -> Result<Option<bool>, ApiError>,
+) -> Result<State, ApiError> {
     let account = Owner::account(server_url, now.user);
     let path = state_file(data_dir, server_url);
     let was = Owner::load(data_dir);
@@ -127,10 +143,16 @@ pub fn claim(data_dir: &Path, server_url: &str, now: &Owner, in_use: bool, proof
         (Some(Who::Other), _) if in_use => return Err(other()),
         (Some(Who::Other), _) => State::new(&account),
         (Some(Who::Same), Some(s)) => s,
-        // vor dieser Fassung gab es owner.json nicht: Server und Person stehen im Zustand selbst
-        (None, Some(s)) => s,
+        // vor dieser Fassung gab es owner.json nicht. Server und Nummer der Person stehen im Zustand selbst; dass es noch
+        // derselbe Server ist, zeigt sein Inhalt. Widerspricht nichts, geht es nach dem Update weiter wie vorher
+        (None, Some(s)) => {
+            if in_use && (proof(s.clone(), true)? == Some(false) || proof(s.clone(), false)? == Some(false)) {
+                return Err(ApiError::new(Some(409), "server_reset", "Der Server kennt den bisherigen Inhalt nicht – nichts wird hochgeladen oder entfernt"));
+            }
+            s
+        }
         (Some(Who::Unsure), Some(s)) => {
-            if in_use && proof(s.clone())? != Some(true) {
+            if in_use && proof(s.clone(), true)? != Some(true) {
                 return Err(other());
             }
             s
@@ -141,7 +163,7 @@ pub fn claim(data_dir: &Path, server_url: &str, now: &Owner, in_use: bool, proof
             let mut found = None;
             for (f, s) in &others {
                 let theirs = s.areas.iter().any(|a| a.kind == "mine" && a.id == own);
-                if theirs && (who == Some(Who::Same) || proof(s.clone())? == Some(true)) {
+                if theirs && (who == Some(Who::Same) || proof(s.clone(), true)? == Some(true)) {
                     found = Some((f.clone(), s.clone()));
                     break;
                 }
@@ -153,7 +175,7 @@ pub fn claim(data_dir: &Path, server_url: &str, now: &Owner, in_use: bool, proof
                     let _ = std::fs::remove_file(f);
                     s
                 }
-                None if in_use && (!others.is_empty() || who == Some(Who::Unsure)) => return Err(other()),
+                None if in_use && who != Some(Who::Same) => return Err(other()),
                 None => State::new(&account),
             }
         }
@@ -200,7 +222,9 @@ mod tests {
         assert_eq!(o("s", None, 1, "").is(&o("s", None, 1, "")), Who::Unsure);
         let was = o("s", Some(&a), 1, "Max");
         assert_eq!(was.is(&o("t", Some(&a), 1, "Kim")), Who::Same);
-        assert_eq!(was.is(&o("s", Some(&b), 1, "Max")), Who::Other);
+        assert_eq!(was.is(&o("s", Some(&b), 1, "Max")), Who::Unsure);
+        assert_eq!(was.is(&o("s", Some(&b), 1, "Kim")), Who::Other);
+        assert_eq!(was.is(&o("t", Some(&b), 1, "Max")), Who::Other);
         assert_eq!(was.is(&o("s", Some(&a), 2, "Max")), Who::Other);
     }
 

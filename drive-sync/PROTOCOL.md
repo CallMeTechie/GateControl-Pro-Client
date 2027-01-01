@@ -137,7 +137,10 @@ Fehlercodes in `errors` u. a.: `network`, `timeout`, `http_<status>`, Codes des 
 
 Zustand `error` mit einem dieser Codes heißt: Der Abgleich steht still, nichts geht hinauf, und nichts wird entfernt.
 - `other_account`: Der Ordner gehört zu einem anderen Zugang (`src/core/owner.rs`). Auch Öffnen lädt dann nichts nach.
-- `server_reset`: Der Server kennt von dem, was dieser PC zuletzt von ihm wusste, weniger als die Hälfte (Stichprobe).
+- `server_reset`: Der Server kennt von dem, was dieser PC zuletzt von ihm wusste, weniger als die Hälfte (Stichprobe), oder
+  ein Bereich mit Inhalt fehlt und nichts anderes ist bekannt.
+
+Geprüft wird dann stündlich, bei `sync-now` und nach einem neuen `configure`.
 Nach `unregister` und `start` beginnt der Ordner neu. Gehört, was darin liegt, nicht sicher derselben Person, liegt es danach
 in `<Ordner> (bisher)`, genannt als Fehler `set_aside` mit `path`.
 

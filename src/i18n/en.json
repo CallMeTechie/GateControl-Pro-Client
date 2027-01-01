@@ -2304,7 +2304,7 @@
       },
       "stands": {
         "other_account": "Nothing is uploaded or removed. Switch the folder off and on again here, then it starts anew with the current sign-in. The files stay on this PC.",
-        "server_reset": "Nothing is uploaded or removed. Switch the folder off and on again here, then it uploads the files of this PC again."
+        "server_reset": "Nothing is uploaded or removed. Switch the folder off and on again here, then it uploads the files of this PC again, even those that had been deleted in Drive."
       },
       "told": {
         "other_account": "The folder in Explorer belongs to another sign-in. It stands still, nothing is uploaded or removed.",
