@@ -4028,21 +4028,21 @@
       "title": "Suche",
       "placeholder": "Mails durchsuchen",
       "none": "Nichts gefunden",
-      "remote": "Ältere Mails wurden auch beim Anbieter gesucht.",
+      "remote": "Ältere Mails wurden auch beim Mailanbieter gesucht.",
       "hits": "Treffer: {{count}}",
       "going": "Sucht …",
       "goingLong": "Noch nichts gefunden, die Suche läuft …",
       "noneLive": "Nichts gefunden. Versuch es mit weniger Wörtern.",
       "text": "Sucht noch in den Texten der Mails",
-      "far": "Sucht noch beim Anbieter nach älteren Mails",
-      "partial": "Nicht alle Anbieter haben geantwortet. Ältere Mails können fehlen.",
-      "farLimited": "Ältere Mails beim Anbieter werden in ein paar Minuten wieder gesucht.",
+      "far": "Sucht noch beim Mailanbieter nach älteren Mails",
+      "partial": "Nicht alle Mailanbieter haben geantwortet. Ältere Mails können fehlen.",
+      "farLimited": "Ältere Mails beim Mailanbieter werden in ein paar Minuten wieder gesucht.",
       "slow": "Die Verbindung ist langsam, die Suche läuft noch.",
       "offline": "Keine Verbindung. Ohne Verbindung kann nicht gesucht werden.",
       "limited": "Zu viele Anfragen in kurzer Zeit. Warte einen Moment.",
       "failed": "Die Suche hat nicht geklappt.",
       "partText": "Im Text der Mail",
-      "farDone": "Auch beim Anbieter gesucht",
+      "farDone": "Auch beim Mailanbieter gesucht",
       "ki": {
         "go": "Mit KI",
         "goHint": "Die KI macht aus deinem Satz Suchfilter (Strg+Enter)",
@@ -4123,7 +4123,7 @@
         "noText": "Der Text einer dieser Mails ließ sich nicht laden. Wähle sie ab oder versuch es später.",
         "down": "Die KI ist gerade nicht erreichbar."
       },
-      "partFar": "Beim Anbieter gefunden"
+      "partFar": "Beim Mailanbieter gefunden"
     },
     "role": {
       "inbox": "Posteingang",
