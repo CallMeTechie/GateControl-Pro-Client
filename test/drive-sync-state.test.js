@@ -188,7 +188,7 @@ describe('the page', () => {
       'other_person', 'other_person_unknown', 'unsure', 'moved_area']) keys.add(`drive.sync.reason.${r}`);
     for (const r of ['title', 'other_server', 'other_person', 'other_person_unknown', 'unsure', 'moved_area']) keys.add(`drive.sync.stopped.${r}`);
     for (const k of ['drive.sync.again.text', 'drive.sync.again.textServer', 'drive.sync.again.textNumber', 'drive.sync.again.title', 'drive.sync.moved.title', 'drive.sync.moved.text']) keys.add(k);
-    for (const k of ['ask', 'askDrive', 'askTitle', 'question', 'installation', 'number', 'names', 'unknown', 'dropped', 'send', 'drop', 'later', 'title', 'chats', 'chatsOne', 'notes', 'notesOne', 'drive', 'driveOne', 'wait.notes', 'wait.notesOne', 'wait.drive', 'wait.driveOne']) keys.add(`ui.unsent.${k}`);
+    for (const k of ['ask', 'askDrive', 'askTitle', 'question', 'installation', 'number', 'names', 'unknown', 'dropped', 'quit', 'hint', 'view', 'send', 'drop', 'later', 'title', 'chats', 'chatsOne', 'notes', 'notesOne', 'drive', 'driveOne', 'wait.notes', 'wait.notesOne', 'wait.drive', 'wait.driveOne']) keys.add(`ui.unsent.${k}`);
     for (const e of ['overlap', 'folder_missing', 'not_a_folder', 'drive_root', 'too_many', 'target_taken', 'forbidden', 'no_home', 'no_network', 'invalid', 'offline', 'not_found', 'generic']) keys.add(`drive.sync.err.${e}`);
     const plurals = ['drive.sync.state.failed', 'drive.sync.files', 'drive.sync.pendingDeletes', 'drive.sync.pendingDeletesAt', 'drive.sync.held', 'drive.sync.conflicts', 'drive.sync.skipped', 'drive.sync.waits'];
     for (const p of plurals) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }

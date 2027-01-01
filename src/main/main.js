@@ -826,30 +826,46 @@ async function applyClientPolicy({ startup = false } = {}) {
   mainWindow?.webContents.send('policy:changed', clientPolicy.getState());
 }
 
-/**
- * Something waits, and whether it belongs to the person of now is not certain (core 'ask'): a notification, and a click on it
- * asks. "Später": it goes on waiting and is asked again after the next start.
- */
-function askUnsent(kind, { count, was, now, why }, answer) {
-  const what = t(`ui.unsent.wait.${kind}${count === 1 ? 'One' : ''}`, { n: count });
-  let open = false;
+// What waits although it is not certain that it belongs to the person of now (core question()): kind → the question
+const unsentNow = new Map();
+let unsentDialog = null; // { id, abort } of the one that is open
+
+/** Said once; the overview says it for as long as it is open. */
+function tellUnsent(kind, q) {
+  const what = t(`ui.unsent.wait.${kind}${q.count === 1 ? 'One' : ''}`, { n: q.count });
   notify(t(kind === 'drive' ? 'ui.unsent.askDrive' : 'ui.unsent.ask', { what }), {
-    title: t('ui.unsent.askTitle'), collapseKey: `unsent-ask-${kind}`, force: true,
-    onClick: async () => {
-      if (open) return;
-      open = true;
-      try {
-        showWindow();
-        const { response } = await dialog.showMessageBox(mainWindow, {
-          type: 'question', noLink: true, defaultId: 2, cancelId: 2,
-          buttons: [t('ui.unsent.send'), t('ui.unsent.drop'), t('ui.unsent.later')],
-          message: t('ui.unsent.question', { what }),
-          detail: [t({ installation: 'ui.unsent.installation', number: 'ui.unsent.number', name: 'ui.unsent.names' }[why] || 'ui.unsent.unknown', { was, now }), ...(kind === 'notes' ? [t('ui.unsent.dropped')] : [])].join('\n\n'),
-        });
-        if (response !== 2) await answer(response === 0);
-      } catch (err) { log.warn(`What waited could not be settled: ${err.message}`); } finally { open = false; }
-    },
+    title: t('ui.unsent.askTitle'), collapseKey: `unsent-ask-${kind}`, force: true, onClick: () => { showUnsent(); },
   });
+}
+
+function unsentChanged(kind, q) {
+  if (q) unsentNow.set(kind, q); else unsentNow.delete(kind);
+  // the access has changed while it was asked: that question is not the one any more
+  if (unsentDialog && ![...unsentNow.values()].some((x) => x.id === unsentDialog.id)) unsentDialog.abort.abort();
+  broadcastState(tunnelStatus());
+}
+
+/** Asks what is open, one after the other. An answer counts only for the question that was shown (core); "Später" leaves it open. */
+async function showUnsent() {
+  showWindow();
+  if (unsentDialog) return;
+  const answer = { notes: (id, yes) => notes.answerLeft(id, yes), drive: (id, yes) => drive.answerHeld(id, yes) };
+  const later = new Set();
+  try {
+    for (;;) {
+      const [kind, q] = [...unsentNow].find(([, x]) => !later.has(x.id)) || [];
+      if (!q) break;
+      unsentDialog = { id: q.id, abort: new AbortController() };
+      const what = t(`ui.unsent.wait.${kind}${q.count === 1 ? 'One' : ''}`, { n: q.count });
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'question', noLink: true, defaultId: 2, cancelId: 2, signal: unsentDialog.abort.signal,
+        buttons: [t('ui.unsent.send'), t('ui.unsent.drop'), t('ui.unsent.later')],
+        message: t('ui.unsent.question', { what }),
+        detail: [t({ installation: 'ui.unsent.installation', number: 'ui.unsent.number', name: 'ui.unsent.names' }[q.why] || 'ui.unsent.unknown', { was: q.was, now: q.now }), t(kind === 'notes' ? 'ui.unsent.dropped' : 'ui.unsent.quit')].join('\n\n'),
+      });
+      if (response === 2 || !(await answer[kind](q.id, response === 0))) later.add(q.id);
+    }
+  } catch (err) { log.warn(`What waited could not be settled: ${err.message}`); } finally { unsentDialog = null; }
 }
 
 /** What was not sent when another server or token was set up: how many, never what. */
@@ -857,7 +873,6 @@ function notifyDropped(kind, count) {
   notify(t(`ui.unsent.${kind}${count === 1 ? 'One' : ''}`, { n: count }), { title: t('ui.unsent.title'), collapseKey: `unsent-${kind}`, force: true });
 }
 
-/** What the window shows when something else changed: a connection being made is not „disconnected“. */
 // „GateControl Drive im Explorer“ stands still, or its files of before lie beside it now: said once, the card says it as long as it lasts
 const driveFolderTold = new Set();
 function tellDriveFolder(st) {
@@ -875,6 +890,7 @@ function tellDriveFolder(st) {
   }
 }
 
+/** What the window shows when something else changed: a connection being made is not „disconnected“. */
 function tunnelStatus() {
   if (flow?.busy && !flow.up) return flow.reconnecting ? 'reconnecting' : 'connecting';
   if (!flow?.up && (autoConnect?.active || (connectsSoon && connectsSoon.stops === flow.stops))) return 'connecting'; // also in the pause between two attempts
@@ -897,6 +913,7 @@ function connectionState(status, error = null) {
     killSwitch: store.get('tunnel.killSwitch', false),
     blocking: killSwitchSvc?.enabled === true, // the kill switch blocks now
     rdpAllow: store.get('tunnel.rdpAllow', false),
+    waiting: [...unsentNow].map(([kind, q]) => ({ kind, count: q.count })), // for an answer (showUnsent)
     redirectedTo: apiClient?.redirectedTo || null, // the server sends the app to another address, and it does not follow
   };
 }
@@ -1564,8 +1581,10 @@ function initializeServices() {
   }) : null;
   notes?.on('dropped', ({ count }) => notifyDropped('notes', count));
   drive?.on('dropped', ({ count }) => notifyDropped('drive', count));
-  notes?.on('ask', (e) => askUnsent('notes', e, (yes) => notes.answerLeft(yes)));
-  drive?.on('ask', (e) => askUnsent('drive', e, (yes) => drive.answerHeld(yes)));
+  for (const [kind, service] of [['notes', notes], ['drive', drive]]) {
+    service?.on('question', (q) => unsentChanged(kind, q));
+    service?.on('ask', (q) => tellUnsent(kind, q));
+  }
 
   // once: what versions before left of opened attachments and nobody can assign (core notes-old-copies.js)
   notes?.on('oldCopies', ({ count, dir }) => {
@@ -1997,6 +2016,7 @@ function registerIpcHandlers() {
     connectTunnel,
     disconnectTunnel,
     restartTunnel,
+    showUnsent,
     // set up at a server (again): a tunnel that is up or being built belongs to the old one
     onServerChanged: () => (flow.busy || flow.up || autoConnect.active ? restartTunnel() : undefined),
     toggleKillSwitch,

@@ -107,27 +107,89 @@ test('Ordner sichern after a new access: the same person goes on, nobody known i
   await page.screenshot({ path: ti.outputPath('andere-person.png') });
 });
 
-test('Notizen: what waits goes on only when the person says it is theirs; a click on the notification asks', async ({ launchApp, mock }) => {
+test('what waits is asked about from the notification and from the overview, and an answer counts only for its question', async ({ launchApp, mock }, ti) => {
   const { app, page } = await launchApp();
   await setupWithApiKey(page, mock);
   await german(page);
   const answers = () => app.evaluate(() => globalThis.__gcE2E.answered);
+  const dialogs = () => app.evaluate(() => globalThis.__gcE2E.dialogs);
+  const will = (a) => app.evaluate((_e, x) => { globalThis.__gcE2E.dialogAnswers.push(x); }, a);
+  // the service as the app sees it: a question, and whether an answer is to it
   await app.evaluate(() => {
     const e = globalThis.__gcE2E;
     e.answered = [];
-    e.notes.answerLeft = (yes) => e.answered.push(yes);
+    e.ask = (q) => { e.q = q; e.notes.emit('question', q); if (q) e.notes.emit('ask', q); };
+    e.notes.answerLeft = (id, yes) => {
+      if (!e.q || e.q.id !== id) return false;
+      e.answered.push([id, yes]);
+      e.ask(null);
+      return true;
+    };
   });
-  for (const [answer, expected] of [[2, []], [1, [false]], [0, [false, true]]]) {
-    await app.evaluate(() => globalThis.__gcE2E.notes.emit('ask', { count: 2, was: 'Max Muster', now: 'Jenny Muster', why: 'name' }));
-    await app.evaluate((_e, a) => { globalThis.__gcE2E.dialogAnswers.push(a); }, answer);
-    expect(await app.evaluate(() => globalThis.__gcE2E.clickToast('2 Änderungen an Einkaufslisten oder Terminen warten'))).toBe(true);
-    await expect.poll(answers).toEqual(expected);
-  }
-  const d = await app.evaluate(() => globalThis.__gcE2E.dialogs);
-  expect(d).toHaveLength(3);
+  const ask = (q) => app.evaluate((_e, x) => { globalThis.__gcE2E.ask(x); }, q);
+  const banner = page.locator('#waiting-banner');
+  await expect(banner).toBeHidden();
+
+  await ask({ id: 'one', count: 2, was: 'Max Muster', now: 'Jenny Muster', why: 'name' });
+  await expect(banner).toBeVisible();
+  await expect(page.locator('#waiting-title')).toHaveText('2 Änderungen an Einkaufslisten oder Terminen warten');
+  await page.screenshot({ path: ti.outputPath('wartet.png') });
+  // „Später“: it stays, also after a reload
+  await will(2);
+  expect(await app.evaluate(() => globalThis.__gcE2E.clickToast('Du kannst es auf der Übersicht ansehen'))).toBe(true);
+  await expect.poll(async () => (await dialogs()).length).toBe(1);
+  await page.reload();
+  await expect(banner).toBeVisible();
+  expect(await answers()).toEqual([]);
+
+  // an access set up meanwhile: the click on the notification of before asks what is open now
+  await ask(null);
+  await expect(banner).toBeHidden();
+  await ask({ id: 'two', count: 1, was: 'Max Muster', now: 'Kim Muster', why: 'installation' });
+  await will(1);
+  expect(await app.evaluate(() => globalThis.__gcE2E.clickToast('2 Änderungen'))).toBe(true);
+  await expect.poll(answers).toEqual([['two', false]]);
+  await expect(banner).toBeHidden();
+
+  await ask({ id: 'three', count: 1, was: 'Max Muster', now: 'Kim Muster', why: 'number' });
+  await will(0);
+  await page.locator('#waiting-show').click();
+  await expect.poll(answers).toEqual([['two', false], ['three', true]]);
+  await expect(banner).toBeHidden();
+
+  const d = await dialogs();
   // Enter, Esc and closing it: later
-  expect([d[0].buttons[d[0].defaultId], d[0].buttons[d[0].cancelId]]).toEqual(['Später', 'Später']);
-  expect(d[0].detail).toBe('Gespeichert wurde es für Max Muster. Angemeldet ist jetzt Jenny Muster.\n\n„Nicht senden“ löscht sie von diesem Gerät.');
+  for (const x of d) expect([x.buttons[x.defaultId], x.buttons[x.cancelId]]).toEqual(['Später', 'Später']);
+  expect(d.map((x) => x.detail.split('\n')[0])).toEqual([
+    'Gespeichert wurde es für Max Muster. Angemeldet ist jetzt Jenny Muster.',
+    'Der Server wurde neu aufgesetzt oder aus einer älteren Sicherung wiederhergestellt.',
+    'Auf dem Server gibt es zwei Konten mit diesem Namen, oder deins hat eine neue Nummer bekommen.',
+  ]);
+});
+
+test('another access while the question is shown: it closes, its answer counts for nothing, the new one comes', async ({ launchApp, mock }) => {
+  const { app, page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await german(page);
+  const seen = await app.evaluate(async ({ dialog }) => {
+    const e = globalThis.__gcE2E;
+    const out = { shown: [], answered: [] };
+    e.notes.answerLeft = (id, yes) => { out.answered.push([id, yes]); if (id !== 'new') return false; e.notes.emit('question', null); return true; };
+    const q = (id) => ({ id, count: 1, was: 'Max Muster', now: 'Jenny Muster', why: 'name' });
+    dialog.showMessageBox = (_win, o) => new Promise((resolve) => {
+      out.shown.push(o.message);
+      if (out.shown.length === 1) {
+        o.signal.addEventListener('abort', () => resolve({ response: o.cancelId }));
+        setTimeout(() => e.notes.emit('question', q('new')), 50);
+      } else resolve({ response: 0 });
+    });
+    e.notes.emit('question', q('old'));
+    e.notes.emit('ask', q('old'));
+    e.clickToast('wartet');
+    for (let i = 0; i < 100 && !out.answered.length; i++) await new Promise((r) => { setTimeout(r, 50); });
+    return out;
+  });
+  expect([seen.shown.length, seen.answered]).toEqual([2, [['new', true]]]);
 });
 
 test('Ordner sichern: its folder in Drive was moved to another area: it stands still and asks with its name', async ({ launchApp, mock }, ti) => {

@@ -205,6 +205,8 @@ function refreshTexts() {
 	renderSetupProgress();
 	renderUpdateCard();
 	renderExpiry();
+	renderRedirect();
+	renderWaiting();
 	renderAbout();
 	applyPolicyUi();
 	renderInbox();
@@ -542,6 +544,7 @@ tunnel.onState((newState) => {
 	const was = connState();
 	state = { ...state, ...newState };
 	renderRedirect();
+	renderWaiting();
 	updateUI();
 	// Kameras: live video only through the VPN — the server decides anew when it comes up / goes down
 	const now = connState();
@@ -553,6 +556,7 @@ tunnel.getStatus().then(async (s) => {
 	if (s) {
 		state = { ...state, ...s };
 		renderRedirect();
+		renderWaiting();
 		updateUI();
 		if (s.connected) {
 			await loadPermissions();
@@ -3155,6 +3159,14 @@ function renderRedirect() {
 	$('#redirect-text').textContent = to ? t('ui.redirect.text', { address: to }) : '';
 }
 $('#redirect-settings').addEventListener('click', () => navigateTo('settings', { tab: 'conn' }));
+
+/** state.waiting: [{ kind, count }] – what waits for an answer after a new access. Stays until it is given. */
+function renderWaiting() {
+	const open = Array.isArray(state.waiting) ? state.waiting : [];
+	$('#waiting-banner').hidden = !open.length;
+	$('#waiting-title').textContent = open.map((w) => t(`ui.unsent.wait.${w.kind}${w.count === 1 ? 'One' : ''}`, { n: w.count })).join(' · ');
+}
+$('#waiting-show').addEventListener('click', () => window.gatecontrol.showUnsent());
 
 $('#expiry-dismiss').addEventListener('click', () => { expiryHidden = true; renderExpiry(); });
 

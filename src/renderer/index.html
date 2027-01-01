@@ -190,6 +190,15 @@
 						<button class="btn btn-sec" id="redirect-settings" type="button" data-i18n="ui.redirect.open">Server-Einstellungen</button>
 					</div>
 
+					<div class="banner banner-warn" id="waiting-banner" role="status" hidden>
+						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+						<div class="grow">
+							<strong id="waiting-title"></strong>
+							<div class="desc" data-i18n="ui.unsent.hint">Nicht sicher ist, ob das zum neuen Zugang gehört. Bis zu deiner Antwort geht nichts hinaus.</div>
+						</div>
+						<button class="btn btn-sec" id="waiting-show" type="button" data-i18n="ui.unsent.view">Ansehen</button>
+					</div>
+
 					<div class="banner banner-warn" id="expiry-banner" role="status" hidden>
 						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
 						<strong class="grow" id="expiry-text"></strong>
