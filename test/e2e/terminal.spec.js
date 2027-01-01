@@ -210,3 +210,42 @@ test('the app gets another sign-in: the sessions end, the window says why', asyn
   // the window may be gone before the click has returned
   await Promise.all([win.waitForEvent('close'), win.locator('#moved-close').click().catch(() => {})]);
 });
+
+test('paste from the real clipboard: keys, button and menu; several lines are asked first', async ({ launchApp, mock }) => {
+  const term = await mock.setTerm();
+  const { app, page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await openRemote(page);
+  await page.locator('#rdp-list [data-ssh="2"]').click();
+  const win = await terminalWindow(app, page, () => page.locator('#ssh-connect').click());
+  await expect(win.locator('#st-state')).toHaveText('Verbunden');
+
+  const typed = () => term.srv.received.filter((m) => m.bin).map((m) => m.bin).join('');
+  const put = (text) => app.evaluate(({ clipboard }, x) => clipboard.writeText(x), text);
+  const ways = {
+    keys: async () => { await win.locator('.xterm-helper-textarea').focus(); await win.keyboard.press('Control+Shift+V'); },
+    button: () => win.locator('#btn-paste').click(),
+    menu: async () => { await win.locator('.xterm-screen').click({ button: 'right' }); await win.locator('#ctx-menu [data-act="paste"]').click(); },
+  };
+  for (const [name, paste] of Object.entries(ways)) {
+    await put(`echo ${name}-äöü`);
+    await paste();
+    await expect.poll(typed).toContain(`echo ${name}-äöü`);
+
+    await put(`cd /${name}\nls -l\nexit`);
+    await paste();
+    await expect(win.locator('#dlg-body .paste-pre')).toHaveText(`cd /${name}\nls -l\nexit`);
+    expect(typed()).not.toContain(`cd /${name}`);
+    await win.locator('#paste-ok').click();
+    await expect.poll(typed).toContain(`cd /${name}\rls -l\rexit`);
+  }
+  expect(typed()).not.toContain('[object');
+
+  // and out of the terminal into the clipboard
+  term.srv.sockets[0].send(Buffer.from('kopier mich'));
+  await expect(win.locator('.xterm-rows')).toContainText('kopier mich');
+  await win.locator('.xterm-helper-textarea').focus();
+  await win.keyboard.press('Control+Shift+A');
+  await win.keyboard.press('Control+Shift+C');
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('kopier mich');
+});
