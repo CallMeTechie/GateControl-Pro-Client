@@ -51,6 +51,7 @@
 	};
 	/** Error codes (plugin, the core's upload, the app) → the key below print.err. */
 	const ERR = {
+		disk_full: 'disk_full', file_access: 'file_access',
 		network: 'network', timeout: 'timeout', not_configured: 'not_configured', too_large: 'too_large', http_413: 'too_large', format: 'format', unsupported_type: 'format',
 		damaged: 'damaged', printer_format: 'printer_format', gateway_update: 'gateway_update', convert_off: 'convert_off', office_off: 'office_off', office_missing: 'office_missing',
 		quota_exceeded: 'quota', infected: 'infected', quarantined: 'infected', scan_blocked: 'infected', scan_pending: 'scan', scan_unavailable: 'scan', no_right: 'no_right', forbidden: 'no_right',
