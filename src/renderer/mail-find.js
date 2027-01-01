@@ -25,7 +25,7 @@
     return out;
   }
 
-  /** One RegExp for the words: ä/ö/ü = a/o/u = ae/oe/ue, ß = ss — or null. */
+  /** One RegExp for the words (the input, or a list of texts): ä/ö/ü = a/o/u = ae/oe/ue, ß = ss — or null. */
   function pattern(input) {
     const one = (w) => w.replace(/[aou]e|ss|[\s\S]/gu, (c) => {
       if (/^[aou]e$/.test(c)) return `(?:${classOf(c[0])}e|${PAIR[c[0]]})`;
@@ -35,13 +35,13 @@
     });
     const classOf = (c) => (PAIR[c] ? `[${c}${PAIR[c]}]` : BASE[c] ? `[${c}${BASE[c]}]` : esc(c));
     // the longest word first: „rechnung“ before „rech“
-    const list = words(input).sort((a, b) => b.length - a.length).map(one);
+    const list = (Array.isArray(input) ? input.map((w) => String(w).toLowerCase().trim()).filter(Boolean) : words(input)).sort((a, b) => b.length - a.length).map(one);
     return list.length ? new RegExp(list.join('|'), 'giu') : null;
   }
 
   function marks(text, input) {
     const s = String(text == null ? '' : text);
-    const re = typeof input === 'string' ? pattern(input) : input;
+    const re = input instanceof RegExp ? input : pattern(input || '');
     if (!re) return [{ text: s, hit: false }];
     const out = [];
     let at = 0;
@@ -89,6 +89,9 @@
     const start = (n, ms, fn) => { stop(n); timers[n] = setTimer(() => { timers[n] = null; fn(); }, ms); };
     const draw = () => o.draw(st);
 
+    // filters with a choice (`f`, „Mit KI“) stand in place of the words
+    const query = () => (st.filter.f ? { ...st.filter } : { ...st.filter, q: st.q });
+
     /**
      * One request, at most PARALLEL at a time; while none is free only the newest waits. What the providers are asked may take many
      * seconds: it takes no place of the next words. → the answer, or null: overtaken.
@@ -124,7 +127,7 @@
       st.error = null;
       start('slow', SLOW_MS, () => { if (st.busy && st.busy !== 'far') { st.slow = true; draw(); } });
       draw();
-      const r = await request({ ...st.filter, stage: what, q: st.q, ...(cursor ? { cursor } : {}) });
+      const r = await request({ ...query(), stage: what, ...(cursor ? { cursor } : {}) });
       if (mine !== run) return;
       stop('slow');
       st.busy = null; st.slow = false;
@@ -152,7 +155,7 @@
     /** The next stage, once the person rests and the pages of this one are through. */
     function goOn() {
       if (!st.on || !st.settled || st.busy || st.error || st.next || !rested) return;
-      if (after === 'far' && [...st.q].length < MIN_FAR) after = null;
+      if (after === 'far' && !st.filter.f && [...st.q].length < MIN_FAR) after = null;
       if (after) load(after);
       else st.done = true;
     }
@@ -195,6 +198,8 @@
         if (!st.on || q !== st.q || !st.settled || st.error) { if (st.on && q === st.q && st.busy && !timers.type && !timers.again) { rested = true; return true; } begin(q, filter, { now: true }); } else { rest(); draw(); }
         return true;
       },
+      /** Filters with a choice ({ f, after, … }) made from the sentence `q`: at once. */
+      chosen(q, filter) { begin(String(q || '').trim(), filter, { now: true }); },
       /** An account or filter button: the same words anew. */
       filter(filter) { if (st.on) begin(st.q, filter, { now: true }); },
       /** The end of the list is near: its next page. */
@@ -204,7 +209,7 @@
       async refresh() {
         if (!st.on || !st.settled || st.busy || st.error) return;
         const mine = run;
-        const r = await request({ ...st.filter, stage: 'quick', q: st.q });
+        const r = await request({ ...query(), stage: 'quick' });
         if (!r || !r.ok || mine !== run || st.busy) return;
         const now = new Map((r.items || []).map((m) => [m.id, m]));
         const last = (r.items || [])[r.items.length - 1];
