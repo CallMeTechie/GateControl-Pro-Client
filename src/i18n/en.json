@@ -5908,6 +5908,8 @@
     "closeTab": "Close tab",
     "disconnect": "Disconnect",
     "closeWindow": "Close window",
+    "movedTitle": "The sessions have ended",
+    "movedText": "GateControl is now connected to another server or with another sign-in. The open terminals and files belonged to the previous one. Open them again on the “Remote access” page if you need them.",
     "closeAllTitle": "Disconnect {{ n }} session(s)?",
     "closeAllText": "With tmux the sessions keep running on the devices. You can resume them later, also from the phone.",
     "cancel": "Cancel",

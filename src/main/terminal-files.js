@@ -40,23 +40,31 @@ const fault = (code) => Object.assign(new Error(code), { code });
  * @param {Function} o.t - the app's texts
  * @param {() => object|null} o.getWindow - the terminal window
  * @param {(ch: string, payload: object) => void} o.send - to the terminal window
+ * @param {() => string} [o.who] - whose server and sign-in the app is set up with; a tab belongs to those it was opened with
  * @param {() => string|undefined} [o.startDir] - where the window for choosing files begins
  * @param {string} [o.platform] / {() => number} [o.now] - tests
  */
-function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, send, startDir = () => undefined, platform = process.platform, now = Date.now }) {
+function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, send, who = () => '', startDir = () => undefined, platform = process.platform, now = Date.now }) {
   /** id → { id, deviceId, deviceName, only, area, usedTicket, items, running, saved, choosing } */
   const tabs = new Map();
 
   function make(id, o) {
-    const t = { id, only: false, area: null, usedTicket: false, items: new Map(), next: 1, running: new Map(), saved: new Map(), choosing: false, opening: null, gone: false, lines: new Map(), started: [], ...o };
+    const t = { id, who: who(), only: false, area: null, usedTicket: false, items: new Map(), next: 1, running: new Map(), saved: new Map(), choosing: false, opening: null, gone: false, lines: new Map(), started: [], ...o };
     tabs.set(id, t);
+    return t;
+  }
+
+  /** Asked again after every wait: set up with another server meanwhile, the tab is at its end. */
+  function still(t) {
+    if (t.who !== who()) close(t.id);
+    if (t.gone) throw fault('ended');
     return t;
   }
 
   /** The tab of a message; one of a terminal comes into being with the first. */
   function tabOf(id) {
     if (typeof id !== 'string') throw fault('invalid');
-    if (tabs.has(id)) return tabs.get(id);
+    if (tabs.has(id)) return still(tabs.get(id));
     const ticket = term.filesTicket ? term.filesTicket(id) : null;
     if (!ticket) throw fault('ended');
     return make(id, { deviceId: ticket.deviceId, deviceName: ticket.deviceName });
@@ -90,7 +98,7 @@ function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, s
       const beside = !t.only && !t.usedTicket && term.filesTicket ? term.filesTicket(t.id) : null;
       const area = beside ? files.attach(beside) : await ticket(t);
       t.usedTicket = true;
-      if (t.gone) { files.close(area); throw fault('ended'); }
+      try { still(t); } catch (e) { files.close(area); throw e; }
       t.area = area;
       return {};
     })().finally(() => { t.opening = null; });
@@ -99,8 +107,10 @@ function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, s
   /** One of its own. The device wants every session confirmed: a window of the app asks, which no page can answer. */
   async function ticket(t) {
     try { return await files.ticket(t.deviceId, { confirm: false }); } catch (e) { if (!e || e.code !== 'confirm_required') throw e; }
+    still(t);
     const w = (k) => text(`terminal.filesConfirm.${k}`, { name: t.deviceName });
     const r = await dialog.showMessageBox(getWindow(), { type: 'question', title: 'GateControl', message: w('title'), detail: w('text'), buttons: [w('ok'), w('cancel')], defaultId: 0, cancelId: 1, noLink: true });
+    still(t); // the yes was for the device of this server
     if (r.response !== 0) throw fault('confirm_required');
     return files.ticket(t.deviceId, { confirm: true });
   }
@@ -165,6 +175,8 @@ function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, s
   }
 
   async function pick(t, folder) {
+    const no = helper().unavailable;
+    if (no) throw fault(no); // said before anybody has chosen something
     if (t.choosing) return null;
     t.choosing = true;
     try {
@@ -239,15 +251,6 @@ function setupFiles({ files, userFiles, term, log, dialog, t: text, getWindow, s
     openOnly,
     close,
     closeAll() { for (const id of [...tabs.keys()]) close(id); },
-    /** Another server or sign-in: no area goes on, the tabs stay and say so. */
-    serverChanged() {
-      for (const t of tabs.values()) {
-        for (const h of t.running.values()) h.abort();
-        if (t.area) files.close(t.area);
-        t.area = null;
-      }
-      files.closeAll();
-    },
     /** Tabs with files alone, for the window that is opened. */
     only: () => [...tabs.values()].filter((t) => t.only).map((t) => ({ id: t.id, deviceName: t.deviceName })),
     get size() { return tabs.size; },

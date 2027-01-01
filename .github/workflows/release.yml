@@ -260,6 +260,7 @@ jobs:
         run: |
           bash .core/scripts/build-files-helper.sh native/files-helper
           test -f native/files-helper/gc-files-helper.exe
+          if grep -q GC_TEST_ native/files-helper/gc-files-helper.exe; then echo "::error::Schalter der Tests im Programm"; exit 1; fi
 
       # gc-rdp-host.exe (Remotedesktop im GateControl-Fenster) nach
       # rdp-host/bin/Release/net48; electron-builder legt es mit den Interop-DLLs

@@ -390,3 +390,19 @@ test('the helper does not start: said, nothing saved, the rest goes on', async (
   await row(area, 'notizen.txt').locator('.rf-open').click();
   await expect(area.locator('textarea')).toHaveValue(/Logo/);
 });
+
+test('the app gets another sign-in: terminal and files end, the window says why', async ({ launchApp, mock }) => {
+  const { page, win, area, f } = await start({ launchApp, mock });
+  await win.locator('#btn-files').click();
+  await expect(row(area, 'index.html')).toBeVisible();
+  const asked = f.ops.length;
+  await page.evaluate((url) => window.gatecontrol.server.setup({ url, apiKey: 'gc_another_token' }), mock.url);
+  await expect(win.locator('#dlg-title')).toHaveText('Die Sitzungen sind beendet');
+  if (process.env.GC_SHOTS) await win.screenshot({ path: `${process.env.GC_SHOTS}/serverwechsel.png` });
+  await expect(win.locator('#tab-list .tab')).toHaveCount(0);
+  await expect(win.locator('.files')).toHaveCount(0);
+  expect(f.ops.slice(asked).filter((o) => !['bye', 'list'].includes(o.op))).toEqual([]);
+  const gone = win.waitForEvent('close');
+  await win.locator('#moved-close').click();
+  await gone;
+});

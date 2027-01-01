@@ -17,7 +17,7 @@ const { pathToFileURL } = require('node:url');
 
 const fault = (code, more) => Object.assign(new Error('secret text of the error'), { code }, more);
 
-function setup({ platform = 'win32', marked = true, helper = true, answer = 0, saving = null } = {}) {
+function setup({ platform = 'win32', marked = true, helper = true, answer = 0, saving = null, who = undefined, files: own = null } = {}) {
   const calls = [];
   let n = 0;
   const files = {
@@ -42,8 +42,8 @@ function setup({ platform = 'win32', marked = true, helper = true, answer = 0, s
   const item = (p) => ({ name: path.basename(p), size: 3, folders: [], link: p.includes('link') ? 'C:\\Windows\\x' : null, forget: () => calls.push(['forget', path.basename(p)]) });
   const userFiles = { choose: async (paths) => ({ items: paths.map(item), skipped: { links: [], denied: [], other: [], more: 0 } }), show: async (id) => { shown.push(id); return true; } };
   const s = setupFiles({
-    files, userFiles: helper ? userFiles : null, t: (k, v) => `${k}${v ? ` ${v.name}` : ''}`, now: () => clock.t, term: { filesTicket: (id) => tickets[id] || null }, log: { warn: (x) => lines.push(x), info() {} },
-    dialog: { showOpenDialog: async (_w, o) => { calls.push(['dialog', o.properties[0]]); return chosen.length ? { canceled: false, filePaths: chosen.splice(0) } : { canceled: true, filePaths: [] }; }, showMessageBox: async (_w, o) => { asked.push(o.message); return { response: answer }; } },
+    files, who, userFiles: own || (helper ? userFiles : null), t: (k, v) => `${k}${v ? ` ${v.name}` : ''}`, now: () => clock.t, term: { filesTicket: (id) => tickets[id] || null }, log: { warn: (x) => lines.push(x), info() {} },
+    dialog: { showOpenDialog: async (_w, o) => { calls.push(['dialog', o.properties[0]]); return chosen.length ? { canceled: false, filePaths: chosen.splice(0) } : { canceled: true, filePaths: [] }; }, showMessageBox: async (_w, o) => { asked.push(o.message); return { response: typeof answer === 'function' ? answer() : answer }; } },
     getWindow: () => ({}), send: (c, p) => sent.push([c, p]), platform,
   });
   const call = (ch, ...a) => s.handlers[ch]({}, ...a);
@@ -124,13 +124,36 @@ test('two downloads at a time, the others wait; 200 in ten minutes', async () =>
   assert.ok((await get(999)).ok);
 });
 
-test('another server: the areas end, the tabs stay', async () => {
-  const { s, call, calls } = setup();
+test('another server: a tab of before is at its end, also while something is asked', async () => {
+  let who = 'a';
+  const { s, call, calls } = setup({ who: () => who });
   await call('files:open', 'term_1');
-  s.serverChanged();
-  assert.deepEqual(calls.at(-1), ['closeAll']);
+  who = 'b';
   assert.deepEqual(await call('files:act', 'term_1', { op: 'list' }), { error: { code: 'ended' } });
-  assert.equal(s.size, 1);
+  assert.deepEqual([s.size, calls.at(-1)], [0, ['close', 'area1']]);
+
+  // during the ticket, and during the question of the app
+  who = 'a';
+  const only = setup({ who: () => who, answer: () => { who = 'b'; return 0; } });
+  const tab = only.s.openOnly({ deviceId: 9 });
+  assert.deepEqual(await only.call('files:open', tab.id), { error: { code: 'ended' } });
+  assert.deepEqual(only.calls.filter((c) => c[0] === 'ticket'), [['ticket', 9, false]]);
+  who = 'a';
+  const late = setup({ who: () => who });
+  const t2 = late.s.openOnly({ deviceId: 2 });
+  const opening = late.call('files:open', t2.id);
+  who = 'b';
+  assert.deepEqual(await opening, { error: { code: 'ended' } });
+  assert.deepEqual(late.calls, [['ticket', 2, false], ['close', 'area1']]);
+});
+
+test('the portable app: said before the window for choosing opens', async () => {
+  const { noUserFiles } = require('../src/main/no-user-files');
+  const { call, calls, chosen } = setup({ files: noUserFiles() });
+  await call('files:open', 'term_1');
+  chosen.push(...temp(['a.txt']));
+  assert.deepEqual(await call('files:pick', 'term_1', false), { error: { code: 'local_unsafe' } });
+  assert.ok(!calls.some((c) => c[0] === 'dialog'));
 });
 
 test('what the terminal window may load: the files of the app, nothing of the PC or of a server', () => {

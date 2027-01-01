@@ -324,3 +324,24 @@ test('ending tmux (Fernzugriff 1.8): what can be ended, the questions, the outco
   const ok = RTS.killOutcome({ killed: ['$2'], skipped: [{ id: '$3', reason: 'attached' }, { id: '$4', reason: 'tmux_gone' }], kill: true, sessions: [] });
   assert.deepEqual(ok, { list: { kill: true, sessions: [] }, skippedAttached: 1 });
 });
+
+test('the app is set up with another server: every session ends, the window says why and is used again later', async () => {
+  const { rt, term, wins, call, store } = setup();
+  await term.channels['remote-term:open']({}, { deviceId: 2, recording: 'off' });
+  await term.channels['remote-term:open']({}, { deviceId: 3, recording: 'always' });
+  await call('term:ready');
+  term.serverChanged(); // nothing changed
+  assert.ok(!rt.calls.some((c) => c[0] === 'closeAll'));
+  store.set('server.url', 'https://other.example.com');
+  term.serverChanged();
+  assert.ok(rt.calls.some((c) => c[0] === 'closeAll'));
+  assert.ok(wins[0].sent.some(([c]) => c === 'term:moved'));
+  const init = await call('term:ready');
+  assert.deepEqual([init.moved, init.pending], [true, []]);
+  store.set('server.peerId', '5');
+  const before = rt.calls.length;
+  await term.channels['remote-term:open']({}, { deviceId: 2, recording: 'off' });
+  term.serverChanged(); // another setting of the same server
+  assert.deepEqual(rt.calls.slice(before).map((c) => c[0]), ['open']);
+  assert.equal((await call('term:ready')).moved, false);
+});

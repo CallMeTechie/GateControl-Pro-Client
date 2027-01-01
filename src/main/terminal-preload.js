@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('gcTerm', {
   onPending: (cb) => on('term:pending', cb),
   onClosing: (cb) => on('term:closing', cb),
   onFocus: (cb) => on('term:focus', cb),
+  onMoved: (cb) => on('term:moved', cb),
 });
 
 /** { ok } → its value; { error } → rejected with { code, at, left, wait } (a plain object, an Error would lose them) */
