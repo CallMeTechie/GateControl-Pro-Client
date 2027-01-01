@@ -68,3 +68,35 @@ test('Entf after „Alle im Ordner auswählen“', async ({ launchApp, mock }) =
   expect(deleted().length).toBe(1);
   expect(deleted()[0].body.ids.length).toBe(count);
 });
+
+test('Entf deletes once when it is held down or pressed twice, and never what lies behind something else', async ({ launchApp, mock }) => {
+  const { m, page, root, deleted, tick, n } = await open(launchApp, mock);
+  const placed = (id) => (m.srv.state.messages.get(id) || { folderId: 'gone' }).folderId;
+  const quiet = async () => { await page.keyboard.press('Delete'); await page.waitForTimeout(400); expect(deleted().length).toBe(0); await expect(n).toHaveText(/^2 /); };
+  await tick(204);
+  await tick(205);
+
+  // the request of a remote session in front
+  await page.evaluate(() => { const d = document.querySelector('#rh-request-dialog'); d.hidden = false; [...d.querySelectorAll('button')].find((b) => b.getClientRects().length).focus(); });
+  await quiet();
+  await page.evaluate(() => document.activeElement.blur());
+  await quiet();
+  await page.evaluate(() => { document.querySelector('#rh-request-dialog').hidden = true; });
+
+  // a mail is being written: a button of it has the focus
+  await root.locator('.ml-new').click();
+  const fmt = root.locator('.ml-compose button').filter({ visible: true }).last();
+  await expect(fmt).toBeVisible();
+  await fmt.focus();
+  await quiet();
+
+  // held down: the key comes again and again, also before the server has answered
+  await page.evaluate(() => {
+    document.activeElement.blur();
+    for (let i = 0; i < 4; i += 1) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true, repeat: i === 1 || i === 2 }));
+  });
+  await expect(row(root, 204)).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(deleted().length).toBe(1);
+  expect([placed(204), placed(205)]).toEqual([13, 13]);
+});

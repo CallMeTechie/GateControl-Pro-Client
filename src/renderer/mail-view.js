@@ -602,17 +602,23 @@
 			} else if (e.key === 'Escape' && V.view.reading === 'off' && S.pane === 'read' && !S.sel && !document.querySelector('.ml-scrim, .ml-menu-layer')) {
 				e.preventDefault();
 				backToList();
-			} else if (S.sel && !typing(e.target) && !document.querySelector('.ml-scrim, .ml-menu-layer')) {
-				// Entf and Esc for the ticked mails wherever the focus is: ticking with the mouse or a button of the bar that was
-				// drawn again leaves it outside the list
+			} else if (S.sel && ofList(e.target)) {
+				// Entf and Esc for the ticked mails also while nothing has the keyboard or a button of the list's head: ticking with
+				// the mouse or a bar that was drawn again leaves it outside the rows
 				const k = MB.keyAction(e);
-				if (k === 'delete') { e.preventDefault(); runBar('delete'); } else if (k === 'clear') { e.preventDefault(); clearSel(); }
+				if (k === 'delete') { e.preventDefault(); if (!e.repeat) runBar('delete'); } else if (k === 'clear') { e.preventDefault(); clearSel(); }
 			}
 		});
 
-		/** Is this a place where keys write, or a dialog of its own? */
-		function typing(n) {
-			return !!(n && n.closest && n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"]'));
+		/**
+		 * Does a key pressed at `n` mean the list? Only while the list is in view and nothing is in front of it (a dialog, a menu, the
+		 * request of a remote session), and never where keys write — nor in the reading pane or while a mail is written.
+		 */
+		function ofList(n) {
+			if (!listCol.getClientRects().length) return false;
+			if ([...document.querySelectorAll('.scrim, .ml-scrim, .ml-menu-layer, dialog[open], [role="dialog"], [role="alertdialog"]')].some((x) => x.getClientRects().length)) return false;
+			if (n && n !== document.body && n !== document.documentElement && !listCol.contains(n)) return false;
+			return !(n && n.closest && n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
 		}
 
 		/** The list gets the keyboard (ticked with the mouse: Umschalt+arrows, Strg+A and Entf go on from there). */
@@ -1232,7 +1238,8 @@
 			const k = MB.keyAction(e);
 			if (k === 'all') { e.preventDefault(); S.sel = MB.selectLoaded(S.items); renderList(); return; }
 			if (k === 'clear' && S.sel) { e.preventDefault(); clearSel(); return; }
-			if (k === 'delete' && S.sel) { e.preventDefault(); runBar('delete'); return; }
+			// held down or pressed again meanwhile: once (runBar)
+			if (k === 'delete' && S.sel) { e.preventDefault(); if (!e.repeat) runBar('delete'); return; }
 			if (k === 'extendUp' || k === 'extendDown') {
 				e.preventDefault();
 				S.sel = MB.extend(S.sel, S.items.map((m) => m.id), k === 'extendUp' ? 'up' : 'down', { current: S.selectedId, focus: S.sel && S.sel.focus });
@@ -1248,7 +1255,7 @@
 				if (next) openMessage(next.id);
 			} else if (e.key === 'Delete' && i >= 0) {
 				e.preventDefault();
-				runAction('delete', [S.items[i]]);
+				if (!e.repeat) runAction('delete', [S.items[i]]);
 			}
 		}
 
@@ -1548,7 +1555,13 @@
 
 		/** A button of the bar (or of the selection's menu) on all ticked mails. */
 		async function runBar(id) {
-			if (!S.sel || !S.sel.ids.size) return;
+			// one action on the ticked mails at a time: a second one would name the same mails again
+			if (!S.sel || !S.sel.ids.size || S.barBusy) return;
+			S.barBusy = true;
+			try { await barAction(id); } finally { S.barBusy = false; }
+		}
+
+		async function barAction(id) {
 			const c = MB.barCall(id);
 			if (!c) return;
 			const ids = [...S.sel.ids];
