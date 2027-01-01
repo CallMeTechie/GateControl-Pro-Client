@@ -17,8 +17,8 @@ const GCRdpLocal = require('../../renderer/rdp-local-state');
 
 /** 'BUERO\\anna' and 'buero\\Anna' are the same person for Windows. */
 const sameUser = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-/** Entries as text, to compare them later: kind, user and when they were written. */
-const signs = (list) => list.map((c) => `${c.type}|${c.user}|${c.at || ''}`).sort();
+/** Entries as text, to compare them later: under which address, kind, user and when they were written. */
+const signs = (list) => list.map((c) => `${c.second ? '2nd|' : ''}${c.type}|${c.user}|${c.at || ''}`).sort();
 const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
 /** The address of a device of the list as Windows sees it; its name in the VPN is not in the list. */
 const addressOf = (r) => { const { server, fallbackServer } = targetOf(r); return String(fallbackServer || server || '').toLowerCase(); };
@@ -299,7 +299,12 @@ class RdpManager extends EventEmitter {
       // 1e. TCP port check
       // Its address from outside does not answer, but it has a name in the VPN: mstsc tries that one first anyway
       const inside = otherTarget && checkHost !== host ? credTarget : null;
-      const reach = async (ms) => (await this._tcpCheck(checkHost, checkPort, ms)) || (!!inside && this._tcpCheck(inside, checkPort, ms));
+      let onlyInside = false;
+      const reach = async (ms) => {
+        if (await this._tcpCheck(checkHost, checkPort, ms)) return true;
+        onlyInside = !!inside && await this._tcpCheck(inside, checkPort, ms);
+        return onlyInside;
+      };
       this.log.info(`TCP check: ${checkHost}:${checkPort}${inside ? `, ${inside}:${checkPort}` : ''}...`);
       const reachable = await reach(5000);
       this.log.info(`TCP check result: ${reachable ? 'reachable' : 'unreachable'}`);
@@ -437,7 +442,9 @@ class RdpManager extends EventEmitter {
       let kept = null; // the entry of the person that is used
       let canSave = !!(username && password);
       let before = null; // what there was when it was decided
-      const theirs = () => this.mstsc.find(credTarget).filter((c) => !c.own);
+      // under both addresses of the file: mstsc takes what it finds under the one it ends up with
+      const under = (target) => (target ? this.mstsc.find(target).filter((c) => !c.own) : []);
+      const theirs = () => [...under(credTarget), ...under(otherTarget).map((c) => ({ ...c, second: true }))];
       const ask = (list) => {
         password = null;
         this._emitProgress(routeId, 'credentials', 'needs-choice');
@@ -452,9 +459,12 @@ class RdpManager extends EventEmitter {
           if (list.length) {
             // Without a question only when it can be no other password: not behind a gateway (its devices share one name in
             // Windows, only the port differs), not where others share the address and not when the person has just typed one.
-            const mine = list.find((c) => sameUser(c.user, user)) || null;
-            if (answered) kept = opts.saved === 'keep' ? mine || list[0] : null;
-            else if (mine && !isGateway && !shared && !typed) kept = mine;
+            const best = (l) => l.find((c) => sameUser(c.user, user)) || l[0] || null;
+            const [first, second] = [list.filter((c) => !c.second), list.filter((c) => c.second)];
+            const mine = first.find((c) => sameUser(c.user, user)) || null;
+            const sure = !isGateway && !shared && !typed && (mine || !first.length) && second.every((c) => sameUser(c.user, user));
+            if (answered) kept = opts.saved === 'keep' ? best(first) || best(second) : null;
+            else if (sure) kept = mine; // under the second address only: ours goes under the first, theirs stays
             else return ask(list);
           }
         } catch (err) {
@@ -467,7 +477,10 @@ class RdpManager extends EventEmitter {
       // ── Step 4: Generate .rdp file ──────────────────────
       this._emitProgress(routeId, 'rdp-file', 'active');
       this.log.info('Building .rdp file...');
-      const rdpFile = await this.configBuilder.build(kept ? { ...route, ...userOf(kept.user) } : route);
+      // The entry to be used is under the second address: the file leads straight there. When only the name in the VPN answers,
+      // it stays as it is, and Windows asks for the password.
+      const straight = kept && kept.second && !onlyInside ? { peer_fqdn: null } : {};
+      const rdpFile = await this.configBuilder.build(kept ? { ...route, ...straight, ...userOf(kept.user) } : route);
       this.log.info(`RDP file created: ${rdpFile}`);
       this._emitProgress(routeId, 'rdp-file', 'done');
 
@@ -484,12 +497,20 @@ class RdpManager extends EventEmitter {
           // first ours, then theirs goes: when ours cannot be saved, theirs is still there
           this.mstsc.save(credTarget, user, password);
           held.push(this._hold(credTarget));
-          if (now.length) this.mstsc.remove(credTarget, { theirs: true });
+          const replace = opts.saved === 'replace';
+          if (now.some((c) => !c.second)) this.mstsc.remove(credTarget, { theirs: true });
           // When using FQDN, ALSO store under IP as a fallback — some
           // scenarios (e.g. first connect before DNS propagation) may
           // have mstsc fall back to the alternate address.
           if (otherTarget) {
-            try { if (this.mstsc.find(otherTarget).every((c) => c.own)) { this.mstsc.save(otherTarget, user, password); held.push(this._hold(otherTarget)); } } catch {}
+            try {
+              const there = now.some((c) => c.second);
+              if (!there || replace) {
+                this.mstsc.save(otherTarget, user, password);
+                held.push(this._hold(otherTarget));
+                if (there) this.mstsc.remove(otherTarget, { theirs: true });
+              }
+            } catch {}
           }
           this._emitProgress(routeId, 'cmdkey', 'done');
         } catch (err) {

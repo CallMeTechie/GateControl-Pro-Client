@@ -253,6 +253,48 @@ describe('RdpManager: GateControl window', () => {
     assert.deepEqual(w.fake.windows.map((c) => c.target).sort(), ['pc.gc.internal', 'rdp.example.com'], 'exactly the addresses in the file');
   });
 
+  it('an entry of the person under the second address of the file: also asked about', async () => {
+    const both = { ...ROUTE, access_mode: 'both', external_hostname: 'rdp.example.com', peer_fqdn: 'pc.gc.internal' };
+    const [NAME, OUT] = ['pc.gc.internal', 'rdp.example.com'];
+    const start = (windows, { route = both, inside = false } = {}) => {
+      const x = setup({ ...mstscOnly, route });
+      x.m.hasDnsRuleFor = () => true;
+      x.m._tcpCheck = async (h) => !inside || h === NAME;
+      x.fake.windows = windows;
+      x.built = [];
+      const build = x.m.configBuilder.build.bind(x.m.configBuilder);
+      x.m.configBuilder.build = async (r) => { const f = await build(r); const t = fs.readFileSync(f, 'utf8'); x.built.push(/^full address:s:([^:]+)/m.exec(t)[1], /^username:s:(\S+)/m.exec(t)[1]); return f; };
+      x.left = () => x.fake.windows.map((c) => `${c.target} ${c.own ? 'ours' : c.user}`).sort();
+      return x;
+    };
+    // another user there: asked; the same one, for sure this device: not
+    const q = async (windows, route) => (await start(windows, { route }).m.connect(7)).savedCredential;
+    assert.deepEqual((await q([entry(OUT, 'chef')])).users, ['chef']);
+    assert.deepEqual((await q([entry(NAME, 'BUERO\\anna'), entry(OUT, 'chef')])).users, ['BUERO\\anna', 'chef']);
+    assert.ok(await q([entry(OUT, 'BUERO\\anna')], { ...both, external_port: 3390 }), 'another port');
+    assert.equal(await q([]), undefined);
+    const quiet = start([entry(OUT, 'BUERO\\anna')]);
+    assert.equal((await quiet.m.connect(7)).success, true);
+    assert.deepEqual(quiet.left(), [`${NAME} ours`, `${OUT} BUERO\\anna`]);
+    // the answer
+    const answer = async (x, saved) => { const { seen } = (await x.m.connect(7)).savedCredential; assert.equal((await x.m.connect(7, { saved, seen })).success, true); return x; };
+    const keep = await answer(start([entry(OUT, 'chef')]), 'keep');
+    assert.deepEqual([keep.built, keep.left()], [[OUT, 'chef'], [`${OUT} chef`]], 'straight to where it is');
+    const only = await answer(start([entry(OUT, 'chef')], { inside: true }), 'keep');
+    assert.deepEqual(only.built, [NAME, 'chef']);
+    const first = await answer(start([entry(NAME, 'chef'), entry(OUT, 'BUERO\\anna')]), 'keep');
+    assert.deepEqual(first.built, [NAME, 'chef'], 'the first address counts');
+    const replace = await answer(start([entry(NAME, 'chef'), entry(OUT, 'chef')]), 'replace');
+    assert.deepEqual(replace.left(), [`${NAME} ours`, `${OUT} ours`]);
+    replace.fake.endMstsc();
+    assert.deepEqual(replace.left(), []);
+    // it came under the second address in the meantime: what was answered does not count for it
+    const late = start([entry(NAME, 'chef')]);
+    const { seen } = (await late.m.connect(7)).savedCredential;
+    late.fake.windows.push(entry(OUT, 'chef'));
+    assert.ok((await late.m.connect(7, { saved: 'replace', seen })).savedCredential);
+  });
+
   it('at the start: entries of ours go, whatever address they are under; what is not marked stays', () => {
     const x = setup(mstscOnly);
     x.fake.windows = [entry('10.0.0.21', 'anna', { own: true }), entry('192.168.1.2', 'anna'), entry('gw.example.com', 'anna', { own: true })];
