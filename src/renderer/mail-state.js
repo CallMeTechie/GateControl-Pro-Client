@@ -498,6 +498,7 @@
 	// ── Errors ───────────────────────────────────────────
 
 	const ERR_KEYS = {
+		disk_full: 'disk_full', file_access: 'file_access',
 		network: 'offline', timeout: 'offline', not_configured: 'offline', http_502: 'offline', http_503: 'offline', http_504: 'offline',
 		auth_failed: 'auth_failed', imap_disabled: 'imap_disabled', unreachable: 'unreachable', tls: 'tls', limit: 'limit',
 		not_allowed: 'not_allowed', invalid: 'invalid', too_large: 'too_large', ai_off: 'ai_off', ai_unavailable: 'ai_unavailable',

@@ -187,6 +187,7 @@ async function startMockServer() {
   let rdp = null; // setRdp(): Remote Desktops of Fernzugriff (/client/rdp*), null = an empty list
   let services = []; // setServices(): the Dienste page (/client/services)
   let perms = {}; // setPermissions(): the permissions of /client/permissions (e.g. { services: true })
+  let heldConfig = null; // holdConfig(): GET config waits for release(), then 503
   const acks = [];
   const prefs = [];
   let geocode = {
@@ -275,6 +276,12 @@ async function startMockServer() {
         try { body = raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch { body = {}; }
         const r = actions.run(decodeURIComponent(m[1]), decodeURIComponent(m[2]), body);
         return json(r.status, r.body);
+      }
+
+      if (route === 'config' && heldConfig) {
+        heldConfig.asked();
+        heldConfig.gate.then(() => json(503, { ok: false }));
+        return undefined;
       }
 
       if (route === 'push' || route.startsWith('push/')) {
@@ -624,6 +631,14 @@ async function startMockServer() {
     pushControl(c) { for (const res of streams) sse(res, 'control', c); },
     /** A realtime event of a plugin to the open streams (`event: plugin`), e.g. ('gatecontrol-mail', 'calendar', { kind: 'changed' }). */
     pushPlugin(plugin, type, data) { for (const res of streams) sse(res, 'plugin', { plugin, type, data }); },
+    /** GET config waits until release() (then 503: the app takes what it has); `arrived` resolves when it is asked. */
+    holdConfig() {
+      const h = {};
+      h.arrived = new Promise((r) => { h.asked = r; });
+      h.gate = new Promise((r) => { h.release = () => { heldConfig = null; r(); }; });
+      heldConfig = h;
+      return h;
+    },
     acks: () => acks.slice(),
     /** Canned Nominatim answers: { search: [results], reverse: result }. */
     setGeocode(g) { geocode = { ...geocode, ...g }; },

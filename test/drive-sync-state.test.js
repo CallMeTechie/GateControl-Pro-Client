@@ -139,7 +139,7 @@ describe('the page', () => {
     for (const m of src.matchAll(/['"`](drive\.sync\.[A-Za-z0-9_.]+)['"`]/g)) if (!m[1].endsWith('.')) keys.add(m[1]);
     for (const m of SS.MODES) { keys.add(`drive.sync.mode.${m}`); keys.add(`drive.sync.mode.${m}Desc`); }
     for (const k of SS.KNOWN) keys.add(`drive.sync.known.${k}`);
-    for (const r of ['all', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'folder_missing', 'target_gone', 'no_seat', 'not_licensed', 'forbidden', 'quota', 'some_failed', 'mass_delete', 'guard_locked', 'suspect', 'generic']) keys.add(`drive.sync.reason.${r}`);
+    for (const r of ['all', 'disk_full', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'folder_missing', 'target_gone', 'no_seat', 'not_licensed', 'forbidden', 'quota', 'some_failed', 'mass_delete', 'guard_locked', 'suspect', 'generic']) keys.add(`drive.sync.reason.${r}`);
     for (const e of ['overlap', 'folder_missing', 'not_a_folder', 'drive_root', 'too_many', 'target_taken', 'forbidden', 'no_home', 'no_network', 'invalid', 'offline', 'not_found', 'generic']) keys.add(`drive.sync.err.${e}`);
     const plurals = ['drive.sync.state.failed', 'drive.sync.files', 'drive.sync.pendingDeletes', 'drive.sync.pendingDeletesAt', 'drive.sync.held', 'drive.sync.conflicts', 'drive.sync.skipped'];
     for (const p of plurals) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
