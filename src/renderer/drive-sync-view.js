@@ -234,7 +234,7 @@
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
 						el('div', { class: 'dsv-ask-h', text: t(c.area ? 'drive.sync.moved.title' : 'drive.sync.again.title', { name: c.name, area: c.area }) }),
-						el('div', { class: 'dv-p', text: t(c.area ? 'drive.sync.moved.text' : c.why === 'installation' ? 'drive.sync.again.textServer' : 'drive.sync.again.text') }),
+						el('div', { class: 'dv-p', text: t(c.area ? 'drive.sync.moved.text' : ({ installation: 'drive.sync.again.textServer', number: 'drive.sync.again.textNumber' }[c.why] || 'drive.sync.again.text')) }),
 					]),
 					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-again-${c.id}`, text: t('drive.sync.again.go'), on: { click: () => send(c.id, () => goOn(c)) } }),
 				]));

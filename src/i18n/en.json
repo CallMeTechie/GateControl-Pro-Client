@@ -149,6 +149,7 @@
       "question": "{{what}}. Is this yours?",
       "names": "It was stored for {{was}}. {{now}} is signed in now.",
       "installation": "The server was set up anew or restored from an older backup.",
+      "number": "There are two accounts with this name on the server, or yours has got a new number.",
       "dropped": "“Do not send” deletes them from this device.",
       "askDrive": "{{what}}. It is not certain that this belongs to the new sign-in. Click here. If you quit GateControl before, they are not uploaded any more.",
       "unknown": "It is not known for whom it was stored.",
@@ -2078,6 +2079,7 @@
       "again": {
         "title": "Continue backing up “{{name}}”?",
         "text": "The folder has stood still since this PC got a new sign-in. If it is your backup, it continues there. Files that are the same are not uploaded again, nothing is deleted.",
+        "textNumber": "There are two accounts with this name on the server, or yours has got a new number. If it is your backup, it continues there. Files that are the same are not uploaded again, nothing is deleted.",
         "textServer": "The server was set up anew or restored from an older backup. If it is your backup, it continues there. Files that are the same are not uploaded again, nothing is deleted.",
         "go": "Continue backup",
         "other": "This folder does not exist in Drive for your sign-in. Remove it here and add it again."

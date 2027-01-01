@@ -187,8 +187,8 @@ describe('the page', () => {
     for (const r of ['all', 'disk_full', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'folder_missing', 'target_gone', 'no_seat', 'not_licensed', 'forbidden', 'quota', 'some_failed', 'mass_delete', 'guard_locked', 'suspect', 'generic',
       'other_person', 'other_person_unknown', 'unsure', 'moved_area']) keys.add(`drive.sync.reason.${r}`);
     for (const r of ['title', 'other_server', 'other_person', 'other_person_unknown', 'unsure', 'moved_area']) keys.add(`drive.sync.stopped.${r}`);
-    for (const k of ['drive.sync.again.text', 'drive.sync.again.textServer', 'drive.sync.again.title', 'drive.sync.moved.title', 'drive.sync.moved.text']) keys.add(k);
-    for (const k of ['ask', 'askDrive', 'askTitle', 'question', 'installation', 'names', 'unknown', 'dropped', 'send', 'drop', 'later', 'title', 'chats', 'chatsOne', 'notes', 'notesOne', 'drive', 'driveOne', 'wait.notes', 'wait.notesOne', 'wait.drive', 'wait.driveOne']) keys.add(`ui.unsent.${k}`);
+    for (const k of ['drive.sync.again.text', 'drive.sync.again.textServer', 'drive.sync.again.textNumber', 'drive.sync.again.title', 'drive.sync.moved.title', 'drive.sync.moved.text']) keys.add(k);
+    for (const k of ['ask', 'askDrive', 'askTitle', 'question', 'installation', 'number', 'names', 'unknown', 'dropped', 'send', 'drop', 'later', 'title', 'chats', 'chatsOne', 'notes', 'notesOne', 'drive', 'driveOne', 'wait.notes', 'wait.notesOne', 'wait.drive', 'wait.driveOne']) keys.add(`ui.unsent.${k}`);
     for (const e of ['overlap', 'folder_missing', 'not_a_folder', 'drive_root', 'too_many', 'target_taken', 'forbidden', 'no_home', 'no_network', 'invalid', 'offline', 'not_found', 'generic']) keys.add(`drive.sync.err.${e}`);
     const plurals = ['drive.sync.state.failed', 'drive.sync.files', 'drive.sync.pendingDeletes', 'drive.sync.pendingDeletesAt', 'drive.sync.held', 'drive.sync.conflicts', 'drive.sync.skipped', 'drive.sync.waits'];
     for (const p of plurals) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }

@@ -844,7 +844,7 @@ function askUnsent(kind, { count, was, now, why }, answer) {
           type: 'question', noLink: true, defaultId: 2, cancelId: 2,
           buttons: [t('ui.unsent.send'), t('ui.unsent.drop'), t('ui.unsent.later')],
           message: t('ui.unsent.question', { what }),
-          detail: [t({ installation: 'ui.unsent.installation', name: 'ui.unsent.names' }[why] || 'ui.unsent.unknown', { was, now }), ...(kind === 'notes' ? [t('ui.unsent.dropped')] : [])].join('\n\n'),
+          detail: [t({ installation: 'ui.unsent.installation', number: 'ui.unsent.number', name: 'ui.unsent.names' }[why] || 'ui.unsent.unknown', { was, now }), ...(kind === 'notes' ? [t('ui.unsent.dropped')] : [])].join('\n\n'),
         });
         if (response !== 2) await answer(response === 0);
       } catch (err) { log.warn(`What waited could not be settled: ${err.message}`); } finally { open = false; }
