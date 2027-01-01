@@ -1673,8 +1673,8 @@
 			if (!gone) return;
 			keyView.account({
 				gone, count: S.entries.length,
-				restore: () => call(api.accountRestore), remove: () => call(api.copyDrop, true),
-				done: (what) => { if (what === 'restored') toast(t('vaultAccount.restored'), 'success'); refreshStatus(); },
+				restore: () => call(api.accountRestore), save: (pw) => call(api.exportEncrypted, pw), remove: () => call(api.copyDrop, true),
+				done: (what, text) => { if (what === 'restored') toast(t('vaultAccount.restored'), 'success'); if (what === 'saved') toast(text, 'success'); refreshStatus(); },
 			});
 		}
 
@@ -3913,7 +3913,7 @@
 			const keep = ae && ae.id === 'vault-import-extra' && box.contains(ae) ? { start: ae.selectionStart, end: ae.selectionEnd } : null;
 			clear(box);
 			const imp = S.imp;
-			const file = el('input', { type: 'file', accept: '.json,.csv,.txt,text/csv,text/plain,application/json', id: 'vault-import-file', hidden: true, on: { change: (e) => readFile(e.target.files && e.target.files[0]) } });
+			const file = el('input', { type: 'file', accept: '.json,.csv,.gcvault,.txt,text/csv,text/plain,application/json', id: 'vault-import-file', hidden: true, on: { change: (e) => readFile(e.target.files && e.target.files[0]) } });
 			const pick = btn(imp && imp.res ? 'btn-sec btn-sm' : 'btn-pri', [icon('upload', 15), el('span', { text: t(imp && imp.res ? 'vault.import.other' : 'vault.import.pick') })], () => file.click(), { id: 'vault-import-pick' });
 			box.appendChild(el('div', { class: 'card vt-card' }, [
 				el('h3', { text: t('vault.import.from') }),
@@ -3925,6 +3925,17 @@
 			if (typeof api.keysPick === 'function' && !(imp && imp.res)) box.appendChild(keysCard());
 			if (imp && imp.busy) box.appendChild(el('div', { class: 'vt-empty', text: t(imp.busy) }));
 			if (imp && imp.error) box.appendChild(el('div', { class: 'vt-note vt-note-err', role: 'alert', text: imp.error }));
+			if (imp && imp.ask && !imp.busy) {
+				const pw = el('input', { class: 'inp', type: 'password', id: 'vault-import-password', autocomplete: 'off', on: { keydown: (e) => { if (e.key === 'Enter') openIt(); } } });
+				const openIt = () => { if (!pw.value) return; imp.password = pw.value; imp.ask = false; parse(); };
+				box.appendChild(el('div', { class: 'card vt-card' }, [
+					el('h3', { text: t('vaultExport.importTitle') }),
+					el('div', { class: 'field' }, [el('label', { for: 'vault-import-password', text: t('vaultExport.importText') }), pw]),
+					imp.askErr ? el('div', { class: 'vt-err', role: 'alert', text: imp.askErr }) : null,
+					el('div', { class: 'vt-form-acts' }, [btn('btn-pri', t('vaultExport.importGo'), openIt, { id: 'vault-import-open' })]),
+				]));
+				setTimeout(() => pw.focus(), 0);
+			}
 			if (imp && imp.res && !imp.busy) {
 				const res = imp.res;
 				const n = VS.importCount(res);
@@ -4054,9 +4065,18 @@
 			imp.busy = 'vault.import.reading';
 			imp.error = null;
 			renderImport();
-			const r = await call(api.importParse, imp.text, { vaultId: imp.vaultId, ...importOpts(imp) });
+			const r = await call(api.importParse, imp.text, { vaultId: imp.vaultId, ...importOpts(imp), ...(imp.password ? { password: imp.password } : {}) });
 			if (S.imp !== imp) return;
 			imp.busy = null;
+			// the app's own encrypted export: its password first
+			if (!r.ok && (r.code === 'import_password' || (imp.password && r.code === 'wrong_password'))) {
+				imp.ask = true;
+				imp.askErr = r.code === 'wrong_password' ? VS.errorText(r, t) : '';
+				imp.password = null;
+				renderImport();
+				return;
+			}
+			imp.ask = false;
 			// 1.8.0: a file of backup codes (no export) goes to the backup code import
 			if (!r.ok && r.code === 'import_backup_codes' && typeof api.backupParse === 'function') {
 				const text = imp.text;
