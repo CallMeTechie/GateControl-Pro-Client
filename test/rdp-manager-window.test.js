@@ -124,7 +124,7 @@ describe('RdpManager: GateControl window', () => {
     assert.deepEqual([a.fake.stored, a.fake.windows], [[], [theirs('buero\\Anna')]]);
     // another one: asked before anything is opened
     const b = start('chef');
-    assert.deepEqual(await b.m.connect(7), { success: false, savedCredential: { users: ['chef'], ours: 'BUERO\\anna', gateway: false, typed: false, seen: ['2|chef|'] } });
+    assert.deepEqual(await b.m.connect(7), { success: false, savedCredential: { users: ['chef'], ours: 'BUERO\\anna', gateway: false, shared: false, typed: false, seen: ['2|chef|'] } });
     assert.deepEqual([b.fake.mstsc.length, b.fake.stored.length, b.calls.length], [0, 0, 0]);
     // the saved one: also named in the .rdp file
     let file = null;
@@ -177,6 +177,24 @@ describe('RdpManager: GateControl window', () => {
     assert.equal(y.fake.windows.length, 1);
     y.fake.endMstsc();
     assert.equal(y.fake.windows.length, 0);
+  });
+
+  it('another port, or a second device with this address: also asked for the same user', async () => {
+    const other = (more) => [{ ...ROUTE }, { ...ROUTE, id: 8, ...more }];
+    for (const [what, port, services, asks] of [
+      ['as always', 3389, [{ ...ROUTE }], false],
+      ['another port', 3390, [{ ...ROUTE }], true],
+      ['the same address', 3389, other({ port: 3390 }), true],
+      ['the same address behind a gateway', 3389, other({ access_mode: 'gateway' }), false],
+      ['another address', 3389, other({ host: '10.0.0.22' }), false],
+    ]) {
+      const x = setup({ ...mstscOnly, route: { ...ROUTE, port } });
+      x.m.rdpServices = services;
+      x.fake.windows = [entry('10.0.0.21', 'BUERO\\anna')];
+      const { savedCredential: q } = await x.m.connect(7);
+      assert.equal(!!q, asks, what);
+      if (q) assert.deepEqual([q.gateway, q.shared, x.fake.mstsc.length], [false, true, 0], what);
+    }
   });
 
   it('all users are named; an answer counts only for what was shown', async () => {

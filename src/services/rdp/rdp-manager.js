@@ -437,6 +437,10 @@ class RdpManager extends EventEmitter {
       // ── Password in Windows: one the person saved themselves is never replaced without asking ──
       const user = domain ? `${domain}\\${username}` : username;
       const typed = route.credential_mode === 'user_only';
+      // Windows knows an entry by the address alone: with another port, or when a second device of the list has the same
+      // address, it can be the password of another device
+      const sameHost = (s) => String(s.id) !== String(routeId) && s.access_mode !== 'gateway' && String(s.host || '').toLowerCase() === String(host || '').toLowerCase();
+      const shared = !isGateway && (Number(port) !== 3389 || (this.rdpServices || []).some(sameHost));
       let kept = null; // the entry of the person that is used
       let canSave = !!(username && password);
       let before = null; // what there was when it was decided
@@ -445,7 +449,7 @@ class RdpManager extends EventEmitter {
         password = null;
         this._emitProgress(routeId, 'credentials', 'needs-choice');
         // users: all it is about; seen: comes back with the answer, so that it is for exactly these
-        return { success: false, savedCredential: { users: [...new Set(list.map((c) => c.user))], ours: user, gateway: isGateway, typed, seen: signs(list) } };
+        return { success: false, savedCredential: { users: [...new Set(list.map((c) => c.user))], ours: user, gateway: isGateway, shared, typed, seen: signs(list) } };
       };
       if (canSave) {
         try {
@@ -454,10 +458,10 @@ class RdpManager extends EventEmitter {
           const answered = ['keep', 'replace'].includes(opts.saved) && same(opts.seen, before);
           if (list.length) {
             // Without a question only when it can be no other password: not behind a gateway (its devices share one name in
-            // Windows, only the port differs) and not when the person has just typed one.
+            // Windows, only the port differs), not where others share the address and not when the person has just typed one.
             const mine = list.find((c) => sameUser(c.user, user)) || null;
             if (answered) kept = opts.saved === 'keep' ? mine || list[0] : null;
-            else if (mine && !isGateway && !typed) kept = mine;
+            else if (mine && !isGateway && !shared && !typed) kept = mine;
             else return ask(list);
           }
         } catch (err) {
