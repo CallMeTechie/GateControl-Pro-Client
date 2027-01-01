@@ -15,6 +15,7 @@ function writeCrashLog(label, err) {
   } catch {}
 }
 
+let startGuard = null; // start-guard.js, as soon as the app starts; up here because the handler below asks for it
 let ending = false; // endAfterError is at it
 let starting = false; // until the window is there startBroke deals with an error: it lifts the block, says it and ends the app
 process.on('uncaughtException', (err) => {
@@ -1990,7 +1991,6 @@ function registerIpcHandlers() {
 
 // ── App Lifecycle ────────────────────────────────────────────
 // The kill switch may block before there is a window: a start that fails then lifts that, says so and ends (start-guard.js).
-let startGuard = null;
 let startBlocks = Promise.resolve(); // over when it blocks at the start, or after 5 seconds: then servers may be asked
 let firewallSteps = 0; // … that are under way: quitting waits for them
 let killSwitchRecovery = Promise.resolve(); // blocking at the start, or cleaning up what a crash left
@@ -2022,6 +2022,11 @@ async function endAfterError(err) {
   log.error('The app ends because of an error:', err);
   let internet = 'unknown';
   const limit = new Promise((_resolve, reject) => { setTimeout(() => reject(new Error('no answer')), 15000); });
+  // the RDP sessions first: the server hears of their end while the tunnel stands
+  await Promise.race([
+    (async () => rdpManager?.cleanupAll())().catch((e) => log.error('The RDP sessions could not be ended:', e.message)),
+    new Promise((r) => { setTimeout(r, 3000); }),
+  ]);
   try {
     await Promise.race([flow.disconnect(() => wgService.disconnect()).catch(() => {}), new Promise((r) => { setTimeout(r, 8000); })]);
     internet = await Promise.race([liftBlock(), limit]);
