@@ -5235,6 +5235,20 @@
           "other": "{{count}} Mails nach Relevant verschoben"
         }
       },
+      "run": {
+        "label": "Fortschritt",
+        "delete": "{{done}} von {{total}} gelöscht …",
+        "purge": "{{done}} von {{total}} endgültig gelöscht …",
+        "move": "{{done}} von {{total}} verschoben …",
+        "copy": "{{done}} von {{total}} kopiert …",
+        "archive": "{{done}} von {{total}} archiviert …",
+        "junk": "{{done}} von {{total}} in Spam verschoben …",
+        "read": "{{done}} von {{total}} als gelesen markiert …",
+        "unread": "{{done}} von {{total}} als ungelesen markiert …",
+        "flag": "{{done}} von {{total}} markiert …",
+        "unflag": "Markierung bei {{done}} von {{total}} entfernt …",
+        "undo": "{{done}} von {{total}} zurückgeholt …"
+      },
       "still": "Einen Moment: Diese Mails werden gerade geändert.",
       "partial": {
         "one": "{{count}} Mail wurde nicht geändert – bitte noch einmal versuchen.",

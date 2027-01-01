@@ -5235,6 +5235,20 @@
           "other": "{{count}} mails moved to Relevant"
         }
       },
+      "run": {
+        "label": "Progress",
+        "delete": "{{done}} of {{total}} deleted …",
+        "purge": "{{done}} of {{total}} deleted for good …",
+        "move": "{{done}} of {{total}} moved …",
+        "copy": "{{done}} of {{total}} copied …",
+        "archive": "{{done}} of {{total}} archived …",
+        "junk": "{{done}} of {{total}} moved to spam …",
+        "read": "{{done}} of {{total}} marked as read …",
+        "unread": "{{done}} of {{total}} marked as unread …",
+        "flag": "{{done}} of {{total}} flagged …",
+        "unflag": "Flag removed from {{done}} of {{total}} …",
+        "undo": "{{done}} of {{total}} brought back …"
+      },
       "still": "One moment: these mails are being changed.",
       "partial": {
         "one": "{{count}} mail was not changed – please try again.",
