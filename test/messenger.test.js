@@ -180,7 +180,7 @@ describe('main.js chat wiring', () => {
   });
 
   it('starts after the push stream, stops on quit', () => {
-    assert.ok(index('chats.start();') > index('notifications.start();'));
+    assert.ok(index('chats.start()') > index('notifications.start()'));
     const quit = MAIN_JS.slice(index("app.on('before-quit', (e) => {"));
     assert.match(quit, /chats\?\.stop\(\);/);
   });
