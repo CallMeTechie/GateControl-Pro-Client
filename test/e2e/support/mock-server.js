@@ -365,7 +365,7 @@ async function startMockServer() {
       }
 
       // „Fernzugriff“ stage 3: the plugin's SSH devices and the core's term-token (support/term-mock.js).
-      if (term && term.handle({ method: req.method, url, raw }, res)) return undefined;
+      if (term && term.handle({ method: req.method, url, raw, headers: req.headers }, res)) return undefined;
 
       // DNS protection of the VPN devices: the plugin's app API (status, pause, resume).
       if (dns && dns.handle({ method: req.method, route, raw, query: Object.fromEntries(url.searchParams) }, json)) return undefined;

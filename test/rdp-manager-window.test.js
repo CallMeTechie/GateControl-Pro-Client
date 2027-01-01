@@ -84,7 +84,7 @@ describe('RdpManager: GateControl window', () => {
     assert.equal(connect.domain, 'BUERO');
     assert.equal(connect.texts.retry, 'T:rdpWindow.host.retry');
     assert.equal(fake.mstsc.length, 0, 'no mstsc');
-    assert.equal(fake.stored.length, 0, 'no cmdkey');
+    assert.equal(fake.stored.length, 0, 'nothing in Windows');
     assert.deepEqual(calls[0], ['start', 7]);
     assert.ok(events.some(([e, d]) => e === 'progress' && d.step === 'mode' && d.status === 'window'));
     assert.ok(events.some(([e, d]) => e === 'session-start' && d.via === 'window'));
@@ -109,8 +109,150 @@ describe('RdpManager: GateControl window', () => {
     assert.equal(fake.spawns.length, 0);
     assert.equal(fake.mstsc.length, 1);
     assert.match(fake.mstsc[0].args[0], /gatecontrol_rdp_[0-9a-f]+\.rdp$/);
-    assert.equal(fake.stored.length >= 1, true, 'cmdkey as before');
+    assert.deepEqual(fake.stored, [{ target: '10.0.0.21', username: 'BUERO\\anna' }]);
     fake.endMstsc();
+    assert.deepEqual(fake.windows, [], 'gone after the session');
+  });
+
+  it('a password the person saved in Windows is never replaced without asking, and stays', async () => {
+    const theirs = (user) => ({ target: '10.0.0.21', type: 2, user, own: false });
+    const start = (user) => { const x = setup({ store: { rdp: { openIn: 'mstsc' } } }); x.fake.windows = [theirs(user)]; return x; };
+    // the same user: it is used
+    const a = start('buero\\Anna');
+    assert.equal((await a.m.connect(7)).via, 'mstsc');
+    a.fake.endMstsc();
+    assert.deepEqual([a.fake.stored, a.fake.windows], [[], [theirs('buero\\Anna')]]);
+    // another one: asked before anything is opened
+    const b = start('chef');
+    assert.deepEqual(await b.m.connect(7), { success: false, savedCredential: { users: ['chef'], ours: 'BUERO\\anna', gateway: false, typed: false, seen: ['2|chef|'] } });
+    assert.deepEqual([b.fake.mstsc.length, b.fake.stored.length, b.calls.length], [0, 0, 0]);
+    // the saved one: also named in the .rdp file
+    let file = null;
+    const { launch } = b.m.mstsc;
+    b.m.mstsc.launch = (args, done) => { file = require('node:fs').readFileSync(args[0]).toString('utf16le') + require('node:fs').readFileSync(args[0], 'utf8'); return launch(args, done); };
+    assert.equal((await b.m.connect(7, { saved: 'keep', seen: ['2|chef|'] })).via, 'mstsc');
+    assert.ok(!/username:s:.*anna/i.test(file), file);
+    b.fake.endMstsc();
+    assert.deepEqual([b.fake.stored, b.fake.windows], [[], [theirs('chef')]]);
+    // ours, but it cannot be saved: theirs is still there
+    const { save } = b.m.mstsc;
+    b.m.mstsc.save = () => { throw new Error('CredWrite: error 8'); };
+    assert.equal((await b.m.connect(7, { saved: 'replace', seen: ['2|chef|'] })).via, 'mstsc');
+    assert.deepEqual(b.fake.windows, [theirs('chef')]);
+    b.fake.endMstsc();
+    assert.deepEqual(b.fake.windows, [theirs('chef')]);
+    b.m.mstsc.save = save;
+    // ours: theirs goes, ours after the session
+    assert.equal((await b.m.connect(7, { saved: 'replace', seen: ['2|chef|'] })).via, 'mstsc');
+    assert.deepEqual(b.fake.windows.map((c) => [c.user, c.own]), [['BUERO\\anna', true]]);
+    b.fake.endMstsc();
+    assert.deepEqual(b.fake.windows, []);
+  });
+
+  const mstscOnly = { store: { rdp: { openIn: 'mstsc' } } };
+  const entry = (target, user, more = {}) => ({ target, type: 2, user, own: false, ...more });
+
+  it('devices behind a gateway share a name: also asked for the same user; ours goes with the last session', async () => {
+    const at = (id) => ({ ...ROUTE, id, host: `192.168.1.${id}`, access_mode: 'gateway', connect_address: 'gw.example.com', connect_port: 40000 + id, username: 'admin', domain: null });
+    const x = setup(mstscOnly);
+    x.m.api.getRdpConnect = async (id) => at(id);
+    x.fake.windows = [entry('gw.example.com', 'admin')];
+    const { savedCredential: q } = await x.m.connect(2);
+    assert.deepEqual([q.gateway, q.users, x.fake.mstsc.length], [true, ['admin'], 0]);
+    await x.m.connect(2, { saved: 'replace', seen: q.seen });
+    const first = x.fake.endMstsc;
+    await x.m.connect(3);
+    const names = () => x.fake.windows.map((c) => c.target).sort();
+    assert.deepEqual(names(), ['192.168.1.2', '192.168.1.3', 'gw.example.com']);
+    first();
+    assert.deepEqual(names(), ['192.168.1.3', 'gw.example.com'], 'the other one still needs it');
+    x.fake.endMstsc();
+    assert.deepEqual(names(), []);
+    // the same device twice
+    const y = setup(mstscOnly);
+    await y.m.connect(7);
+    const one = y.fake.endMstsc;
+    await y.m.connect(7);
+    one();
+    assert.equal(y.fake.windows.length, 1);
+    y.fake.endMstsc();
+    assert.equal(y.fake.windows.length, 0);
+  });
+
+  it('all users are named; an answer counts only for what was shown', async () => {
+    const x = setup(mstscOnly);
+    x.fake.windows = [entry('10.0.0.21', 'chef', { at: '1.1' }), entry('10.0.0.21', 'boss', { type: 1, at: '2.1' })];
+    const { savedCredential: q } = await x.m.connect(7);
+    assert.deepEqual(q.users, ['chef', 'boss']);
+    x.fake.windows[1].at = '3.1'; // written again since
+    for (const saved of ['replace', 'keep']) assert.ok((await x.m.connect(7, { saved, seen: q.seen })).savedCredential, saved);
+    assert.ok((await x.m.connect(7, { saved: 'replace' })).savedCredential, 'without what was shown');
+    assert.deepEqual(x.fake.windows.map((c) => c.user), ['chef', 'boss']);
+    assert.equal(x.fake.mstsc.length, 0);
+  });
+
+  it('a password typed a moment ago is not dropped without a word', async () => {
+    const x = setup({ ...mstscOnly, route: { ...ROUTE, credential_mode: 'user_only', password: undefined } });
+    x.fake.windows = [entry('10.0.0.21', 'BUERO\\anna')];
+    assert.equal((await x.m.connect(7)).needsPassword, true);
+    const { savedCredential: q } = await x.m.connect(7, { password: 'test-pass-2' });
+    assert.deepEqual([q.typed, q.users], [true, ['BUERO\\anna']]);
+    assert.equal((await x.m.connect(7, { password: 'test-pass-2', saved: 'replace', seen: q.seen })).via, 'mstsc');
+    assert.deepEqual(x.fake.windows.map((c) => c.own), [true]);
+    x.fake.endMstsc();
+  });
+
+  it('something saved between the look and the writing: asked, nothing written over', async () => {
+    const x = setup(mstscOnly);
+    const { configBuilder: b } = x.m;
+    const build = b.build.bind(b);
+    b.build = async (r) => { const f = await build(r); x.fake.windows = [entry('10.0.0.21', 'chef', { type: 1 })]; return f; };
+    assert.deepEqual((await x.m.connect(7)).savedCredential.users, ['chef']);
+    assert.deepEqual(x.fake.windows.map((c) => c.user), ['chef']);
+    assert.equal(x.fake.mstsc.length, 0);
+  });
+
+  it('closed while it starts, or mstsc is missing: no entry of ours stays', async () => {
+    const x = setup(mstscOnly);
+    let go;
+    x.m.api.startRdpSession = () => new Promise((ok) => { go = () => ok({ session: { id: 1 } }); });
+    const starting = x.m.connect(7);
+    while (!go) await tick(5);
+    assert.equal(x.fake.windows.length, 1);
+    x.m.cleanupAll();
+    assert.equal(x.fake.windows.length, 0);
+    go();
+    assert.equal((await starting).success, false);
+    assert.deepEqual([x.fake.windows.length, x.fake.mstsc.length], [0, 0]);
+    const y = setup(mstscOnly);
+    y.m.mstsc.launch = () => { throw new Error('mstsc: not found'); };
+    assert.equal((await y.m.connect(7)).success, false);
+    assert.equal(y.fake.windows.length, 0);
+  });
+
+  it('connection data without an address: only the names of its fields in the log', async () => {
+    const x = setup({ route: { ...ROUTE, host: null } });
+    const lines = [];
+    x.m.log = { info() {}, warn() {}, debug() {}, error: (...a) => lines.push(a.join(' ')) };
+    assert.equal((await x.m.connect(7)).success, false);
+    assert.ok(lines[0].includes('password') && !lines.join().includes('test-pass-1') && !lines.join().includes('anna'), lines.join());
+  });
+
+  it('entries of Windows not readable: nothing is saved, Windows asks; the end of the app and the next start leave those of the person', async () => {
+    const { m, fake } = setup({ store: { rdp: { openIn: 'mstsc' } } });
+    const { find } = m.mstsc;
+    m.mstsc.find = () => { throw new Error('error 5'); };
+    assert.equal((await m.connect(7)).via, 'mstsc');
+    assert.equal(fake.stored.length, 0);
+    m.mstsc.find = find;
+    fake.windows = [{ target: 'a', type: 2, user: 'x', own: false }, { target: '10.0.0.21', type: 1, user: 'x', own: true }];
+    const kill = process.kill;
+    process.kill = () => true;
+    try { m.cleanupAll(); } finally { process.kill = kill; }
+    assert.deepEqual(fake.windows.map((c) => c.target), ['a']);
+    fake.windows.push({ target: 'b', type: 1, user: 'x', own: true });
+    m.removeLeftovers();
+    assert.deepEqual(fake.windows.map((c) => c.target), ['a']);
   });
 
   it('per host and per click: the choice wins', async () => {

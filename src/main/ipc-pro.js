@@ -44,7 +44,7 @@ const REMOTE_HOST_CHANNELS = ['remote-host:status', 'remote-host:share', 'remote
   'remote-host:screen', 'remote-host:screen-stop', 'remote-host:screen-view-only'];
 
 const REMOTE_TERM_CHANNELS = ['remote-term:devices', 'remote-term:tmux', 'remote-term:tmux-kill', 'remote-term:tmux-kill-detached',
-  'remote-term:open', 'remote-term:list', 'remote-term:focus'];
+  'remote-term:open', 'remote-term:list', 'remote-term:focus', 'remote-files:open'];
 
 /** The remote-term:* channels (stage 3, the SSH terminal); without the service none of the devices and no session. */
 function remoteTermChannels(term) {
@@ -56,6 +56,7 @@ function remoteTermChannels(term) {
     'remote-term:open': () => ({ error: 'unavailable' }),
     'remote-term:list': () => [],
     'remote-term:focus': () => false,
+    'remote-files:open': () => ({ error: 'unavailable' }),
   };
   return Object.fromEntries(REMOTE_TERM_CHANNELS.map((c) => [c, term && term.channels && term.channels[c] ? term.channels[c] : off[c]]));
 }

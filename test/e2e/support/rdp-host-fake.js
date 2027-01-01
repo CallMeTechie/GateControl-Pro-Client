@@ -28,6 +28,7 @@ function createRdpHostFake() {
     autoLogin: true,
     children: [],
     mstsc: [],
+    windows: [],
     stored: [],
     get child() { return fake.children[fake.children.length - 1] || null; },
     disconnect(reason = 3, ext = 5, byUser = false) { const c = fake.child; if (c) c.disconnect(reason, ext, byUser); return true; },
@@ -116,7 +117,7 @@ function createRdpHostFake() {
     return child;
   }
 
-  /** The recorded Windows-Remotedesktop way (no .rdp launch, no cmdkey). */
+  /** The recorded Windows-Remotedesktop way (no .rdp launch, no entry in Windows). */
   const mstsc = {
     launch(args, done) {
       fake.mstsc.push({ args: [...args] });
@@ -124,8 +125,14 @@ function createRdpHostFake() {
       fake.endMstsc = () => done(null);
       return proc;
     },
-    store(target, username) { fake.stored.push({ target, username }); },
-    clear() {},
+    // fake.windows: the entries of the Credential Manager → [{ target, type, user, own }]
+    find: (target) => fake.windows.filter((c) => c.target === target),
+    save(target, user) {
+      fake.stored.push({ target, username: user });
+      fake.windows = fake.windows.filter((c) => c.target !== target || c.type !== 1).concat({ target, type: 1, user, own: true });
+    },
+    remove(target, { theirs = false } = {}) { fake.windows = fake.windows.filter((c) => c.target !== target || c.own === theirs); },
+    removeOwn() { const n = fake.windows.length; fake.windows = fake.windows.filter((c) => !c.own); return n - fake.windows.length; },
   };
 
   return { fake, spawn, mstsc };

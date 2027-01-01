@@ -20,7 +20,6 @@ const TO_MOVE = {
 const STARTS_PROGRAMS = [
   'main/drive-ondemand.js',
   'main/main.js',
-  'services/rdp/rdp-credential.js',
   'services/rdp/rdp-host-session.js',
   'services/rdp/rdp-manager.js',
   'services/rdp/rdp-trust-migration.js',

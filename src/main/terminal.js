@@ -14,13 +14,20 @@
  * verbinden“ asks the plugin for the ticket with record: true.
  *
  * Main window channels (./ipc-pro.js): remote-term:devices / :tmux / :tmux-kill / :tmux-kill-detached / :open / :list /
- * :focus; event remote-term:sessions. Ending tmux sessions and windows (Fernzugriff 1.8) sends only their numbers
+ * :focus, remote-files:open; event remote-term:sessions. Ending tmux sessions and windows (Fernzugriff 1.8) sends only their numbers
  * ($n, @n); name and creation time come from core's last list, never from the renderer.
  * Terminal window: term:ready, term:input, term:resize, term:trust, term:reconnect, term:close, term:close-all,
  * term:confirm (the recording hint), term:font, term:ask-paste, term:clip-read, term:clip-write, term:select,
- * term:add; events term:init, term:status, term:data, term:pending, term:closing, term:focus.
+ * term:add; events term:init, term:status, term:data, term:pending, term:closing, term:focus, files:progress,
+ * files:kept, files:tab, term:moved.
+ * Files of the device (Dateien): the channels files:* are ./terminal-files.js, registered here for the same window; a tab may
+ * hold files alone (remote-files:open). Closing the window with an unfinished transfer or an unsaved text asks first.
  * Nothing of a ref, a token, a fingerprint or the terminal's content is logged.
  */
+
+const path = require('path');
+const { fileURLToPath, pathToFileURL } = require('url');
+const { setupFiles } = require('./terminal-files');
 
 const FONT_MIN = 9;
 const FONT_MAX = 28;
@@ -39,9 +46,28 @@ const TEXT_KEYS = ['title', 'connecting', 'connectingTo', 'reconnecting', 'conne
   'hkCopy', 'hkLeft', 'hkTrust', 'mismatchLabel', 'mismatchTitle', 'mismatchText', 'recTitle', 'recAlways', 'recOptional', 'recOk', 'copy',
   'paste', 'selectAll', 'fontBigger', 'fontSmaller', 'fontReset', 'pasteTitle', 'pasteText', 'pasteOk', 'pasteNever', 'tmuxMissing', 'add',
   'disconnectTitle', 'disconnectTmux', 'disconnectShell', 'copied', 'font', 'keyCtrl', 'keyCtrlShift',
-  'movedTitle', 'movedText'];
+  'movedTitle', 'movedText', 'files', 'filesBusyTitle', 'filesBusyText', 'filesClose'];
+/** Texts of the file list that the page of the server does not have, or says for a browser (terminal.filesTexts.*). */
+const FILE_KEYS = ['key_ctrl', 'key_del', 'left_s', 'left_min', 'over_title', 'reopen', 'links_title', 'links_text', 'links_do',
+  'skipped_title', 'skipped_links', 'skipped_denied', 'skipped_other', 'downs', 'down_done', 'down_stop', 'down_show', 'down_as', 'down_unmarked', 'down_kept', 'kept_close',
+  'drop_failed', 'picture_none', 'picture_huge_text', 'picture_unknown', 'err_unsure', 'err_local_changed', 'err_local_denied', 'err_local_space', 'err_local_helper', 'err_local_unsafe',
+  'err_device_disabled', 'err_account_disabled', 'err_no_right', 'err_files_off', 'err_code_required', 'err_confirm_required', 'err_disabled',
+  'err_maintenance', 'err_credential_unreadable', 'err_ssh_off', 'err_limit', 'err_vpn_down', 'err_not_allowed'];
 const ERROR_KEYS = ['host_key_mismatch', 'host_key_rejected', 'host_key_unpinned', 'auth', 'recording_unavailable', 'plugin_unavailable',
   'shell_refused', 'unreachable', 'limit', 'expired', 'no_right', 'maintenance', 'other'];
+
+/** May the terminal window load this address? Files below the app's pages, without a server in it, and blob:. */
+function mayLoad(address, root) {
+  let u;
+  try { u = new URL(address); } catch { return false; }
+  if (u.protocol === 'blob:') return address.startsWith('blob:file:///') || address.startsWith('blob:null/');
+  if (u.protocol === 'devtools:') return true; // opened by hand only
+  if (u.protocol !== 'file:' || u.host) return false;
+  try {
+    const rel = path.relative(fileURLToPath(root), fileURLToPath(u));
+    return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch { return false; }
+}
 
 /**
  * @param {object} o
@@ -59,8 +85,16 @@ const ERROR_KEYS = ['host_key_mismatch', 'host_key_rejected', 'host_key_unpinned
  * @param {Function} [o.showMain] - brings the main window to the page „Fernzugriff“
  * @param {() => string} [o.getTheme] - 'dark' | 'light' (bars and dialogs follow it; the terminal stays dark)
  * @param {object} [o.term] - a RemoteTerm (tests)
+ * @param {object} [o.dialog] - for the files; without it there are none
+ * @param {object|null} [o.userFiles] - core's UserFiles: the files of the PC with the rights of the person signed in
+ * @param {object} [o.session] - Electron session: this window gets one of its own that loads nothing but the app's files
+ * @param {() => string|undefined} [o.startDir] - where the window for choosing files begins
+ * @param {() => object} [o.fileTexts] - the texts of the file list
+ * @param {() => string} [o.locale] - 'de' | 'en'
+ * @param {object} [o.remoteFiles] - a RemoteFiles (tests)
  */
-function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain, clipboard, preload, html, getMainWindow, showMain = () => {}, getTheme = () => 'dark', term = null }) {
+function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain, clipboard, preload, html, getMainWindow, showMain = () => {}, getTheme = () => 'dark', term = null,
+  dialog = null, userFiles = null, session = null, startDir = undefined, fileTexts = () => ({}), locale = () => 'de', remoteFiles = null }) {
   const rt = term || new core.RemoteTerm({ apiClient, serverUrl: () => (apiClient && apiClient.serverUrl) || '', log });
   let win = null;
   let ready = false;
@@ -70,20 +104,28 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
   const pending = new Map();
   let nextPending = 1;
 
-  const fromWin = (e) => !!(win && !win.isDestroyed() && e && e.sender === win.webContents);
+  // only the page of the terminal itself: its window, and no frame inside it
+  const fromWin = (e) => !!(win && !win.isDestroyed() && e && e.sender === win.webContents && (!e.senderFrame || e.senderFrame === win.webContents.mainFrame));
   const toWin = (ch, payload) => { if (win && !win.isDestroyed() && ready) win.webContents.send(ch, payload); };
   const toMain = (ch, payload) => { const w = getMainWindow(); if (w && !w.isDestroyed?.()) w.webContents.send(ch, payload); };
 
+  const rf = remoteFiles || (core.RemoteFiles && dialog ? new core.RemoteFiles({ apiClient, userFiles, log }) : null);
   const serverKey = () => `${store.get('server.url', '')}\n${store.get('server.apiKey', '')}`;
+  // the client is set up right after the settings are saved: a tab belongs to both
+  const who = () => [serverKey(), apiClient && apiClient.serverUrl, apiClient && apiClient.apiKey].join('\n');
+  const files = rf ? setupFiles({ files: rf, who, userFiles, term: rt, log, dialog, t, startDir, getWindow: () => win, send: (ch, p) => toWin(ch, p) }) : null;
   let server = serverKey();
   let moved = false; // the sessions ended because of that: what the window says until the next one
+  /** Without the service for files no tab says it has any: no button. */
+  const shown = (s) => (files || !s ? s : { ...s, files: null });
 
   function sessions() {
     return rt.list().map((s) => ({ id: s.id, deviceId: s.deviceId, deviceName: s.deviceName, tmux: s.tmux, state: s.state, recording: s.recording }));
   }
 
   rt.on('status', (s) => {
-    toWin('term:status', s);
+    if (s && s.closed && files) files.close(s.id);
+    toWin('term:status', shown(s));
     toMain('remote-term:sessions', sessions());
   });
   rt.on('data', (d) => toWin('term:data', d));
@@ -102,7 +144,25 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
 
   function init() {
     return { theme: getTheme() === 'light' ? 'light' : 'dark', texts: texts(), fontPx: fontPx(), fontMin: FONT_MIN, fontMax: FONT_MAX, askPaste: store.get('terminal.askPaste', true) !== false,
-      sessions: rt.list(), pending: [...pending].map(([id, p]) => ({ pendingId: id, deviceName: p.deviceName, always: p.always })), focus: focusId, moved };
+      sessions: rt.list().map(shown), files: files ? { tabs: files.only(), texts: { ...fileTexts(), ...Object.fromEntries(FILE_KEYS.map((k) => [k, t(`terminal.filesTexts.${k}`)])) }, lang: locale() } : null,
+      pending: [...pending].map(([id, p]) => ({ pendingId: id, deviceName: p.deviceName, always: p.always })), focus: focusId, moved };
+  }
+
+  /**
+   * The window's own session (in the memory only). Its CSP says 'self', which for a page from the disk means every file:
+   * address — on Windows also file://server/…, and Windows would sign in there with the person's password hash. So
+   * every request is looked at: only the files of the app's own pages, and what the page made itself (blob:).
+   */
+  let own;
+  function ownSession() {
+    if (own !== undefined || !session || typeof session.fromPartition !== 'function') return own || null;
+    own = session.fromPartition('gc-terminal');
+    const root = pathToFileURL(path.dirname(html) + path.sep);
+    own.webRequest.onBeforeRequest((d, done) => done({ cancel: !mayLoad(d.url, root) }));
+    own.setPermissionRequestHandler((_wc, _p, done) => done(false));
+    own.setPermissionCheckHandler(() => false);
+    own.on('will-download', (e) => e.preventDefault());
+    return own;
   }
 
   function createWindow() {
@@ -111,15 +171,22 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     win = new BrowserWindow({
       width: 980, height: 640, minWidth: 560, minHeight: 360, show: false, title: t('terminal.title'), backgroundColor: '#0b0e13',
       autoHideMenuBar: true,
-      webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, webviewTag: false },
+      webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, webviewTag: false, ...(ownSession() ? { session: ownSession() } : {}) },
     });
     try { win.removeMenu(); } catch { /* older Electron */ }
-    // no navigation and no other window from the terminal (links in the output stay text)
-    win.webContents.on('will-navigate', (e) => e.preventDefault());
+    // the page shows contents of devices and has no network; WebRTC goes past the request filter and the CSP
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+    // no navigation and no other window from the terminal (links in the output stay text), and nothing of it goes to the
+    // browser either: the guard of all windows (core utils/window-guard) would hand links on
+    for (const ev of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {
+      win.webContents.removeAllListeners(ev);
+      win.webContents.on(ev, (e) => e.preventDefault());
+    }
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.once('ready-to-show', () => { if (win) win.show(); });
     win.on('close', (e) => {
-      if (closingConfirmed || rt.list().every((s) => !live(s))) return;
+      // with files open the page knows whether something would be lost; it answers with term:close-all
+      if (closingConfirmed || !ready || (rt.list().every((s) => !live(s)) && !(files && files.size))) return;
       e.preventDefault();
       toWin('term:closing', { count: rt.list().filter(live).length });
     });
@@ -128,6 +195,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
       ready = false;
       moved = false;
       rt.closeAll();
+      if (files) files.closeAll();
       pending.clear();
       toMain('remote-term:sessions', []);
     });
@@ -152,7 +220,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     moved = false;
     focusId = st.id;
     showWindow(st.id);
-    toWin('term:status', st);
+    toWin('term:status', shown(st));
     toMain('remote-term:sessions', sessions());
     return st;
   }
@@ -173,7 +241,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
       cols: 100, rows: 28 };
   }
 
-  const invalid = () => Object.assign(new Error('invalid'), { code: 'invalid' });
+  function invalid() { return Object.assign(new Error('invalid'), { code: 'invalid' }); }
 
   /** „Beenden“ / „Schließen“ in the details: { session: '$n', window?: '@n' }. */
   function tmuxKill(deviceId, o) {
@@ -206,7 +274,18 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     return { pending: id };
   }
 
+  /** „Dateien“ on the page „Fernzugriff“: a tab with files alone. */
+  function openFiles(o) {
+    if (!files) throw invalid();
+    moved = false;
+    const tab = files.openOnly({ deviceId: Number(o && o.deviceId), deviceName: o && o.deviceName });
+    showWindow(tab.id);
+    toWin('files:tab', tab);
+    return { tab: tab.id };
+  }
+
   const handlers = {
+    ...(files ? files.handlers : {}),
     'term:ready': () => { ready = true; return init(); },
     'term:input': (_e, id, data) => {
       if (typeof data !== 'string' || data.length > MAX_INPUT) return false;
@@ -218,6 +297,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     'term:close': (_e, id) => {
       const k = String(id);
       if (pending.delete(k)) return true;
+      if (files) files.close(k);
       rt.close(k);
       if (focusId === k) focusId = null;
       return true;
@@ -225,6 +305,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     'term:close-all': () => {
       closingConfirmed = true;
       rt.closeAll();
+      if (files) files.closeAll();
       pending.clear();
       if (win && !win.isDestroyed()) win.close();
     },
@@ -269,12 +350,13 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     'remote-term:tmux-kill': safe((_e, deviceId, o) => tmuxKill(deviceId, o)),
     'remote-term:tmux-kill-detached': safe((_e, deviceId, ids) => tmuxKillDetached(deviceId, ids)),
     'remote-term:open': safe((_e, o) => open(o || {})),
+    'remote-files:open': safe((_e, o) => openFiles(o || {})),
     'remote-term:list': () => sessions(),
     'remote-term:focus': (_e, id) => { showWindow(typeof id === 'string' ? id : null); return true; },
   };
 
   return {
-    /** Another server or sign-in: every session belongs to the old one and ends; the window says why. */
+    /** Another server or sign-in: every session and file tab belongs to the old one and ends; the window says why. */
     serverChanged() {
       const now = serverKey();
       if (now === server) return;
@@ -283,6 +365,7 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
       toWin('term:moved'); // first: the page does not close with its last tab then
       pending.clear();
       focusId = null;
+      if (files) files.closeAll();
       rt.closeAll();
     },
     term: rt,
@@ -291,9 +374,10 @@ function setupTerminal({ core, apiClient, log, store, t, BrowserWindow, ipcMain,
     get window() { return win; },
     stop() {
       rt.closeAll();
+      if (files) files.closeAll();
       if (win && !win.isDestroyed()) { closingConfirmed = true; win.destroy(); }
     },
   };
 }
 
-module.exports = { setupTerminal, FONT_MIN, FONT_MAX, FONT_DEFAULT, TEXT_KEYS, ERROR_KEYS };
+module.exports = { setupTerminal, FONT_MIN, FONT_MAX, FONT_DEFAULT, TEXT_KEYS, ERROR_KEYS, FILE_KEYS, mayLoad };

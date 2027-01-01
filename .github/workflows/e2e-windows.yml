@@ -44,6 +44,10 @@ jobs:
         shell: bash
         run: npm install --no-audit --no-fund
 
+      - name: Credential Manager of Windows
+        shell: bash
+        run: node --test test/rdp-saved.test.js
+
       - name: Run e2e suite
         shell: bash
         run: npm run test:e2e
@@ -85,6 +89,13 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           cargo build --release --locked --manifest-path drive-sync/Cargo.toml
+
+      # gc-files-helper.exe (extraResources → resources\files-helper), wie im Release.
+      - name: Build gc-files-helper
+        shell: bash
+        run: |
+          bash .core/scripts/build-files-helper.sh native/files-helper
+          if grep -q GC_TEST_ native/files-helper/gc-files-helper.exe; then echo "::error::Schalter der Tests im Programm"; exit 1; fi
 
       # gc-rdp-host.exe (extraResources → resources\rdp-host), wie im Release.
       - name: Build gc-rdp-host

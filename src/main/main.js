@@ -261,6 +261,8 @@ const crypto = require('crypto');
 const fsSync = require('fs');
 const { execFile: _execFile } = require('child_process');
 const { systemExe, isInstalled } = require('@gatecontrol/client-core/src/utils/windows-paths');
+const { noUserFiles } = require('./no-user-files');
+const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
 const { promisify: _promisify } = require('util');
 const execFileAsync = _promisify(_execFile);
 // what the tray shows for an RDP session (its name, the address only without one; same as the window)
@@ -797,6 +799,7 @@ function broadcastState(status, error = null) {
     txSpeed: tunnelState.txSpeed || 0,
     connectedSince: tunnelState.connectedSince,
     killSwitch: store.get('tunnel.killSwitch', false),
+    blocking: killSwitchSvc?.enabled === true, // the kill switch blocks now
     rdpAllow: store.get('tunnel.rdpAllow', false),
   };
   mainWindow?.webContents.send('tunnel-state', state);
@@ -1014,7 +1017,8 @@ async function disconnectTunnel() {
     await wgService.disconnect();
 
     if (killSwitchSvc.enabled || store.get('tunnel.killSwitch', false)) {
-      await killSwitchSvc.disable();
+      const ks = await liftKillSwitch({ killSwitch: killSwitchSvc, log });
+      if (ks.notice) notifyKillSwitch(ks.notice);
     }
 
     tunnelState.connected = false;
@@ -1041,13 +1045,16 @@ async function disconnectTunnel() {
   }
 }
 
+function notifyKillSwitch(key) {
+  notify(`${t('killswitch.label')}: ${t(key)}`, { force: true });
+}
+
+/** The person turns it on or off (window, tray): src/main/killswitch-setting.js. */
 async function toggleKillSwitch(enabled) {
-  if (enabled) {
-    await killSwitchSvc.enable(WG_CONFIG_FILE);
-  } else {
-    await killSwitchSvc.disable();
-  }
-  store.set('tunnel.killSwitch', enabled);
+  const ks = await switchKillSwitch({ enabled: enabled === true, killSwitch: killSwitchSvc, store, log, enable: () => killSwitchSvc.enable(WG_CONFIG_FILE) });
+  if (ks.notice) notifyKillSwitch(ks.notice);
+  broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
+  updateTray(trayState);
 }
 
 async function toggleRdpAllow(enabled) {
@@ -1524,6 +1531,16 @@ function initializeServices() {
       getMainWindow: () => mainWindow,
       showMain: () => { showWindow(); mainWindow?.webContents.send('navigate', 'rdp'); },
       getTheme: () => resolvedAppTheme(),
+      // „Dateien“ (core RemoteFiles): this app runs as administrator, so the files of the PC are read and saved by
+      // gc-files-helper.exe with the rights of the person signed in (core files-helper/); in e2e a stand-in
+      dialog, session: require('electron').session,
+      // (only the installed app starts it: the exe of the portable one could be changed by the person)
+      userFiles: core.UserFiles && !e2e && app.isPackaged && !isInstalled() ? noUserFiles() : core.UserFiles && (e2e || process.platform === 'win32') ? new core.UserFiles({ log, ...(e2e ? e2e.userFiles() : {
+        exe: app.isPackaged ? path.join(process.resourcesPath, 'files-helper', 'gc-files-helper.exe') : path.join(__dirname, '..', '..', 'native', 'files-helper', 'gc-files-helper.exe'),
+      }) }) : null,
+      startDir: () => require('@gatecontrol/client-core/src/utils/user-folders').dialogPath('documents'),
+      fileTexts: () => (getLocale() === 'en' ? require('../i18n/remote-files.en.json') : require('../i18n/remote-files.de.json')),
+      locale: () => (getLocale() === 'en' ? 'en' : 'de'),
     }) : null;
   } catch (err) {
     log.warn('SSH terminal not available:', err.message);
@@ -1547,6 +1564,7 @@ function initializeServices() {
     // e2e runs: a fake host and a recorded mstsc instead of the real ones (test/e2e/support/rdp-host-fake.js)
     ...(e2e && e2e.rdpHost ? e2e.rdpHost : {}),
   });
+  if (!e2e) rdpManager.removeLeftovers();
   store.onDidChange('app.theme', () => rdpManager?.setTheme(resolvedAppTheme()));
   require('electron').nativeTheme.on('updated', () => rdpManager?.setTheme(resolvedAppTheme()));
 
@@ -1744,16 +1762,7 @@ function registerIpcHandlers() {
     log,
     connectTunnel,
     disconnectTunnel,
-    toggleKillSwitch: async (enabled) => {
-      try {
-        await toggleKillSwitch(enabled === true);
-      } catch (err) {
-        log.error('Kill-switch failed:', err.message);
-        notify(`Kill-Switch: ${err.message}`, { force: true });
-      }
-      // UI auf den tatsächlichen Zustand zurücksetzen (auch nach Fehler)
-      broadcastState(tunnelState.connected ? 'connected' : 'disconnected');
-    },
+    toggleKillSwitch,
     toggleRdpAllow: async (enabled) => {
       try {
         await toggleRdpAllow(enabled === true);

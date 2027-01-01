@@ -2,7 +2,8 @@
  * GateControl -- preload of the SSH terminal window (./terminal.js)
  *
  * Exposes only the terminal's channels (window.gcTerm): its bytes and states, what is typed, the size, the answers
- * to the host key and the recording hint, the font size, the clipboard. No Node, no other channel.
+ * to the host key and the recording hint, the font size, the clipboard. And the files of the device (window.gcFiles,
+ * ./terminal-files.js): numbers and names, never a path. No Node, no other channel.
  */
 
 'use strict';
@@ -32,4 +33,23 @@ contextBridge.exposeInMainWorld('gcTerm', {
   onClosing: (cb) => on('term:closing', cb),
   onFocus: (cb) => on('term:focus', cb),
   onMoved: (cb) => on('term:moved', cb),
+});
+
+/** { ok } → its value; { error } → rejected with { code, at, left, wait } (a plain object, an Error would lose them) */
+const call = (ch, ...a) => ipcRenderer.invoke(ch, ...a).then((r) => { if (r.error) throw r.error; return r.ok; });
+
+contextBridge.exposeInMainWorld('gcFiles', {
+  open: (tab) => call('files:open', tab),
+  act: (tab, body) => call('files:act', tab, body),
+  pick: (tab, folder) => call('files:pick', tab, folder === true),
+  send: (tab, id, o) => call('files:send', tab, id, o),
+  sendBytes: (tab, key, o) => call('files:send-bytes', tab, key, o),
+  finish: (tab, o) => call('files:finish', tab, o),
+  save: (tab, key, o) => call('files:save', tab, key, o),
+  show: (tab, key) => call('files:show', tab, key),
+  picture: (tab, key, o) => call('files:picture', tab, key, o),
+  stop: (tab, key) => call('files:stop', tab, key),
+  onProgress: (cb) => on('files:progress', cb),
+  onKept: (cb) => on('files:kept', cb),
+  onTab: (cb) => on('files:tab', cb),
 });

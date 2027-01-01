@@ -112,7 +112,12 @@ function install({ app, env }) {
   class FakeKillSwitch {
     constructor() { this.enabled = false; }
     async enable() { record('killswitch.enable'); this.enabled = true; }
-    async disable() { record('killswitch.disable'); this.enabled = false; }
+    async disable() {
+      record('killswitch.disable');
+      // state.killSwitchStuck = 'blocking' | 'open': it cannot be turned off completely, and what is so then
+      if (state.killSwitchStuck) { this.enabled = state.killSwitchStuck === 'blocking'; throw new Error('E2E: stuck'); }
+      this.enabled = false;
+    }
     async recoverStaleState() { record('killswitch.recover'); return 'none'; }
     async isActive() { return this.enabled; }
   }
@@ -377,6 +382,14 @@ function install({ app, env }) {
       ...rhf.mstsc,
       launch: (args, done) => { record('mstsc.launch', { args }); return rhf.mstsc.launch(args, done); },
     },
+  };
+
+  // gc-files-helper.exe (files of the PC with the rights of the person signed in): the core's stand-in in Node, saving
+  // into GC_E2E_DIR/Downloads; state.filesHelper = 'not_safe' … lets it misbehave (core test/fixtures/user-files-fake.js)
+  state.userFiles = () => {
+    const { options } = require(coreFile('test/fixtures/user-files-fake.js'));
+    const downloads = path.join(dir, 'Downloads');
+    return { exe: process.execPath, spawn: (...a) => options(downloads, state.filesHelper || '').spawn(...a) };
   };
 
   globalThis.__gcE2E = state;
