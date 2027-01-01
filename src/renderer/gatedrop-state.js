@@ -32,7 +32,7 @@
 	const MAX_TEXT = 20000;
 	// folder_missing / folder_readonly: "Speicherort für empfangene Dateien" (a folder that is gone / not writable)
 	// gone (410): the send expired or an administrator removed its files (GateDrop 1.5)
-	const ERRORS = ['unavailable', 'target_unavailable', 'network', 'timeout', 'too_large', 'quota_exceeded', 'no_target', 'missing', 'changed', 'forbidden', 'invalid', 'folder_missing', 'folder_readonly', 'gone', 'unsafe'];
+	const ERRORS = ['unavailable', 'target_unavailable', 'network', 'timeout', 'disk_full', 'file_access', 'too_large', 'quota_exceeded', 'no_target', 'missing', 'changed', 'forbidden', 'invalid', 'folder_missing', 'folder_readonly', 'gone', 'unsafe'];
 	// Who may send to this PC (GateDrop 1.2.0): only its owner, or everyone of the GateControl.
 	const ACCESS = ['self', 'everyone'];
 	// waiting (GateDrop 1.1.0): the own device was offline, the send waits until it is online again.
@@ -275,7 +275,7 @@
 		if (!code || (Array.isArray(s.local) && s.local.length)) return null;
 		// still being checked by the virus scan: the chips say it, it comes on its own
 		if (code === 'scan_pending') return t('gatedrop.receiveError.checking');
-		const why = ['download_failed', 'timeout', 'network', 'not_found', 'gone'].includes(code) ? t(`gatedrop.receiveError.${code}`) : t('gatedrop.receiveError.other', { code });
+		const why = ['download_failed', 'timeout', 'network', 'disk_full', 'file_access', 'not_found', 'gone'].includes(code) ? t(`gatedrop.receiveError.${code}`) : t('gatedrop.receiveError.other', { code });
 		return t('gatedrop.receiveError.text', { why });
 	}
 

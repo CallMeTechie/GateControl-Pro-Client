@@ -135,6 +135,9 @@
     "reconnectFailed": "Reconnect failed — please reconnect manually"
   },
   "ui": {
+    "tunnel": {
+      "offFailed": "The VPN could not be disconnected. Please try again."
+    },
     "killswitch": {
       "idle": "Kill switch on, not blocking now",
       "still": "Kill switch still blocking",
@@ -1920,6 +1923,8 @@
       "needsFiles": "Only files can go into Drive."
     },
     "err": {
+      "diskFull": "There is no free space left on this PC.",
+      "fileAccess": "The file on this PC could not be read or written.",
       "offline": "The server cannot be reached right now.",
       "noSeat": "Drive is not switched on for you. Ask the administrator.",
       "notLicensed": "Drive has no valid licence on this server.",
@@ -2015,6 +2020,7 @@
         "not_licensed": "no valid Drive licence",
         "forbidden": "no write access to the Drive folder",
         "quota": "Drive is full",
+        "disk_full": "no space left on this PC",
         "some_failed": "some files failed",
         "no_area": "no own area in Drive",
         "exists": "a file is in the way",
@@ -4168,6 +4174,8 @@
       "confirmDeleteHint": "For the quick actions and for several mails. Off: you can click “Undo” for a moment. Mails in the trash always ask."
     },
     "err": {
+      "disk_full": "There is no free space left on this PC.",
+      "file_access": "The file on this PC could not be read or written.",
       "offline": "The server cannot be reached right now.",
       "auth_failed": "Sign-in refused – check the email address and password.",
       "imap_disabled": "IMAP access is switched off at the provider.",
@@ -5531,6 +5539,8 @@
       "cancelled": "Cancelled."
     },
     "err": {
+      "disk_full": "There is no free space left on this PC.",
+      "file_access": "The file on this PC could not be read or written.",
       "failed": "That didn't work ({{code}}).",
       "invalid": "Please check your input.",
       "forbidden": "You may not do that here.",
