@@ -31,6 +31,7 @@
 	 * @param {Function} [o.toast]
 	 * @param {HTMLElement} [o.host] - dialogs
 	 * @param {object} o.ui - { el, icon, clear, openDialog }
+	 * @param {Function} [o.onRender] - after every rendering (the questions of the page, drive-sync-view.js)
 	 * @param {Function} [o.onKnown] - (known) after every Windows-folder list (W2 locks)
 	 */
 	function mount(o) {
@@ -102,6 +103,7 @@
 
 		function render() {
 			keepFocus(() => { renderCard(); renderKnown(); });
+			if (typeof o.onRender === 'function') o.onRender();
 		}
 
 		function renderCard() {

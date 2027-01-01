@@ -76,6 +76,7 @@
 		// "GateControl Drive im Explorer" (Dateien bei Bedarf)
 		const od = o.onDemandApi && root.GCDriveOnDemandView ? root.GCDriveOnDemandView.mount({
 			api: o.onDemandApi, t, getLocale: o.getLocale, toast, host, ui: o.ui,
+			onRender: () => lockAsks(),
 			onKnown: () => { if (shown && st) keepFocus(renderKnown); },
 		}) : null;
 		// Drive 1.11: the settings are in the Drive settings; a line leads there
@@ -146,6 +147,7 @@
 				renderKnown();
 				renderMore();
 			});
+			lockAsks();
 			if (!moved) settingsNow();
 		}
 
@@ -164,6 +166,29 @@
 			].filter(Boolean));
 		}
 
+		// The questions, here and in the card "Im Explorer" below: when one goes or comes, the others move under the pointer
+		const lock = SS.askLock(now);
+		const askButtons = () => [...wrap.querySelectorAll('.dsv-ask button')];
+		let lockTimer = null;
+
+		function lockAsks() {
+			const left = lock.seen([...wrap.querySelectorAll('.dsv-ask')].map((x) => x.textContent).join('\n'));
+			clearTimeout(lockTimer);
+			// aria-disabled, not disabled: the focus stays where it is
+			for (const b of askButtons()) { if (left) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled'); }
+			if (left) lockTimer = setTimeout(lockAsks, left);
+		}
+		wrap.addEventListener('click', (e) => {
+			if (lock.locked() && e.target.closest('.dsv-ask button')) { e.preventDefault(); e.stopPropagation(); }
+		}, true);
+
+		/** The answer to the question as it was shown; it is about other files by now: that one is shown instead. */
+		async function answer(c, decision, both) {
+			const r = await Promise.resolve(api.deletes(c.id, decision, both, c.sum)).catch(fail);
+			if (r && r.code === 'changed') apply(await Promise.resolve(api.status()).catch(fail));
+			else await call(() => r);
+		}
+
 		function renderAsks() {
 			clear(asks);
 			for (const c of SS.suspects(st)) {
@@ -179,14 +204,15 @@
 				]));
 			}
 			for (const c of SS.confirms(st)) {
+				const q = SS.askText(c, t);
 				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert' }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
-						el('div', { class: 'dsv-ask-h', text: t(c.from === 'drive' ? 'drive.sync.ask.titleDrive' : 'drive.sync.ask.title', { name: c.name, count: c.count, total: c.total }) }),
-						el('div', { class: 'dv-p', text: t(c.from === 'drive' ? 'drive.sync.ask.textDrive' : c.mode === 'backup' ? 'drive.sync.ask.textBackup' : 'drive.sync.ask.textSync') }),
+						el('div', { class: 'dsv-ask-h', text: q.title }),
+						el('div', { class: 'dv-p', text: q.text }),
 					]),
-					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => call(() => api.deletes(c.id, 'restore')) } }),
-					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => call(() => api.deletes(c.id, 'apply')) } }),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `ask-restore-${c.id}`, text: t('drive.sync.ask.restore'), on: { click: () => answer(c, 'restore', q.both) } }),
+					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `ask-apply-${c.id}`, text: t('drive.sync.ask.apply'), on: { click: () => answer(c, 'apply', q.both) } }),
 				]));
 			}
 		}
@@ -200,6 +226,7 @@
 			const out = [box];
 			if (v.pct !== null) out.push(el('div', { class: 'dv-tr-bar dsv-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(v.pct), 'aria-label': v.text }, [el('span', { style: `width:${v.pct}%` })]));
 			if (v.detail.length) out.push(el('div', { class: 'dsv-detail', text: v.detail.join(' · ') }));
+			if (v.apart) out.push(el('div', { class: 'dsv-detail is-warn', text: v.apart }));
 			return { v, nodes: out };
 		}
 

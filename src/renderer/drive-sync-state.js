@@ -28,7 +28,7 @@
 	// "Dateien größer als … auslassen": bytes, 0 = keine Grenze
 	const SIZES = [1 * GB, 2 * GB, 5 * GB, 10 * GB, 20 * GB, 50 * GB, 0];
 	const REASONS = ['all', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'folder_missing', 'target_gone',
-		'no_seat', 'not_licensed', 'forbidden', 'quota', 'disk_full', 'some_failed', 'no_area', 'exists', 'too_many_files', 'mass_delete', 'guard_locked', 'suspect'];
+		'no_seat', 'not_licensed', 'forbidden', 'quota', 'disk_full', 'file_access', 'some_failed', 'no_area', 'exists', 'too_many_files', 'mass_delete', 'guard_locked', 'suspect'];
 
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
 	const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -89,6 +89,36 @@
 		return t('drive.sync.reason.generic', { code: r || '?' });
 	}
 
+	// what can be wrong with one file, in the words of the reasons
+	const FILE_REASONS = ['disk_full', 'file_access', 'offline', 'forbidden', 'quota', 'exists'];
+
+	/** Why a file failed: a short sentence, without one for the code just that it failed. */
+	function fileText(code, t) {
+		const c = code === 'network' || code === 'timeout' ? 'offline' : str(code);
+		return FILE_REASONS.includes(c) ? t(`drive.sync.reason.${c}`) : t('drive.sync.reason.file', { code: c || '?' });
+	}
+
+	/** „3 Einträge ausgelassen“, and the names the other side does not take. */
+	function skippedText(f, t) {
+		const base = plural(t, 'drive.sync.skipped', f.skipped);
+		const s = f.skippedNames;
+		const names = s && Array.isArray(s.names) ? s.names.map(str).filter(Boolean) : [];
+		if (!names.length) return base;
+		const more = num(s.count) - names.length;
+		const list = names.map((name) => t('drive.sync.quoted', { name })).join(', ');
+		return `${base} (${t(more > 0 ? 'drive.sync.skippedNamesMore' : 'drive.sync.skippedNames', { names: list, n: more })})`;
+	}
+
+	/** What was in step until one side gave it a name the other does not take: it is not any more → one sentence or null. */
+	function apartText(f, t) {
+		const a = f.apart;
+		const items = a && Array.isArray(a.items) ? a.items.filter((x) => x && x.pc && x.drive) : [];
+		if (!items.length) return null;
+		const list = items.map((x) => t('drive.sync.apartItem', { pc: str(x.pc), drive: str(x.drive) })).join(', ');
+		const more = num(a.count) - items.length;
+		return t(more > 0 ? 'drive.sync.apartMore' : 'drive.sync.apart', { list, n: more });
+	}
+
 	/**
 	 * A folder of DriveSync.status() in words → { name, path, mode, modeText, target, cls, text, detail, pct, busy }
 	 * cls: 'ok' | 'run' | 'pause' | 'warn' | 'err' | 'ask'
@@ -103,6 +133,7 @@
 			cls: 'ok',
 			text: '',
 			detail: [],
+			apart: apartText(f, t),
 			pct: null,
 			busy: false,
 		};
@@ -134,7 +165,7 @@
 				break;
 			case 'confirm':
 				v.cls = 'ask';
-				v.text = t(f.reason === 'suspect' ? 'drive.sync.state.suspect' : 'drive.sync.state.confirm');
+				v.text = f.reason === 'suspect' ? t('drive.sync.state.suspect') : t(f.confirm && num(f.confirm.count) < 10 ? 'drive.sync.state.confirmFew' : 'drive.sync.state.confirm'); // few: another folder in its place
 				break;
 			case 'locked':
 				v.cls = 'err';
@@ -144,7 +175,7 @@
 				v.cls = 'err';
 				if (f.reason === 'some_failed') {
 					v.text = plural(t, 'drive.sync.state.failed', f.failed);
-					if (f.failure && f.failure.name) v.detail.push(t('drive.sync.failure', { name: str(f.failure.name), code: str(f.failure.code) }));
+					if (f.failure && f.failure.name) v.detail.push(t('drive.sync.failure', { name: str(f.failure.name), code: fileText(f.failure.code, t) }));
 				} else {
 					v.text = t('drive.sync.state.error', { reason: reasonText(f.reason, t) });
 				}
@@ -160,8 +191,9 @@
 			v.detail.push(at ? plural(t, 'drive.sync.pendingDeletesAt', f.pendingDeletes, { date: at }) : plural(t, 'drive.sync.pendingDeletes', f.pendingDeletes));
 		}
 		if (num(f.held) > 0) v.detail.push(plural(t, 'drive.sync.held', f.held));
+		if (num(f.waits) > 0) v.detail.push(plural(t, 'drive.sync.waits', f.waits));
 		if (num(f.conflicts) > 0) v.detail.push(plural(t, 'drive.sync.conflicts', f.conflicts));
-		if (num(f.skipped) > 0) v.detail.push(plural(t, 'drive.sync.skipped', f.skipped));
+		if (num(f.skipped) > 0) v.detail.push(skippedText(f, t));
 		// Drive 1.19: files the virus scan blocks are not loaded onto this PC (no failure)
 		if (num(f.blocked) > 0) v.detail.push(num(f.blocked) === 1 ? t('scan.syncBlockedOne') : t('scan.syncBlockedMany', { count: num(f.blocked) }));
 		return v;
@@ -211,10 +243,38 @@
 		return folders.filter((f) => !known.has(f.id));
 	}
 
-	/** The folders waiting for an answer about a mass delete → [{ id, name, count, total }] */
+	/** The folders waiting for an answer about a mass delete → [{ id, name, count, total, mode, from, also, sum }] */
 	function confirms(st) {
 		const folders = st && Array.isArray(st.folders) ? st.folders : [];
-		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc' }));
+		return folders.filter((f) => f.state === 'confirm' && f.reason !== 'suspect' && f.confirm).map((f) => ({ id: f.id, name: str(f.name), count: num(f.confirm.count), total: num(f.confirm.total), mode: f.mode, from: f.confirm.from === 'drive' ? 'drive' : 'pc', also: num(f.confirm.also), sum: str(f.confirm.sum) }));
+	}
+
+	/**
+	 * The questions of the page as they stand under each other: whenever the list changes, no answer counts for a moment
+	 * (a click may have been meant for the question that was in that place before).
+	 */
+	function askLock(now, ms = 700) {
+		let key = '';
+		let until = 0;
+		return {
+			/** The list as it is shown now → ms until an answer counts */
+			seen(k) {
+				if (k !== key) { key = k; until = now() + ms; }
+				return Math.max(0, until - now());
+			},
+			locked: () => now() < until,
+		};
+	}
+
+	/** The question to one of them → { title, text, both }: both: it names the files deleted on either side, the answer is for all. */
+	function askText(c, t) {
+		if (c.also > 0) {
+			const pc = c.from === 'pc' ? c.count : c.also;
+			return { title: t('drive.sync.ask.titleBoth', { name: c.name, pc, drive: c.count + c.also - pc, total: c.total }), text: t('drive.sync.ask.textBoth'), both: true };
+		}
+		const one = c.count === 1 ? 'One' : '';
+		const text = c.from === 'drive' ? 'textDrive' : c.mode === 'backup' ? 'textBackup' : 'textSync';
+		return { title: t(`drive.sync.ask.${c.from === 'drive' ? 'titleDrive' : 'title'}${one}`, { name: c.name, count: c.count, total: c.total }), text: t(`drive.sync.ask.${text}${one}`), both: false };
 	}
 
 	/** The folders where many files changed in an unusual way → [{ id, name, count, sample, why }] */
@@ -257,10 +317,13 @@
 		options,
 		reasonText,
 		folderView,
+		fileText,
 		summary,
 		knownRows,
 		otherFolders,
 		confirms,
+		askText,
+		askLock,
 		suspects,
 		addCheck,
 		errorText,
