@@ -981,6 +981,8 @@ async function connectTunnel() {
     }
 
   } catch (err) {
+    // Disconnected meanwhile: not an error; the disconnect says what the state is.
+    if ((err.code || err.reason) === 'aborted') { log.info('Connecting ended: disconnected meanwhile'); return; }
     log.error('Tunnel connection failed:', err.message);
     log.info(steps.summary('Connect steps (failed)'));
     updateTray('disconnected');

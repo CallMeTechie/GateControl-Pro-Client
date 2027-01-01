@@ -225,10 +225,10 @@ test('the channels take only the page of the terminal window, no frame in it; wi
   const { tab } = await t.channels['remote-files:open']({}, { deviceId: 2, deviceName: 'pi' });
   const wc = wins[0].webContents;
   assert.equal(wc.rtc, 'disable_non_proxied_udp');
-  await assert.rejects(async () => handlers.get('files:open')({ sender: {} }, tab), /not the terminal window/);
-  await assert.rejects(async () => handlers.get('files:open')({ sender: wc, senderFrame: { id: 2 } }, tab), /not the terminal window/);
+  await assert.rejects(async () => handlers.get('files:open')({ sender: {} }, tab), /not from this window/);
+  await assert.rejects(async () => handlers.get('files:open')({ sender: wc, senderFrame: { id: 2 } }, tab), /not from this window/);
   assert.deepEqual(await handlers.get('files:open')({ sender: wc, senderFrame: wc.mainFrame }, tab), { ok: {} });
-  const init = await handlers.get('term:ready')({ sender: wc });
+  const init = await handlers.get('term:ready')({ sender: wc, senderFrame: wc.mainFrame });
   assert.deepEqual([init.files.tabs, init.sessions[0].files], [[{ id: tab, deviceName: 'pi' }], { mode: 'control', sudo: true }]);
   const none = make(null);
   assert.ok(![...none.handlers.keys()].some((c) => c.startsWith('files:')));
