@@ -228,6 +228,31 @@ describe('RdpManager: GateControl window', () => {
     }
   });
 
+  it('not reached from outside, but with a name in the VPN: that one counts, also after waking it', async () => {
+    const both = { access_mode: 'both', external_hostname: 'rdp.example.com', external_port: 3390 };
+    for (const [what, more, open, asked, ok] of [
+      ['from outside', { ...both, peer_fqdn: 'pc.gc.internal' }, ['rdp.example.com'], ['rdp.example.com:3390'], true],
+      ['only inside', { ...both, peer_fqdn: 'pc.gc.internal' }, ['pc.gc.internal'], ['rdp.example.com:3390', 'pc.gc.internal:3390'], true],
+      ['nowhere', { ...both, peer_fqdn: 'pc.gc.internal' }, [], ['rdp.example.com:3390', 'pc.gc.internal:3390'], false],
+      ['no name', both, [], ['rdp.example.com:3390'], false],
+      ['only outside', { ...both, access_mode: 'external', peer_fqdn: 'pc.gc.internal' }, [], ['rdp.example.com:3390'], false],
+      ['internal: the name is the same device', { peer_fqdn: 'pc.gc.internal' }, [], ['10.0.0.21:3389'], false],
+    ]) {
+      const x = setup({ ...mstscOnly, route: { ...ROUTE, ...more } });
+      x.m.hasDnsRuleFor = () => true;
+      const seen = [];
+      x.m._tcpCheck = async (h, p) => { seen.push(`${h}:${p}`); return open.includes(h); };
+      assert.deepEqual([(await x.m.connect(7)).success, seen], [ok, asked], what);
+    }
+    const w = setup({ ...mstscOnly, route: { ...ROUTE, ...both, peer_fqdn: 'pc.gc.internal', wol_enabled: 1, wol_mac_address: '02:00:00:00:00:01' } });
+    w.m.hasDnsRuleFor = () => true;
+    w.m.api.sendWol = async () => { w.awake = true; };
+    w.m._sleep = async () => {};
+    w.m._tcpCheck = async (h) => !!w.awake && h === 'pc.gc.internal';
+    assert.equal((await w.m.connect(7)).success, true);
+    assert.deepEqual(w.fake.windows.map((c) => c.target).sort(), ['pc.gc.internal', 'rdp.example.com'], 'exactly the addresses in the file');
+  });
+
   it('at the start: entries of ours go, whatever address they are under; what is not marked stays', () => {
     const x = setup(mstscOnly);
     x.fake.windows = [entry('10.0.0.21', 'anna', { own: true }), entry('192.168.1.2', 'anna'), entry('gw.example.com', 'anna', { own: true })];

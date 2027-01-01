@@ -297,15 +297,18 @@ class RdpManager extends EventEmitter {
       } catch {}
 
       // 1e. TCP port check
-      this.log.info(`TCP check: ${checkHost}:${checkPort}...`);
-      const reachable = await this._tcpCheck(checkHost, checkPort, 5000);
+      // Its address from outside does not answer, but it has a name in the VPN: mstsc tries that one first anyway
+      const inside = otherTarget && checkHost !== host ? credTarget : null;
+      const reach = async (ms) => (await this._tcpCheck(checkHost, checkPort, ms)) || (!!inside && this._tcpCheck(inside, checkPort, ms));
+      this.log.info(`TCP check: ${checkHost}:${checkPort}${inside ? `, ${inside}:${checkPort}` : ''}...`);
+      const reachable = await reach(5000);
       this.log.info(`TCP check result: ${reachable ? 'reachable' : 'unreachable'}`);
 
       if (!reachable) {
         // Check if WoL is available
         if (route.wol_enabled && route.wol_mac_address) {
           this._emitProgress(routeId, 'wol', 'active');
-          const wolResult = await this._performWol(routeId, checkHost, checkPort);
+          const wolResult = await this._performWol(routeId, () => reach(3000));
           if (!wolResult) {
             this._emitProgress(routeId, 'wol', 'error');
             return { success: false, error: `Host ${checkHost}:${checkPort} ist nicht erreichbar. Wake-on-LAN fehlgeschlagen.` };
@@ -944,7 +947,7 @@ class RdpManager extends EventEmitter {
    * @param {number} port
    * @returns {Promise<boolean>}
    */
-  async _performWol(routeId, host, port) {
+  async _performWol(routeId, reach) {
     try {
       await this.api.sendWol(routeId);
       this.log.info(`WoL magic packet sent for route ${routeId}`);
@@ -958,9 +961,8 @@ class RdpManager extends EventEmitter {
     for (let i = 0; i < maxAttempts; i++) {
       await this._sleep(3000);
 
-      const reachable = await this._tcpCheck(host, port, 3000);
-      if (reachable) {
-        this.log.info(`Host ${host}:${port} is now reachable after WoL (attempt ${i + 1})`);
+      if (await reach()) {
+        this.log.info(`Route ${routeId} is now reachable after WoL (attempt ${i + 1})`);
         return true;
       }
 
