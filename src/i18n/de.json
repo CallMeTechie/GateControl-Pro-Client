@@ -4138,7 +4138,10 @@
     },
     "compose": {
       "goneAsk": "Der Anhang „{{name}}“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Du kannst die Mail ohne ihn senden oder abbrechen und ihn neu anhängen.",
-      "blockedAsk": "Der Anhang „{{name}}“ ist gesperrt, weil er Schadsoftware enthält. Du kannst die Mail ohne ihn senden oder abbrechen.",
+      "blockedAsk": "Der Anhang „{{name}}“ ist gesperrt. Du kannst die Mail ohne ihn senden oder abbrechen.",
+      "blockedAskMalware": "Der Anhang „{{name}}“ ist gesperrt, weil er Schadsoftware enthält. Du kannst die Mail ohne ihn senden oder abbrechen.",
+      "blockedAskUnscannable": "Der Anhang „{{name}}“ ist gesperrt, weil er nicht auf Viren geprüft werden konnte. Du kannst die Mail ohne ihn senden oder abbrechen.",
+      "blockedAskChecking": "Der Anhang „{{name}}“ wird noch auf Viren geprüft. Du kannst die Mail ohne ihn senden oder abbrechen und es gleich noch einmal versuchen.",
       "sendWithout": "Ohne Anhang senden",
       "goneTitle": "Ein Anhang fehlt",
       "new": "Neue Mail",

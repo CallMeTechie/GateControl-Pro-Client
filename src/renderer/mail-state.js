@@ -535,6 +535,13 @@
 		return name ? t('mail.err.attachment_gone', { name }) : t('mail.err.attachment_gone_one');
 	}
 
+	/** Sending refused because the virus scan blocks an attachment: why, and that the mail can go without it. */
+	function blockedAsk(name, scan, t) {
+		const kind = SCAN && scan ? (SCAN.chip(scan, t) || {}).kind : null;
+		const why = { malware: 'Malware', removed: 'Malware', unscannable: 'Unscannable', checking: 'Checking' }[kind] || '';
+		return t(`mail.compose.blockedAsk${why}`, { name });
+	}
+
 	/** The text of a failed outbox entry (`error`: a code, e.g. Mail 1.8 attachment_blocked, or the server's text). */
 	function outboxError(error, t, name = null) {
 		if (error === 'attachment_gone') return goneText(name, t);
@@ -1844,6 +1851,7 @@
 		participants,
 		fromSender,
 		contactOf,
+		blockedAsk,
 		goneText,
 		errorText,
 		// Phase 2: calendar

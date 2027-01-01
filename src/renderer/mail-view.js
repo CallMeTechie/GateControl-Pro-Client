@@ -2808,7 +2808,7 @@
 			const dlg = openDialog({ title: t(r.code === 'attachment_gone' ? 'mail.compose.goneTitle' : 'scan.fileBlocked'), closeLabel: t('mail.close') });
 			const name = r.name || (r.detail && r.detail.name) || (att && att.name) || null;
 			// without the attachment here nothing can be taken out: only why
-			const text = att ? t(r.code === 'attachment_gone' ? 'mail.compose.goneAsk' : 'mail.compose.blockedAsk', { name }) : r.code === 'attachment_gone' ? MS.goneText(name, t) : errText(r);
+			const text = att ? (r.code === 'attachment_gone' ? t('mail.compose.goneAsk', { name }) : MS.blockedAsk(name, att.scan, t)) : r.code === 'attachment_gone' ? MS.goneText(name, t) : errText(r);
 			dlg.body.append(el('p', { class: 'ml-p', text }));
 			dlg.foot.append(...[
 				el('button', { type: 'button', class: 'btn btn-sec', text: t('mail.cancel'), on: { click: () => dlg.close() } }),

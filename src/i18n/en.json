@@ -4138,7 +4138,10 @@
     },
     "compose": {
       "goneAsk": "The attachment “{{name}}” is no longer there because its mail was deleted. You can send the mail without it, or cancel and attach it again.",
-      "blockedAsk": "The attachment “{{name}}” is blocked because it contains malware. You can send the mail without it, or cancel.",
+      "blockedAsk": "The attachment “{{name}}” is blocked. You can send the mail without it, or cancel.",
+      "blockedAskMalware": "The attachment “{{name}}” is blocked because it contains malware. You can send the mail without it, or cancel.",
+      "blockedAskUnscannable": "The attachment “{{name}}” is blocked because it could not be checked for viruses. You can send the mail without it, or cancel.",
+      "blockedAskChecking": "The attachment “{{name}}” is still being checked for viruses. You can send the mail without it, or cancel and try again in a moment.",
       "sendWithout": "Send without attachment",
       "goneTitle": "An attachment is missing",
       "new": "New mail",

@@ -407,12 +407,12 @@ test.describe('mail', () => {
     await page.locator('.ml-menu-item').first().click();
     const draft = () => [...m.srv.state.drafts.values()].pop();
     await expect.poll(() => (draft() ? draft().attachments.length : 0)).toBe(1);
-    const refuse = (code) => { m.srv.state.fail['POST drafts/:id/send'] = { status: 409, code, extra: { attachmentId: draft().attachments[0].id, name: 'Rechnung.pdf' } }; };
+    const refuse = (code, scan = null) => { m.srv.state.fail['POST drafts/:id/send'] = { status: 409, code, extra: { attachmentId: draft().attachments[0].id, name: 'Rechnung.pdf', ...(scan ? { scan } : {}) } }; };
     const dlg = page.locator('.ml-dlg');
     // one the virus scan blocks is asked about in the same way; „Abbrechen“ leaves everything as it is
-    refuse('attachment_blocked');
+    refuse('attachment_blocked', { state: 'unscannable', blocked: true });
     await root.locator('.ml-split .btn-pri').first().click();
-    await expect(dlg).toContainText('Der Anhang „Rechnung.pdf“ ist gesperrt, weil er Schadsoftware enthält. Du kannst die Mail ohne ihn senden oder abbrechen.');
+    await expect(dlg).toContainText('Der Anhang „Rechnung.pdf“ ist gesperrt, weil er nicht auf Viren geprüft werden konnte. Du kannst die Mail ohne ihn senden oder abbrechen.');
     await page.screenshot({ path: testInfo.outputPath('anhang-gesperrt.png') });
     await dlg.getByRole('button', { name: 'Abbrechen' }).click();
     expect([draft().attachments.length, m.srv.state.outbox.size]).toEqual([1, 0]);
