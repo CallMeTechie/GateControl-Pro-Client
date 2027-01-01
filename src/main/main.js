@@ -1491,6 +1491,11 @@ function initializeServices() {
     ocr: windowsOcr && typeof windowsOcr.createWindowsOcr === 'function' ? windowsOcr.createWindowsOcr({ log }) : null,
   }) : null;
 
+  // once: what versions before left of opened attachments and nobody can assign (core notes-old-copies.js)
+  notes?.on('oldCopies', ({ count, dir }) => {
+    notify(t('notes.oldCopies', { n: count }), { title: t('notes.oldCopiesTitle'), force: true, onClick: () => { shell.openPath(dir).catch(() => {}); } });
+  });
+
   // Meine Orte: the profile's places (GateControl ≥ 1.299); the push event `places` and a reconnect load the pages again.
   places = PlacesService ? new PlacesService({ apiClient, log, pushClient: notifications?.pushClient, getLang: () => getLocale() }) : null;
   // Schnellaktionen: listed and run for the start page's pinned cards, in the app's language
@@ -1653,7 +1658,7 @@ function initializeServices() {
     isMainVisible: () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized(),
   }) : null;
   // E2E runs open the quick search without the global shortcut.
-  if (e2e) e2e.vaultQuick = vaultQuick;
+  if (e2e) Object.assign(e2e, { vaultQuick, notes });
 
   // GateDrop: shown while the server lists the plugin; receives into
   // Downloads\GateControl of the person signed in (or the folder chosen on

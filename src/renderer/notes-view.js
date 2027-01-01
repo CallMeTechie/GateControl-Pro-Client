@@ -1895,12 +1895,18 @@
 		}
 
 		// ── attachments ──────────────────────────────────────
+		// the copy of a Tresor's goes again (core opened-copies.js): that is said, so that nobody works in it
+		async function openAtt(id, vaultId) {
+			const r = await api.openAttachment(id, vaultId);
+			if (!ok(r)) fail(r);
+			else if (vaultId) toast(t('notes.tresorCopy'));
+		}
 		function attachmentList(kind, refId, list, vaultId) {
 			const box = el('div', { class: 'nz-atts' });
 			for (const a of list) {
 				box.appendChild(el('div', { class: 'nz-att', 'data-att': String(a.id) }, [
 					icon('clip', 15),
-					el('button', { type: 'button', class: 'nz-att-name', text: a.name || t('notes.file'), title: t('notes.openFile'), on: { click: async () => { const r = await api.openAttachment(a.id, vaultId); if (!ok(r)) fail(r); } } }),
+					el('button', { type: 'button', class: 'nz-att-name', text: a.name || t('notes.file'), title: t('notes.openFile'), on: { click: () => { openAtt(a.id, vaultId); } } }),
 					ib('move', t('notes.saveAs'), async () => { const r = await api.saveAttachment(a.id, vaultId); if (!ok(r) && r.code !== 'cancelled') fail(r); }),
 					ib('trash', t('notes.delete'), async () => { const r = await api.deleteAttachment(a.id); if (!ok(r)) fail(r); else { reloadDetail(); soon(); } }, false, { 'data-del': 'note-files', 'data-del-id': a.id }),
 				]));
@@ -1956,7 +1962,7 @@
 						imageUrl(a.id, ctx.vaultId).then((u) => { if (u) img.src = u; else img.replaceWith(el('span', { class: 'nm-missing', text: label })); });
 						out.push(img);
 					} else {
-						out.push(el('button', { type: 'button', class: 'nm-file', 'data-att': String(a.id), on: { click: async () => { const r = await api.openAttachment(a.id, ctx.vaultId); if (!ok(r)) fail(r); } } }, [icon('clip', 13), el('span', { text: label })]));
+						out.push(el('button', { type: 'button', class: 'nm-file', 'data-att': String(a.id), on: { click: () => { openAtt(a.id, ctx.vaultId); } } }, [icon('clip', 13), el('span', { text: label })]));
 					}
 				} else if (n.t === 'task') {
 					const tk = ctx.tasks.get(n.task);
