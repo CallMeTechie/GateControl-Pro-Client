@@ -637,7 +637,7 @@
 			done();
 		}
 
-		/** Asks once, then throws away one of them (`x`) or all. */
+		/** Asks once, then throws away one of them (`x`) or all. Without its id nothing goes: no id would mean all. */
 		function dropRefused(x, done) {
 			const n = S.refused.count;
 			const text = x ? t('notes.refused.askThis', { title: x.title }) : t(n === 1 ? 'notes.refused.askOne' : 'notes.refused.ask', { n });
@@ -645,7 +645,7 @@
 				btn(t('notes.refused.keep'), () => ask.close(), 'btn-sec', null, { 'data-act': 'keep' }),
 				btn(t('notes.refused.drop'), async () => {
 					ask.close();
-					const r = await Promise.resolve(x ? api.discardRefused(x.id) : api.discardRefused()).catch(() => null);
+					const r = await Promise.resolve(x ? api.discardRefused(x.id || '') : api.discardRefused()).catch(() => null);
 					if (!ok(r)) { fail(r); return; }
 					takeRefused(r);
 					done();
