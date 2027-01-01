@@ -229,6 +229,17 @@
 					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': `sus-upload-${c.id}`, text: t('drive.sync.suspect.upload'), on: { click: () => send(c.id, () => call(() => api.suspect(c.id, 'upload'))) } }),
 				]));
 			}
+			for (const c of SS.olders(st, t)) {
+				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert', 'data-ask': c.id }, [
+					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
+					el('div', { class: 'dsv-ask-tx' }, [
+						el('div', { class: 'dsv-ask-h', text: c.title }),
+						el('div', { class: 'dv-p', text: c.text }),
+					]),
+					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': `older-keep-${c.id}`, text: t('drive.sync.suspect.keep'), on: { click: () => send(c.id, () => call(() => api.older(c.id, 'keep'))) } }),
+					el('button', { type: 'button', class: 'btn btn-pri btn-sm', 'data-key': `older-go-${c.id}`, text: c.go, on: { click: () => send(c.id, () => call(() => api.older(c.id, 'go'))) } }),
+				]));
+			}
 			for (const c of SS.unsure(st)) {
 				asks.appendChild(el('div', { class: 'dsv-ask', role: 'alert', 'data-ask': c.id }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),

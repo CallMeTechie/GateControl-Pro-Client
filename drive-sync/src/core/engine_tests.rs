@@ -1165,6 +1165,46 @@ fn an_older_backup_and_numbers_given_again() {
     }
 }
 
+/// Sicherung von vor drei Tagen, seitdem Neues, Geändertes und Gelöschtes; der Server sagt es selbst (`reset`).
+#[test]
+fn drive_says_that_it_is_on_an_older_state() {
+    for running in [false, true] {
+        let mut t = setup();
+        for i in 0..10 {
+            t.d.add_file(t.mine, &format!("Alt{i}.txt"), b"alt");
+        }
+        let f = t.d.add_file(t.mine, "Brief.txt", b"fassung 1");
+        let gone = t.d.add_file(t.mine, "Weg.txt", b"weg");
+        t.e.sync().unwrap();
+        let b = t.d.backup();
+        t.d.add_file(t.mine, "Neu.txt", b"neu");
+        t.d.modify(f.id, b"fassung 2");
+        t.d.delete(gone.id);
+        t.e.sync().unwrap();
+        for n in ["Neu.txt", "Brief.txt"] {
+            t.fs.hydrate(&t.path(&["Meine Dateien", n])).unwrap();
+        }
+        t.d.put_back(b);
+        t.d.add_file(t.mine, "Danach.txt", b"danach");
+        t.d.clear_calls();
+        // ohne den gemerkten Eintrag zeigt es nur die Meldung des Servers
+        t.e.state.marks.clear();
+        let paths: Vec<_> = ["Weg.txt", "Danach.txt", "Alt3.txt"].iter().map(|n| t.path(&["Meine Dateien", n])).collect();
+        let mut e = if running { t.e } else { again(&t, &t.d.clone()) };
+        e.sync().unwrap();
+        e.sync().unwrap();
+        let all = t.fs.contents();
+        for data in [&b"neu"[..], b"fassung 2"] {
+            assert_eq!(all.iter().filter(|c| c.as_slice() == data).count(), 1, "läuft {running}");
+        }
+        for p in paths {
+            assert!(t.fs.get(&p).is_some(), "{}", p.display());
+        }
+        assert!(!t.d.calls().iter().any(|c| c == "trash"));
+        assert_eq!(e.state.cursor, t.d.latest());
+    }
+}
+
 #[test]
 fn a_backup_with_an_older_version_does_not_replace_the_newer_one_here() {
     let mut t = setup();

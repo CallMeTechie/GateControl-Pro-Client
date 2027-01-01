@@ -221,3 +221,22 @@ describe('Drive 1.5 / 1.6 in "Ordner sichern"', () => {
     assert.deepEqual(SS.summary({ ok: true, state: 'locked', guard: { locked: true }, folders: [folder({ state: 'locked' })] }, ctx), { cls: 'err', text: 'drive.sync.sum.locked' });
   });
 });
+
+describe('Drive is on an older state', () => {
+  const ask = (older, o = {}) => SS.olders({ folders: [folder({ id: 'f1', name: 'Projekte', mode: 'sync', state: 'confirm', reason: 'older', older: { up: 0, down: 0, both: 0, total: 40, ...older }, ...o })] }, t);
+
+  it('says only what applies, and is no question about deletes', () => {
+    const [q] = ask({ up: 12, down: 1, both: 2 });
+    assert.equal(q.title, 'drive.sync.older.title(name=Projekte)');
+    assert.deepEqual(q.text.split(' '), ['drive.sync.older.text', 'drive.sync.older.up.other(count=12)', 'drive.sync.older.both.other(count=2)', 'drive.sync.older.down.one(count=1)', 'drive.sync.older.renamed', 'drive.sync.older.safe']);
+    assert.equal(q.go, 'drive.sync.older.go');
+    // without files on both sides nothing can have been renamed
+    assert.ok(!ask({ up: 12 })[0].text.includes('renamed') && !ask({ down: 12 })[0].text.includes('renamed'));
+    const [b] = ask({ up: 12, both: 1 }, { mode: 'backup' });
+    assert.deepEqual([b.go, b.text.split(' ').slice(2)], ['drive.sync.older.goBackup', ['drive.sync.older.bothBackup.one(count=1)', 'drive.sync.older.renamed', 'drive.sync.older.safe']]);
+    const st = { folders: [folder({ state: 'confirm', reason: 'older', older: { up: 1 }, confirm: { count: 3 } })] };
+    assert.deepEqual([SS.confirms(st), SS.suspects(st), SS.olders(st, t).length], [[], [], 1]);
+    assert.equal(SS.folderView(st.folders[0], ctx).text, 'drive.sync.state.older');
+    assert.deepEqual(SS.olders({ folders: [folder()] }, t), []);
+  });
+});

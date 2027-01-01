@@ -534,6 +534,7 @@ impl Engine {
         for _ in 0..10_000 {
             self.check_stop()?;
             let page = self.remote.changes(at)?;
+            feed.broken |= page.reset;
             for c in &page.changes {
                 feed.take(c);
                 at = at.max(c.seq);
@@ -740,6 +741,10 @@ impl Engine {
         let mut at = self.feed.mark.as_ref().map_or(self.state.cursor, |m| (m.seq - 1).min(self.state.cursor));
         for _ in 0..10_000 {
             let page = self.remote.changes(at)?;
+            self.feed.broken |= page.reset;
+            if page.reset {
+                break;
+            }
             for c in &page.changes {
                 self.check_stop()?;
                 at = at.max(c.seq);

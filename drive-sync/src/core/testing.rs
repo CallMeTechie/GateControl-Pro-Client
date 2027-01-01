@@ -30,6 +30,8 @@ struct DriveInner {
     nodes: BTreeMap<u64, Node>,
     media: HashMap<String, Vec<u8>>,
     log: Vec<(u64, String, String, u64, String)>, // seq, op, area, node, at
+    /// Drive 1.37.4: Nummern, die es nach einer eingespielten Sicherung nicht mehr gibt (von, bis)
+    gaps: Vec<(u64, u64)>,
     next_id: u64,
     next_media: u64,
     clock: i64,
@@ -64,9 +66,16 @@ impl DriveInner {
     }
     fn record(&mut self, op: &str, id: u64) {
         let area = self.nodes.get(&id).map(|n| n.area_id.clone()).unwrap_or_default();
-        let seq = self.log.len() as u64 + 1;
+        let seq = self.next_seq();
         let at = self.now();
         self.log.push((seq, op.into(), area, id, at));
+    }
+    fn latest(&self) -> u64 {
+        self.log.last().map_or(0, |l| l.0)
+    }
+    fn next_seq(&self) -> u64 {
+        let far = self.gaps.last().map_or(0, |g| g.1 + 1_000_000);
+        (self.latest() + 1).max(far)
     }
     fn taken(&self, parent: u64, name: &str) -> Option<&Node> {
         self.nodes.values().find(|n| n.parent_id == Some(parent) && !n.deleted && names::same_name(&n.name, name))
@@ -227,6 +236,15 @@ impl FakeDrive {
         (d.areas, d.nodes, d.media, d.log, d.next_id) = (b.areas, b.nodes, b.media, b.log, b.next_id);
         d.clock += 5_000_000;
     }
+    /// Dasselbe ab Drive 1.37.4: Neues bekommt Nummern weit über allen früheren.
+    pub fn put_back(&self, b: Backup) {
+        let hi = self.inner.lock().unwrap().latest();
+        self.restore(b);
+        let mut d = self.inner.lock().unwrap();
+        let lo = d.latest();
+        d.gaps.push((lo, hi));
+        d.next_id += 1_000_000;
+    }
     /// Liegt dieser Inhalt noch auf dem Server?
     pub fn holds(&self, data: &[u8]) -> bool {
         let d = self.inner.lock().unwrap();
@@ -286,7 +304,7 @@ impl FakeDrive {
         let mut d = self.inner.lock().unwrap();
         let area = d.nodes[&new_parent].area_id.clone();
         let old_area = d.nodes[&id].area_id.clone();
-        let seq = d.log.len() as u64 + 1;
+        let seq = d.next_seq();
         let at = d.now();
         d.log.push((seq, "delete".into(), old_area, id, at));
         let n = d.nodes.get_mut(&id).unwrap();
@@ -338,7 +356,7 @@ impl FakeDrive {
     }
 
     pub fn latest(&self) -> u64 {
-        self.inner.lock().unwrap().log.len() as u64
+        self.inner.lock().unwrap().latest()
     }
 }
 
@@ -357,7 +375,7 @@ impl Remote for FakeDrive {
                 seat: Some("family".into()),
                 device_id: Some("dev1".into()),
             },
-            latest: d.log.len() as u64,
+            latest: d.latest(),
             features: d.features.clone(),
             guard: d.features.iter().any(|f| f == "guard").then_some(GuardInfo { locked: d.locked }),
         })
@@ -406,8 +424,8 @@ impl Remote for FakeDrive {
                 Change { seq: *seq, op: op.clone(), area_id: area.clone(), node_id: *id, at: Some(at.clone()), device: None, node }
             })
             .collect::<Vec<_>>();
-        let next = page.last().map(|p| p.0).unwrap_or_else(|| since.max(d.log.len() as u64));
-        Ok(ChangesPage { changes, next, more: rows.len() > LIMIT })
+        let next = page.last().map(|p| p.0).unwrap_or_else(|| since.max(d.latest()));
+        Ok(ChangesPage { changes, next, more: rows.len() > LIMIT, reset: d.gaps.iter().any(|(lo, hi)| since > *lo && since <= *hi) })
     }
 
     fn mkdir(&self, parent: u64, name: &str) -> Result<Node, ApiError> {

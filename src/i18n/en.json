@@ -2152,6 +2152,7 @@
         "error": "Error: {{reason}}",
         "idleSince": "Up to date · {{when}}",
         "idle": "Up to date",
+        "older": "Drive is on an older state – please decide",
         "suspect": "Unusual changes – please decide",
         "locked": "Stopped by Drive: unusual changes"
       },
@@ -2287,6 +2288,30 @@
       "held": {
         "one": "1 file held back after “Undo” (not uploaded)",
         "other": "{{count}} files held back after “Undo” (not uploaded)"
+      },
+      "older": {
+        "title": "“{{name}}”: Drive is on an older state",
+        "text": "A backup was restored on the server.",
+        "up": {
+          "one": "1 file from this PC is missing there and will be uploaded again.",
+          "other": "{{count}} files from this PC are missing there and will be uploaded again."
+        },
+        "both": {
+          "one": "1 file exists in two versions, both stay.",
+          "other": "{{count}} files exist in two versions, both stay."
+        },
+        "bothBackup": {
+          "one": "1 file is older there. The version from this PC is backed up, the older one stays in the history.",
+          "other": "{{count}} files are older there. The versions from this PC are backed up, the older ones stay in the history."
+        },
+        "down": {
+          "one": "1 file that is missing here comes back from Drive, even if you have deleted it since.",
+          "other": "{{count}} files that are missing here come back from Drive, even if you have deleted them since."
+        },
+        "renamed": "What was renamed since is then there under both names.",
+        "safe": "Nothing is deleted.",
+        "go": "Sync",
+        "goBackup": "Back up"
       },
       "suspect": {
         "title": "“{{name}}”: {{count}} files changed in an unusual way",
