@@ -28,7 +28,7 @@
 	// "Dateien größer als … auslassen": bytes, 0 = keine Grenze
 	const SIZES = [1 * GB, 2 * GB, 5 * GB, 10 * GB, 20 * GB, 50 * GB, 0];
 	const REASONS = ['all', 'folder', 'offline', 'unavailable', 'not_home', 'no_vpn', 'other_server', 'folder_missing', 'target_gone',
-		'no_seat', 'not_licensed', 'forbidden', 'quota', 'some_failed', 'no_area', 'exists', 'too_many_files', 'mass_delete', 'guard_locked', 'suspect'];
+		'no_seat', 'not_licensed', 'forbidden', 'quota', 'disk_full', 'some_failed', 'no_area', 'exists', 'too_many_files', 'mass_delete', 'guard_locked', 'suspect'];
 
 	const str = (v) => (v === null || v === undefined ? '' : String(v));
 	const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);

@@ -408,7 +408,7 @@ describe('main.js notification wiring', () => {
   });
 
   it('tells the push client about tunnel up/down where tunnel-state is sent', () => {
-    const fn = MAIN_JS.slice(index('function broadcastState('), index('async function connectTunnel('));
+    const fn = MAIN_JS.slice(index('function broadcastState('), index('function createFlow()'));
     assert.match(fn, /webContents\.send\('tunnel-state', state\);\s*\/\/[^\n]*\n[^\n]*\n\s*notifications\?\.tunnelChanged\(tunnelState\.connected\);/);
   });
 
@@ -423,12 +423,12 @@ describe('main.js notification wiring', () => {
     const block = MAIN_JS.slice(index('notifications.attachControl({'), index('notifications.attachControl({') + 300);
     assert.match(block, /PushControl,\s*clientPolicy,\s*connectionMonitor,\s*onConfigChanged: \(\) => applyServerConfigChange\(\)/);
     const fn = MAIN_JS.slice(index('async function applyServerConfigChange()'), index('async function applyServerConfigChange()') + 1300);
-    assert.match(fn, /if \(!tunnelState\.connected \|\| isReconnecting \|\| configCheckRunning\) return;/);
+    assert.match(fn, /if \(!flow\?\.up \|\| configCheckRunning\) return;/);
     assert.match(fn, /apiClient\.checkConfigUpdate\(\)/);
     // „Namen im VPN“: the zones come with every answer — without a new config only the DNS rules are brought in step
-    assert.match(fn, /if \(apiClient\.internalDns !== undefined\) rememberInternalDns\(\);\s*if \(!config\) \{\s*if \(peerZones && tunnelState\.connected\) await syncPeerDnsRules\(\);\s*return;/);
+    assert.match(fn, /if \(apiClient\.internalDns !== undefined\) rememberInternalDns\(\);\s*if \(!config\) \{\s*if \(peerZones && flow\.up\) await syncPeerDnsRules\(\);\s*return;/);
     assert.match(fn, /validateWgConfig\(config\)/);
-    assert.match(fn, /await disconnectTunnel\(\);\s*await connectTunnel\(\);/);
+    assert.match(fn, /if \(flow\.up\) await restartTunnel\(\);/);
   });
 
   it('polls config/check as the fallback for the push stream, stretched while it delivers', () => {
@@ -449,10 +449,10 @@ describe('main.js notification wiring', () => {
     const sync = MAIN_JS.slice(index('async function syncPeerDnsRules('), index('async function syncPeerDnsRules(') + 250);
     assert.match(sync, /const r = await system\.names\.update\(\{ force \}\);\s*if \(r\.ok\) peerZones = r\.zones;/);
     const made = MAIN_JS.slice(index('system = createSystem('), index('system = createSystem(') + 600);
-    assert.match(made, /const wgConfig = await wgService\.readConfig\(WG_CONFIG_FILE\);[^;]*return tunnelState\.connected \? \{ internalDns: store\.get\('tunnel\.internalDns'\), wgConfig \} : null;/);
+    assert.match(made, /const wgConfig = await wgService\.readConfig\(WG_CONFIG_FILE\);[^;]*return flow\.up \? \{ internalDns: store\.get\('tunnel\.internalDns'\), wgConfig \} : null;/);
     assert.match(MAIN_JS, /syncPeerDnsRules\(\{ force: true \}\)\.catch/);
-    const down = MAIN_JS.slice(index('async function disconnectTunnel()'), index('async function disconnectTunnel()') + 600);
-    assert.match(down, /if \(peerZones\) \{\s*await system\.names\.clear\(\);/);
+    const down = MAIN_JS.slice(index('async function takeTunnelDown()'), index('async function takeTunnelDown()') + 1000);
+    assert.match(down, /if \(!peerZones\) return;\s*await system\.names\.clear\(\);/);
     assert.ok(down.indexOf('system.names.clear()') < down.indexOf('wgService.disconnect()'));
     // Remote Desktop asks the same rules which name of the target it may use
     assert.match(MAIN_JS, /hasDnsRuleFor: \(name\) => dnsRules\.covers\(name, peerZones \|\| \[\]\),/);

@@ -12,6 +12,8 @@
  * nodeIntegration off. Texts come resolved from the main process (core i18n). Electron objects are passed in.
  */
 
+const { guardIpc } = require('@gatecontrol/client-core/src/ipc/sender');
+
 const WIDTH = 600;
 const HEIGHT = 44;
 const SHOW = new Set(['connecting', 'waiting', 'live']);
@@ -26,15 +28,15 @@ const SHOW = new Set(['connecting', 'waiting', 'live']);
  * @param {(key: string, vars?: object) => string} o.t - the app's texts
  * @param {object} [o.log]
  */
-function setupScreenBar({ BrowserWindow, screen, ipcMain, preload, html, t, log }) {
+function setupScreenBar({ BrowserWindow, screen, ipcMain: electronIpc, preload, html, t, log }) {
   let win = null;
   let last = null;
   const handlers = { stop: [], viewOnly: [] };
 
-  const fromBar = (e) => !!(win && !win.isDestroyed() && e && e.sender === win.webContents);
-  ipcMain.on('screen-bar:stop', (e) => { if (fromBar(e)) handlers.stop.forEach((fn) => fn()); });
-  ipcMain.on('screen-bar:view-only', (e) => { if (fromBar(e)) handlers.viewOnly.forEach((fn) => fn()); });
-  ipcMain.on('screen-bar:ready', (e) => { if (fromBar(e) && last) send(last); });
+  const ipcMain = guardIpc(electronIpc, () => win, { log });
+  ipcMain.on('screen-bar:stop', () => handlers.stop.forEach((fn) => fn()));
+  ipcMain.on('screen-bar:view-only', () => handlers.viewOnly.forEach((fn) => fn()));
+  ipcMain.on('screen-bar:ready', () => { if (last) send(last); });
 
   function texts() {
     return {

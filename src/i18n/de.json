@@ -135,6 +135,9 @@
     "reconnectFailed": "Reconnect fehlgeschlagen — bitte manuell neu verbinden"
   },
   "ui": {
+    "tunnel": {
+      "offFailed": "Das VPN ließ sich nicht trennen. Versuch es noch einmal."
+    },
     "killswitch": {
       "idle": "Kill-Switch an, sperrt gerade nicht",
       "still": "Kill-Switch sperrt noch",
@@ -1920,6 +1923,8 @@
       "needsFiles": "In Drive lassen sich nur Dateien ablegen."
     },
     "err": {
+      "diskFull": "Auf diesem PC ist kein Speicherplatz mehr frei.",
+      "fileAccess": "Die Datei auf diesem PC ließ sich nicht lesen oder schreiben.",
       "offline": "Der Server ist gerade nicht erreichbar.",
       "noSeat": "Drive ist für dich nicht freigeschaltet. Bitte den Administrator darum.",
       "notLicensed": "Drive hat auf diesem Server keine gültige Lizenz.",
@@ -2015,6 +2020,7 @@
         "not_licensed": "keine gültige Drive-Lizenz",
         "forbidden": "keine Schreibrechte im Drive-Ordner",
         "quota": "kein Platz mehr im Drive",
+        "disk_full": "kein Platz mehr auf diesem PC",
         "some_failed": "einige Dateien fehlgeschlagen",
         "no_area": "kein eigener Bereich im Drive",
         "exists": "eine Datei steht im Weg",
@@ -4168,6 +4174,8 @@
       "confirmDeleteHint": "Gilt für die Schnellaktionen und für mehrere Mails. Aus: Du kannst kurz „Rückgängig“ klicken. Mails im Papierkorb fragen immer."
     },
     "err": {
+      "disk_full": "Auf diesem PC ist kein Speicherplatz mehr frei.",
+      "file_access": "Die Datei auf diesem PC ließ sich nicht lesen oder schreiben.",
       "offline": "Der Server ist gerade nicht erreichbar.",
       "auth_failed": "Anmeldung abgelehnt – E-Mail-Adresse und Passwort prüfen.",
       "imap_disabled": "Der Zugriff per IMAP ist beim Anbieter ausgeschaltet.",
@@ -5060,6 +5068,7 @@
       "unreachable": "Gerade nicht erreichbar.",
       "offline": "Offline – letzter Stand",
       "done": "„{{name}}“: erledigt",
+      "pending": "„{{name}}“: unterwegs",
       "inside": "Innen {{value}}",
       "outside": "Außen {{value}}",
       "decrease": "{{name}} verringern",
@@ -5530,6 +5539,8 @@
       "cancelled": "Abgebrochen."
     },
     "err": {
+      "disk_full": "Auf diesem PC ist kein Speicherplatz mehr frei.",
+      "file_access": "Die Datei auf diesem PC ließ sich nicht lesen oder schreiben.",
       "failed": "Das hat nicht geklappt ({{code}}).",
       "invalid": "Bitte die Eingabe prüfen.",
       "forbidden": "Das darfst du hier nicht.",

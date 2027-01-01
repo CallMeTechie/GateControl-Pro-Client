@@ -744,7 +744,7 @@
 	// ── Errors ───────────────────────────────────────────
 
 	const CODES = {
-		offline: 'offline', network: 'offline', timeout: 'offline', not_configured: 'offline',
+		offline: 'offline', network: 'offline', timeout: 'offline', not_configured: 'offline', disk_full: 'diskFull', file_access: 'fileAccess',
 		no_seat: 'noSeat', not_licensed: 'notLicensed', quota: 'quota', forbidden: 'forbidden',
 		drive_unavailable: 'unavailable', unavailable: 'unavailable', rate_limited: 'rateLimited', http_429: 'rateLimited',
 		exists: 'exists', invalid_name: 'name', invalid: 'invalid', not_found: 'notFound', conflict: 'exists',
