@@ -147,6 +147,45 @@ test.describe('notizen', () => {
     await expect(page.locator('#nav-notizen')).toBeVisible();
   });
 
+  test('sub tasks: a double click on "delete" takes one, going on to the next one counts at once', async ({ launchApp, mock }) => {
+    await mock.setNotes();
+    const { page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    const root = await openNotes(page);
+    await row(root, 't:12').click();
+    const subs = root.locator('.nz-detail .nz-subt[data-id]');
+    await expect(subs).toHaveCount(3);
+    const bin = subs.first().locator('[data-del]');
+    await bin.scrollIntoViewIfNeeded();
+    const b = await bin.boundingBox();
+    const at = [b.x + b.width / 2, b.y + b.height / 2];
+    // clicks n-th row (or what lies at a place) as soon as so many rows are left
+    const when = (left, place) => page.evaluate(([n, xy]) => {
+      window.hit = null;
+      new MutationObserver((_, o) => {
+        const all = [...document.querySelectorAll('[data-del="note-subtasks"]')];
+        if (all.length !== n) return;
+        const r = all[0].getBoundingClientRect();
+        const [x, y] = xy || [r.x + r.width / 2, r.y + r.height / 2];
+        const hit = document.elementFromPoint(x, y).closest('[data-del]');
+        if (!hit) return;
+        o.disconnect();
+        window.hit = hit.dataset.delId;
+        hit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, detail: 1 }));
+      }).observe(document.body, { childList: true, subtree: true });
+    }, [left, place || null]);
+    const second = await subs.nth(1).getAttribute('data-id');
+    await when(2, at);
+    await page.mouse.click(...at);
+    await expect.poll(() => page.evaluate(() => window.hit)).toBe(second);
+    await page.waitForTimeout(1500);
+    await expect(subs).toHaveCount(2);
+    // on purpose: the last one, then the one above it, without a wait
+    await when(1);
+    await subs.last().locator('[data-del]').click();
+    await expect(subs).toHaveCount(0);
+  });
+
   test('Mein Tag: the sections, the other plugins, details, ticking off; the quick entry with Strg+N', async ({ launchApp, mock }) => {
     const n = await mock.setNotes();
     const { page } = await launchApp();

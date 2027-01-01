@@ -1319,7 +1319,7 @@
 				subs.appendChild(el('div', { class: `nz-subt${s.done ? ' is-done' : ''}`, 'data-id': String(s.id) }, [
 					el('button', { type: 'button', class: `nz-ck${s.done ? ' on' : ''}`, 'aria-label': s.done ? t('notes.undo') : t('notes.complete'), on: { click: async () => { const r = await api.completeTask(s.id, !s.done); if (!ok(r)) fail(r); else { reloadDetail(); soon(); } } } }, [icon('check', 12)]),
 					el('span', { class: 'grow', text: s.title }),
-					ib('trash', t('notes.delete'), async () => { const r = await api.deleteTask(s.id); if (!ok(r)) fail(r); else { reloadDetail(); soon(); } }),
+					ib('trash', t('notes.delete'), async () => { const r = await api.deleteTask(s.id); if (!ok(r)) fail(r); else { reloadDetail(); soon(); } }, false, { 'data-del': 'note-subtasks', 'data-del-id': s.id }),
 				]));
 			}
 			const add = el('input', { class: 'nz-add-inp', type: 'text', maxlength: '300', placeholder: t('notes.addSubtask'), 'aria-label': t('notes.addSubtask') });
@@ -1835,7 +1835,7 @@
 							const r = await api.deletePlace(x.id);
 							if (!ok(r)) fail(r);
 							again();
-						}, false, { 'data-act': 'place-delete' }) : null,
+						}, false, { 'data-act': 'place-delete', 'data-del': 'note-places', 'data-del-id': x.id }) : null,
 					]));
 				}
 				if (!all.family.length && !all.places.length) mine.appendChild(el('p', { class: 'hint', text: t('notes.place.mineNone') }));
@@ -1902,7 +1902,7 @@
 					icon('clip', 15),
 					el('button', { type: 'button', class: 'nz-att-name', text: a.name || t('notes.file'), title: t('notes.openFile'), on: { click: async () => { const r = await api.openAttachment(a.id, vaultId); if (!ok(r)) fail(r); } } }),
 					ib('move', t('notes.saveAs'), async () => { const r = await api.saveAttachment(a.id, vaultId); if (!ok(r) && r.code !== 'cancelled') fail(r); }),
-					ib('trash', t('notes.delete'), async () => { const r = await api.deleteAttachment(a.id); if (!ok(r)) fail(r); else { reloadDetail(); soon(); } }),
+					ib('trash', t('notes.delete'), async () => { const r = await api.deleteAttachment(a.id); if (!ok(r)) fail(r); else { reloadDetail(); soon(); } }, false, { 'data-del': 'note-files', 'data-del-id': a.id }),
 				]));
 			}
 			box.appendChild(btn(t('notes.addFile'), async () => {
