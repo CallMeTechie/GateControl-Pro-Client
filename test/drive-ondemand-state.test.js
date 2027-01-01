@@ -47,6 +47,10 @@ describe('the state in words', () => {
     assert.equal(s.cls, 'err');
     assert.equal(s.text, 'drive.od.state.error(reason=drive.od.reason.http(code=502))');
     assert.equal(OS.summary(on({ state: 'error', errors: [{ code: 'launch' }] }), { t }).text, 'drive.od.state.error(reason=drive.od.reason.launch)');
+    for (const code of ['other_account', 'server_reset']) {
+      const o = OS.summary(on({ state: 'error', errors: [{ code }] }), { t });
+      assert.deepEqual([o.cls, o.text, o.detail], ['err', `drive.od.state.error(reason=drive.od.reason.${code})`, [`drive.od.stands.${code}`]]);
+    }
     s = OS.summary(on({ pending: 1, errors: [{ code: 'read_only', path: 'C:\\x\\Team\\a.txt' }], elevated: true }), { t });
     assert.deepEqual(s.detail, ['drive.od.pending.one(count=1)', 'drive.od.fileError(name=a.txt,reason=drive.od.reason.read_only)', 'drive.od.elevated']);
   });
@@ -147,7 +151,9 @@ describe('the page', () => {
       'target_taken', 'folder_missing', 'read_only', 'no_area', 'offline', 'busy', 'disabled', 'unsupported', 'known_folder', 'contains_root', 'timeout', 'not_synced', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'generic'];
     for (const e of errs) keys.add(`drive.od.err.${e}`);
     for (const r of ['network', 'timeout', 'forbidden', 'quota', 'read_only', 'outside_area', 'name_unsupported', 'empty_file', 'mass_delete', 'local_io', 'hydrate', 'dehydrate',
-      'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized', 'http', 'generic']) keys.add(`drive.od.reason.${r}`);
+      'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized', 'http', 'generic',
+      'other_account', 'server_reset', 'set_aside', 'offline']) keys.add(`drive.od.reason.${r}`);
+    for (const k of ['stands.other_account', 'stands.server_reset', 'told.other_account', 'told.server_reset', 'told.set_aside']) keys.add(`drive.od.${k}`);
     for (const p of ['drive.od.pending', 'drive.od.state.loading', 'drive.od.err.unsynced']) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
     keys.add('drive.sync.err.in_drive');
     assert.ok(keys.size > 90, `only ${keys.size} keys found`);

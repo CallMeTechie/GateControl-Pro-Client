@@ -135,6 +135,12 @@ Exe); der Pro-Client schickt den Text bei Uploads über die Drive-Seite und „O
 Fehlercodes in `errors` u. a.: `network`, `timeout`, `http_<status>`, Codes des Plugins (`forbidden`, `quota`, …),
 `read_only`, `outside_area`, `name_unsupported`, `empty_file`, `mass_delete`, `suspect`, `local_io`, `hydrate`, `dehydrate`.
 
+Zustand `error` mit einem dieser Codes heißt: Der Abgleich steht still, nichts geht hinauf, und nichts wird entfernt.
+- `other_account`: Der Ordner gehört zu einem anderen Zugang (`src/core/owner.rs`). Auch Öffnen lädt dann nichts nach.
+- `server_reset`: Der Server kennt von dem, was dieser PC zuletzt von ihm wusste, weniger als die Hälfte (Stichprobe).
+Nach `unregister` und `start` beginnt der Ordner neu. Gehört, was darin liegt, nicht sicher derselben Person, liegt es danach
+in `<Ordner> (bisher)`, genannt als Fehler `set_aside` mit `path`.
+
 ## Weitere Aufrufe
 
 ```

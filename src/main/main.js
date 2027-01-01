@@ -825,6 +825,23 @@ async function applyClientPolicy({ startup = false } = {}) {
 }
 
 /** What the window shows when something else changed: a connection being made is not „disconnected“. */
+// „GateControl Drive im Explorer“ stands still, or its files of before lie beside it now: said once, the card says it as long as it lasts
+const driveFolderTold = new Set();
+function tellDriveFolder(st) {
+  const errors = st && Array.isArray(st.errors) ? st.errors : [];
+  if (st && st.state === 'idle') for (const c of ['other_account', 'server_reset']) driveFolderTold.delete(c);
+  for (const e of errors) {
+    const key = e && e.code === 'set_aside' ? `set_aside ${e.path}` : e && e.code;
+    if (!e || !['other_account', 'server_reset', 'set_aside'].includes(e.code) || driveFolderTold.has(key)) continue;
+    driveFolderTold.add(key);
+    const aside = e.code === 'set_aside';
+    notify(t(`drive.od.told.${e.code}`, { path: e.path || '' }), {
+      title: t('drive.od.title'), force: true,
+      onClick: aside ? () => { shell.openPath(e.path).catch(() => {}); } : () => { showWindow(); mainWindow?.webContents.send('navigate', 'drive'); },
+    });
+  }
+}
+
 function tunnelStatus() {
   if (flow?.busy && !flow.up) return flow.reconnecting ? 'reconnecting' : 'connecting';
   if (!flow?.up && (autoConnect?.active || (connectsSoon && connectsSoon.stops === flow.stops))) return 'connecting'; // also in the pause between two attempts
@@ -1632,6 +1649,7 @@ function initializeServices() {
       const locked = !!(st && st.locked);
       if (locked && !driveOnDemandLocked) drive?.guard({ fresh: true }).catch(() => {});
       driveOnDemandLocked = locked;
+      tellDriveFolder(st);
     },
     ...(e2e && e2e.driveOnDemand ? e2e.driveOnDemand : {}),
   });

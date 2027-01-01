@@ -166,7 +166,9 @@ impl FakeServer {
                     }
                 }
                 // ── JSON-API ──
-                let (status, v) = if let Some(p) = path.strip_prefix(API) {
+                let (status, v) = if path == "/api/v1/client/ping" {
+                    ok(json!({ "version": "1.0.0", "installation": d.installation().unwrap() }))
+                } else if let Some(p) = path.strip_prefix(API) {
                     let b: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
                     let segs: Vec<&str> = p.split('/').collect();
                     let num = |s: &str| s.parse::<u64>().unwrap_or(0);
@@ -174,7 +176,7 @@ impl FakeServer {
                         Ok(match (method.as_str(), segs.as_slice()) {
                             ("GET", ["me"]) => {
                                 let m = d.me()?;
-                                ok(json!({ "me": { "id": m.me.id, "deviceId": m.me.device_id }, "latest": m.latest }))
+                                ok(json!({ "me": { "id": m.me.id, "name": m.me.name, "deviceId": m.me.device_id }, "latest": m.latest }))
                             }
                             ("GET", ["areas"]) => ok(json!({ "areas": d.areas()? })),
                             ("GET", ["nodes", id]) => ok(json!({ "node": d.node(num(id))? })),

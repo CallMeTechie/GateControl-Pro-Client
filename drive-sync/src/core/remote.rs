@@ -100,6 +100,10 @@ impl ReadAt for io::Cursor<Vec<u8>> {
 }
 
 pub trait Remote: Send + Sync {
+    /// Welche Installation der Server ist, wenn er es sagt: dieselbe Adresse kann ein neu aufgesetzter sein.
+    fn installation(&self) -> Result<Option<String>, ApiError> {
+        Ok(None)
+    }
     fn me(&self) -> Result<MeAnswer, ApiError>;
     fn areas(&self) -> Result<Vec<Area>, ApiError>;
     fn node(&self, id: u64) -> Result<Node, ApiError>;

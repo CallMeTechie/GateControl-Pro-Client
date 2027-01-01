@@ -37,6 +37,8 @@ struct DriveInner {
     fail: HashMap<String, ApiError>,
     /// Testaufbau: Rechte ignorieren („jemand anderes“ ändert).
     bypass: bool,
+    me: Option<(u64, String)>,
+    installation: Option<String>,
     /// Drive 1.5: `me.features`.
     features: Vec<String>,
     /// Drive 1.6 `guard`: Gerät gestoppt – jede Schreibanfrage 423 `device_locked`.
@@ -121,7 +123,15 @@ impl FakeDrive {
             root,
             Node { id: root, area_id: id.into(), parent_id: None, name: label.into(), is_dir: true, rev: 1, updated_at: Some(now), ..Default::default() },
         );
-        d.areas.push(Area { id: id.into(), kind: "mine".into(), label: label.into(), role, via: Some("owner".into()), root_id: root, archived: false });
+        d.areas.push(Area {
+            id: id.into(),
+            kind: id.split(':').next().unwrap_or_default().into(),
+            label: label.into(),
+            role,
+            via: Some("owner".into()),
+            root_id: root,
+            archived: false,
+        });
         root
     }
 
@@ -181,6 +191,26 @@ impl FakeDrive {
             })
             .unwrap()
         })
+    }
+
+    /// Wer angemeldet ist (sonst: 1, „Max“), und die Kennung der Installation (sonst: keine).
+    pub fn set_me(&self, id: u64, name: &str) {
+        self.inner.lock().unwrap().me = Some((id, name.into()));
+    }
+    pub fn set_installation(&self, id: &str) {
+        self.inner.lock().unwrap().installation = (!id.is_empty()).then(|| id.into());
+    }
+
+    /// Erst später aufgesetzt: Alles darauf ist jünger.
+    pub fn set_up_later(&self) {
+        self.inner.lock().unwrap().clock += 10_000_000;
+    }
+
+    /// Endgültig weg, auch aus dem Protokoll: als wäre der Server auf einem älteren Stand.
+    pub fn never_was(&self, id: u64) {
+        let mut d = self.inner.lock().unwrap();
+        d.nodes.remove(&id);
+        d.log.retain(|(_, _, _, n)| *n != id);
     }
 
     /// Drive 1.6 `guard`: dieses Gerät stoppen / freigeben.
@@ -285,11 +315,20 @@ impl FakeDrive {
 }
 
 impl Remote for FakeDrive {
+    fn installation(&self) -> Result<Option<String>, ApiError> {
+        Ok(self.inner.lock().unwrap().installation.clone())
+    }
+
     fn me(&self) -> Result<MeAnswer, ApiError> {
         let mut d = self.inner.lock().unwrap();
         d.hit("me")?;
         Ok(MeAnswer {
-            me: Me { id: Some(1), name: Some("Max".into()), seat: Some("family".into()), device_id: Some("dev1".into()) },
+            me: Me {
+                id: Some(d.me.as_ref().map_or(1, |m| m.0)),
+                name: Some(d.me.as_ref().map_or("Max".into(), |m| m.1.clone())),
+                seat: Some("family".into()),
+                device_id: Some("dev1".into()),
+            },
             latest: d.log.len() as u64,
             features: d.features.clone(),
             guard: d.features.iter().any(|f| f == "guard").then_some(GuardInfo { locked: d.locked }),

@@ -2295,8 +2295,21 @@
         "wrong_user": "der Pro-Client läuft unter einem anderen Konto",
         "no_shell": "der Windows-Explorer läuft nicht – neuer Versuch läuft",
         "elevated_shell": "der Windows-Explorer läuft mit Administratorrechten – bitte neu anmelden",
+        "other_account": "der Ordner gehört zu einem anderen Zugang",
+        "server_reset": "der Server kennt den bisherigen Inhalt nicht",
+        "set_aside": "hier liegt der bisherige Inhalt",
+        "offline": "Server nicht erreichbar",
         "http": "Server-Fehler {{code}}",
         "generic": "{{code}}"
+      },
+      "stands": {
+        "other_account": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann beginnt er mit dem jetzigen Zugang neu. Die Dateien bleiben auf diesem PC.",
+        "server_reset": "Nichts wird hochgeladen oder entfernt. Schalte den Ordner hier aus und wieder ein, dann lädt er die Dateien dieses PCs neu hoch."
+      },
+      "told": {
+        "other_account": "Der Ordner im Explorer gehört zu einem anderen Zugang. Er steht still, nichts wird hochgeladen oder entfernt.",
+        "server_reset": "Der Server kennt den bisherigen Inhalt des Ordners im Explorer nicht. Er steht still, nichts wird hochgeladen oder entfernt.",
+        "set_aside": "Der Ordner im Explorer beginnt neu. Die Dateien von vorher liegen in {{path}}."
       },
       "usage": {
         "local": "Auf diesem PC",

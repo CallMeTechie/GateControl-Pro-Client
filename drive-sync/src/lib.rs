@@ -14,6 +14,7 @@ pub mod core {
     pub mod localfs;
     pub mod model;
     pub mod names;
+    pub mod owner;
     pub mod protocol;
     pub mod relocate;
     pub mod remote;

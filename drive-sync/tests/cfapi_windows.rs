@@ -231,6 +231,88 @@ fn real_sync_root_roundtrip() {
     println!("CFAPI-RESULT: ok");
 }
 
+/// Ein anderer Zugang, ein leerer Server: Der Ordner bleibt, wie er ist, und nichts geht hinauf.
+#[test]
+fn folder_waits_for_its_account() {
+    if let Err(e) = syncroot::platform_info() {
+        println!("CFAPI-INFO: nicht nutzbar: {e}");
+        return;
+    }
+    let base = std::env::temp_dir().join(format!("gcds-acc-{}", rand_hex()));
+    let root = base.join("GateControl Drive Test");
+    let data = base.join("data");
+    std::fs::create_dir_all(&root).unwrap();
+    let server = |id: u64, name: &str, later: bool| {
+        let d = Arc::new(FakeDrive::new());
+        if later {
+            d.set_up_later();
+        }
+        d.set_me(id, name);
+        let mine = d.add_area(&format!("mine:{id}"), "Meine Dateien", Role::Manage);
+        (FakeServer::start(d.clone()), d, mine)
+    };
+    let (srv, drive, mine) = server(1, "Max", false);
+    for i in 0..5 {
+        drive.add_file(mine, &format!("Online {i}.txt"), b"nur online");
+    }
+    drive.add_file(mine, "Behalten.txt", b"immer behalten");
+    let (srv2, drive2, mine2) = server(2, "Kim", true);
+    let (srv3, drive3, mine3) = server(1, "Max", true);
+
+    let platform = Arc::new(
+        WinPlatform::with_id(&format!("GateControlDriveTest!{}!default", rand_hex()), root.clone(), data.clone()).with_fake_known(&base.join("profile")),
+    );
+    let svc = Service::new(platform.clone(), http_remote());
+    let set_up = |url: &str| {
+        svc.handle(parse_request(&format!(r#"{{"cmd":"configure","serverUrl":"{url}","token":"{TOKEN}","deviceName":"CI"}}"#)).unwrap().cmd).unwrap();
+        svc.handle(Command::Start)
+    };
+    let stopped = |code: &str| {
+        let s = svc.status();
+        s.state == "error" && s.errors.last().is_some_and(|e| e.code == code)
+    };
+    let fs = WinFs::new();
+    let (keep, new) = (root.join("Meine Dateien").join("Behalten.txt"), root.join("Meine Dateien").join("Neu.txt"));
+    let names = |d: &FakeDrive, m: u64| d.live_children(m).iter().map(|n| n.name.clone()).collect::<Vec<_>>();
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        set_up(&srv.url).unwrap();
+        wait_for("Platzhalter", || fs.stat(&keep).ok().flatten().is_some_and(|e| e.placeholder.is_some()));
+        set_pin(&keep, Pin::Pinned);
+        wait_for("geladen", || fs.stat(&keep).ok().flatten().and_then(|e| e.placeholder).is_some_and(|p| p.hydrated));
+        svc.handle(Command::Stop).unwrap();
+        std::fs::write(&new, b"noch nicht oben").unwrap();
+
+        for (url, code) in [(&srv2.url, "other_account"), (&srv3.url, "other_account")] {
+            set_up(url).unwrap();
+            wait_for(code, || stopped(code));
+            svc.handle(Command::SyncNow).unwrap();
+            std::thread::sleep(Duration::from_secs(3));
+            assert!(fs.stat(&keep).unwrap().unwrap().placeholder.unwrap().hydrated && new.exists());
+        }
+        assert!(names(&drive2, mine2).is_empty() && names(&drive3, mine3).is_empty());
+
+        // ausschalten und mit dem anderen Zugang wieder ein: der alte Inhalt liegt daneben
+        set_up(&srv2.url).unwrap();
+        svc.handle(Command::Unregister { force: true }).unwrap();
+        svc.handle(Command::Start).unwrap();
+        wait_for("neuer Ordner", || svc.status().state == "idle");
+        let aside = base.join("GateControl Drive Test (bisher)").join("Meine Dateien");
+        assert_eq!(std::fs::read(aside.join("Behalten.txt")).unwrap(), b"immer behalten");
+        assert_eq!(std::fs::read(aside.join("Neu.txt")).unwrap(), b"noch nicht oben");
+        assert!(names(&drive2, mine2).is_empty());
+        println!("CFAPI-INFO: Ordner und Zugang ok");
+    }));
+    if result.is_err() {
+        println!("--- drive-sync.log ---\n{}", std::fs::read_to_string(data.join("drive-sync.log")).unwrap_or_default());
+    }
+    let _ = svc.handle(Command::Unregister { force: true });
+    let _ = std::fs::remove_dir_all(&base);
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
 fn set_pin(path: &Path, pin: Pin) {
     use windows::core::PCWSTR;
     use windows::Win32::Storage::CloudFilters::*;

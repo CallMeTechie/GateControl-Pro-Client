@@ -953,3 +953,117 @@ fn vault_folders_never_come_down_and_nothing_goes_into_them() {
     assert!(kids.iter().all(|n| n.encrypted), "nichts Unverschlüsseltes im Tresor");
     assert!(!kids.iter().any(|n| n.name == "a.txt"));
 }
+
+/// Dasselbe Gerät nach einem Neustart, an diesem Server.
+fn again(t: &T, d: &Arc<FakeDrive>) -> Engine {
+    let st: State = State::load_from(&serde_json::to_vec(&t.e.state.for_disk()).unwrap());
+    let mut e = Engine::new(EngineConfig { root: root(), device_name: "PC-Max".into() }, d.clone(), t.fs.clone(), st, Arc::new(Shared::default()));
+    e.set_clock(|| chrono::Local.with_ymd_and_hms(2026, 10, 27, 14, 5, 0).unwrap());
+    e
+}
+
+fn writes(d: &FakeDrive) -> usize {
+    d.calls().iter().filter(|c| ["upload", "commit", "trash", "mkdir", "update"].contains(&c.as_str())).count()
+}
+
+#[test]
+fn a_server_that_knows_nothing_of_it_changes_nothing_here() {
+    let mut t = setup();
+    for i in 0..30 {
+        t.d.add_file(t.mine, &format!("Bild {i}.jpg"), format!("bild{i}").as_bytes());
+    }
+    t.e.sync().unwrap();
+    for i in 0..3 {
+        t.fs.hydrate(&t.path(&["Meine Dateien", &format!("Bild {i}.jpg")])).unwrap();
+    }
+    t.fs.user_write(&t.path(&["Meine Dateien", "Neu.txt"]), b"noch nicht oben");
+    let before = t.fs.paths();
+    // leer; gleiche Nummern für andere Dateien; eine andere Nummer für „Meine Dateien“
+    for kind in 0..3 {
+        let d = Arc::new(FakeDrive::new());
+        d.set_up_later();
+        if kind == 2 {
+            d.add_area("family:1", "Familie", Role::Write);
+        }
+        let mine = d.add_area("mine:1", "Meine Dateien", Role::Manage);
+        if kind == 1 {
+            for i in 0..50 {
+                d.add_file(mine, &format!("Anderes {i}.txt"), b"anders");
+            }
+        }
+        d.clear_calls();
+        let mut e = again(&t, &d);
+        for _ in 0..2 {
+            assert_eq!(e.sync().unwrap_err().code, "server_reset", "{kind}");
+            e.queue_local(t.path(&["Meine Dateien", "Neu.txt"]));
+            assert_eq!(e.process_local().unwrap_err().code, "server_reset", "{kind}");
+        }
+        assert_eq!((t.fs.paths(), writes(&d)), (before.clone(), 0), "{kind}");
+    }
+    // der richtige Server ist wieder da: weiter wie vorher
+    let mut e = again(&t, &t.d.clone());
+    e.sync().unwrap();
+    assert!(t.d.find(t.mine, "Neu.txt").is_some());
+    assert!(before.iter().all(|p| t.fs.paths().contains(p)));
+}
+
+#[test]
+fn many_deletes_of_the_person_elsewhere_still_arrive() {
+    let mut t = setup();
+    let dir = t.d.add_dir(t.mine, "Alt");
+    for i in 0..30 {
+        t.d.add_file(dir.id, &format!("Bild {i}.jpg"), b"jpg");
+    }
+    t.d.add_file(t.mine, "Bleibt.txt", b"da");
+    t.e.sync().unwrap();
+    t.fs.hydrate(&t.path(&["Meine Dateien", "Alt", "Bild 1.jpg"])).unwrap();
+    // dieser PC ist aus, auf einem anderen wird der Ordner gelöscht
+    t.d.delete(dir.id);
+    let mut e = again(&t, &t.d.clone());
+    e.sync().unwrap();
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Alt"])).is_none());
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Bleibt.txt"])).is_some());
+    // … und während er läuft
+    for i in 0..30 {
+        t.d.add_file(t.mine, &format!("Neu {i}.jpg"), b"jpg");
+    }
+    e.sync().unwrap();
+    for i in 0..30 {
+        t.d.delete(t.d.find(t.mine, &format!("Neu {i}.jpg")).unwrap().id);
+    }
+    e.sync().unwrap();
+    assert_eq!(t.fs.list(&t.path(&["Meine Dateien"])).unwrap().len(), 1);
+}
+
+#[test]
+fn a_server_with_an_older_state_loses_nothing_here() {
+    let mut t = setup();
+    for i in 0..10 {
+        t.d.add_file(t.mine, &format!("Alt {i}.txt"), b"alt");
+    }
+    let dir = t.d.add_dir(t.mine, "Ordner");
+    let mut later = vec![dir.id];
+    for (name, parent) in [("Geladen.txt", t.mine), ("Online.txt", t.mine), ("Tief.txt", dir.id)] {
+        later.push(t.d.add_file(parent, name, name.as_bytes()).id);
+    }
+    t.e.sync().unwrap();
+    let (loaded, deep) = (t.path(&["Meine Dateien", "Geladen.txt"]), t.path(&["Meine Dateien", "Ordner", "Tief.txt"]));
+    t.fs.hydrate(&loaded).unwrap();
+    t.fs.hydrate(&deep).unwrap();
+    for id in later {
+        t.d.never_was(id);
+    }
+    t.d.clear_calls();
+    let mut e = again(&t, &t.d.clone());
+    e.sync().unwrap();
+    e.sync().unwrap();
+    assert_eq!(t.fs.data(&loaded).unwrap(), b"Geladen.txt");
+    assert_eq!(t.fs.data(&deep).unwrap(), b"Tief.txt");
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Online.txt"])).is_none(), "nur der Platzhalter");
+    assert!(!t.d.calls().iter().any(|c| c == "upload" || c == "commit"), "zurückgehalten");
+    assert_eq!(e.shared.held_files.load(Ordering::Relaxed), 2);
+    // von da an zählt, was der Server meldet
+    t.d.add_file(t.mine, "Danach.txt", b"neu");
+    e.sync().unwrap();
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Danach.txt"])).is_some());
+}

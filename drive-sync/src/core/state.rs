@@ -120,6 +120,20 @@ impl State {
         }
     }
 
+    #[cfg(test)]
+    pub fn for_disk(&self) -> State {
+        let mut out = self.clone();
+        out.entries = self.by_id.values().cloned().collect();
+        out
+    }
+    #[cfg(test)]
+    pub fn load_from(bytes: &[u8]) -> State {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        std::fs::write(&p, bytes).unwrap();
+        super::owner::load_any(&p)
+    }
+
     /// Atomar speichern (temporäre Datei + Umbenennen).
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let mut out = self.clone();
@@ -140,6 +154,10 @@ impl State {
 
     pub fn is_empty(&self) -> bool {
         self.by_id.is_empty()
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.by_id.values()
     }
 
     pub fn files(&self) -> usize {

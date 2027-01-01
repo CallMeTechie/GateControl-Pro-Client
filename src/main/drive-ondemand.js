@@ -325,6 +325,11 @@ function createDriveOnDemand({
       return true;
     } catch (e) {
       log.warn(`gc-drive-sync: ${e.code || ''} ${e.message}`);
+      // ohne Server ließ sich nicht klären, wem Dateien von früher gehören: später noch einmal
+      if (e.code === 'offline') {
+        restartTimer = timers.setTimeout(() => { restartTimer = null; if (enabled() && sock) request('start').then(setStatus, (x) => log.warn(`gc-drive-sync start: ${x.message}`)); }, RESTART_DELAYS_MS[3]);
+        restartTimer?.unref?.();
+      }
       setStatus({ state: 'error', errors: [{ code: e.code || 'failed', message: e.message, at: new Date().toISOString() }] });
       return false;
     }
