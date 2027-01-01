@@ -84,6 +84,20 @@ test('eine überholte Antwort zählt nie, auch wenn sie später kommt; höchsten
   assert.deepEqual(ids(r.st), [1]);
 });
 
+test('eine lange Suche beim Anbieter hält die nächsten Wörter nicht auf', async () => {
+  const r = rig();
+  for (const q of ['rechnung', 'mahnung', 'steuer']) {
+    r.f.enter(q); await r.flush();
+    await r.asked.at(-1).answer({ items: [m(1)] });
+    assert.deepEqual([r.asked.at(-1).stage, r.asked.at(-1).q], ['far', q]);
+  }
+  r.f.enter('miete'); await r.flush();
+  assert.deepEqual([r.asked.length, r.asked[6].stage, r.asked[6].q], [7, 'quick', 'miete'], 'three are still with the providers');
+  await r.asked[1].answer({ items: [m(9)] });
+  await r.asked[6].answer({ items: [m(2)] });
+  assert.deepEqual(ids(r.st), [2]);
+});
+
 test('weiterblättern, dann erst die nächste Stufe; Filter suchen dieselben Wörter neu; Leeren beendet alles', async () => {
   const r = rig();
   r.f.type('rechnung', { box: 1 }); await r.pass(300);

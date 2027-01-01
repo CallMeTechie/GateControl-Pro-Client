@@ -89,19 +89,23 @@
     const start = (n, ms, fn) => { stop(n); timers[n] = setTimer(() => { timers[n] = null; fn(); }, ms); };
     const draw = () => o.draw(st);
 
-    /** One request, at most PARALLEL at a time; while none is free only the newest waits. → the answer, or null: overtaken. */
+    /**
+     * One request, at most PARALLEL at a time; while none is free only the newest waits. What the providers are asked may take many
+     * seconds: it takes no place of the next words. → the answer, or null: overtaken.
+     */
     function request(query) {
       const mine = run;
+      const place = query.stage === 'far' ? 0 : 1;
       return new Promise((resolve) => {
         const go = async () => {
-          flying++;
+          flying += place;
           let r;
           try { r = await o.ask(query); } catch (e) { r = { ok: false, code: (e && e.code) || 'failed' }; }
-          flying--;
-          if (queued) { const q = queued; queued = null; q.go(); }
+          flying -= place;
+          if (queued && flying < PARALLEL) { const q = queued; queued = null; q.go(); }
           resolve(mine === run && !(r && r.code === 'superseded') ? r || { ok: false, code: 'failed' } : null);
         };
-        if (flying < PARALLEL) go();
+        if (!place || flying < PARALLEL) go();
         else { if (queued) queued.drop(); queued = { go, drop: () => resolve(null) }; }
       });
     }
@@ -140,7 +144,7 @@
       st.settled = true;
       put(r.items, what === 'quick' ? 'own' : what);
       st.next = r.next || null;
-      if (what === 'far') { st.far = r.far || 'done'; after = null; }
+      if (what === 'far') { st.far = r.far || null; after = null; }
       goOn();
       draw();
     }
