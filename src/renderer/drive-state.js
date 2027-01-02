@@ -757,7 +757,7 @@
 		device_locked: 'locked', guard_locked: 'locked', unsupported: 'unsupported',
 		// Drive 1.8 / 1.9
 		feature_off: 'featureOff', encrypted: 'encrypted', office_unavailable: 'officeUnavailable',
-		vault_locked: 'vaultLocked', vault_unsupported: 'vaultUnsupported', recovery_key: 'recoveryKey', safety: 'safety',
+		vault_locked: 'vaultLocked', vault_unsupported: 'vaultUnsupported', recovery_key: 'recoveryKey', safety: 'safety', vault_key_check: 'vaultKeyCheck',
 		stale_key: 'staleKey', vault_decrypt: 'vaultDecrypt', vault_invalid: 'vaultDecrypt', recovery_required: 'recoveryRequired',
 		// Drive 1.11: the vault lock (Windows Hello)
 		hello_cancelled: 'helloCancelled', hello_not_set_up: 'helloNotSetUp', hello_policy: 'helloPolicy', hello_busy: 'helloBusy',

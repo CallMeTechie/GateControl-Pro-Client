@@ -111,6 +111,15 @@
 .nz-src[data-tone="warn"] { background: var(--warn-bg); color: var(--warn); }
 .nz-when { width: 92px; flex-shrink: 0; text-align: right; font-size: 13px; color: var(--muted); }
 .nz-when.is-over { color: var(--err); font-weight: 600; }
+/* a narrow list: the title has the line for itself, the chips and the date go below it */
+.nz-main > .nz-sec { container-type: inline-size; }
+@container (max-width: 420px) {
+	.nz-row:not(.nz-shop-row) { flex-wrap: wrap; row-gap: 4px; }
+	.nz-row:not(.nz-shop-row) > .nz-row-tx { flex-basis: calc(100% - 34px); }
+	.nz-row:not(.nz-shop-row) > .nz-row-tx + * { margin-left: 34px; }
+	.nz-row:not(.nz-shop-row) > .nz-when { width: auto; }
+	.nz-row:not(.nz-shop-row) > .nz-star { margin-left: auto; }
+}
 .nz-star { width: 30px; height: 30px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--faint); cursor: pointer; }
 .nz-star:hover { color: var(--warn); background: var(--panel2); }
 .nz-star.on { color: var(--warn); }

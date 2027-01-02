@@ -2264,6 +2264,8 @@
 			if (d.error) { m.appendChild(el('div', { class: 'note note-err', text: NS.errText(d.error, t) })); return; }
 			if (d.locked) { m.appendChild(lockedCard(nb, d.locked)); return; }
 			if (nb && nb.vault && d.vault) {
+				const kb = d.vault.check === 'key' && keys ? keys.bar(d.vault, NS.notebookName(nb, t), () => keyDialog(nb)) : null;
+				if (kb) m.appendChild(kb);
 				if (d.vault.pending > 0) m.appendChild(el('div', { class: 'banner banner-info nz-banner' }, [icon('devices', 16), el('span', { class: 'grow', text: t('notes.vault.requests', { n: d.vault.pending }) }), btn(t('notes.vault.review'), () => devicesDialog(nb), 'btn-sec')]));
 				if (d.vault.needsRotation) m.appendChild(el('div', { class: 'banner banner-warn nz-banner' }, [icon('key', 16), el('span', { class: 'grow', text: t('notes.vault.rotate') }), btn(t('notes.vault.rotateNow'), () => rotate(nb), 'btn-sec')]));
 			}
@@ -2467,6 +2469,8 @@
 				const row = el('div', { class: 'card nz-dev', 'data-device': dv.deviceId }, [
 					el('div', { class: 'nz-dev-tx' }, [el('b', { text: [who(dv.userId), dv.name].filter(Boolean).join(' · ') || dv.deviceId }), el('span', { class: 'hint', text: dv.mine ? t('notes.vault.thisPc') : t(`notes.vault.dev.${dv.state}`) })]),
 					dv.state === 'pending' ? el('p', { class: 'nz-safety mono', text: dv.safetyNumber || '' }) : null,
+					// this PC's own number: another device shows the same one when it is asked to compare
+					dv.state === 'approved' && dv.mine && dv.safetyNumber ? el('p', { class: 'hint', text: t('notes.vault.safetyThis', { n: dv.safetyNumber }) }) : null,
 				]);
 				if (dv.state === 'pending') {
 					row.appendChild(el('div', { class: 'nz-row-acts' }, [
@@ -2479,9 +2483,31 @@
 			dialog(t('notes.vault.devices'), [el('p', { class: 'nz-p', text: pending.length ? t('notes.vault.reviewText') : t('notes.vault.devicesText') }), list], [], { wide: true });
 		}
 
+		const keys = root.GCVaultKeyView ? root.GCVaultKeyView.create({ t, host: rootEl, errorText: (r) => NS.errText(r, t) }) : null;
+		/** A new key this PC cannot place: who made it? (vault-key-view.js) */
+		async function keyDialog(nb) {
+			const c = await api.vaultKeyCheck(nb.vault.id);
+			if (!ok(c)) { fail(c); return; }
+			if (c.check !== 'key') { reloadView(); return; }
+			keys.question({ name: NS.notebookName(nb, t), check: c, confirm: (x) => api.vaultKeyConfirm(nb.vault.id, x.code, x.deny), done: () => { reloadNav(); reloadView(); } });
+		}
+
 		async function rotate(nb) {
 			const r = await api.vaultRotate(nb.vault.id);
+			// devices not confirmed on this PC yet, or the recovery key: compared / typed first
+			if (r && r.code === 'vault_devices_check' && r.check && keys) {
+				keys.devices({
+					name: NS.notebookName(nb, t), check: r.check, notes: true,
+					recover: (text) => api.vaultRecover(nb.vault.id, text),
+					rotate: (opts) => api.vaultRotate(nb.vault.id, opts),
+					done: (x) => rotated(nb, x),
+				});
+				return;
+			}
 			if (!ok(r)) { fail(r); return; }
+			await rotated(nb, r);
+		}
+		async function rotated(nb, r) {
 			toast(t('notes.vault.rotated'), 'success');
 			if (r.recoveryKey) await showRecovery(r.recoveryKey, NS.notebookName(nb, t));
 			reloadNav();
