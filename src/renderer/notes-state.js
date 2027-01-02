@@ -673,6 +673,43 @@
 		return s && s !== k ? s : t('notes.err.failed', { code });
 	}
 
+	/** Why the server did not take a waiting change, in plain words; its codes are for the log. */
+	function refusedWhy(code, t) {
+		const c = str(code).toLowerCase();
+		if (['forbidden', 'not_allowed', 'no_access', 'read_only', 'scope_required', 'http_403'].includes(c)) return t('notes.refused.why.denied');
+		if (['not_found', 'gone', 'http_404', 'http_410'].includes(c)) return t('notes.refused.why.gone');
+		if (/^(?:invalid|bad_|too_|http_400|http_413|http_422)/.test(c)) return t('notes.refused.why.invalid');
+		if (c === 'blocked') return t('notes.refused.why.blocked');
+		return t('notes.refused.why.other');
+	}
+
+	/**
+	 * What the server did not take (main process: { shop: [{ op, code }], events: [{ op, code }] }) → rows { id, title, sub, why }.
+	 * `shop`: the lists and items the page holds – a tick knows only the number of its item.
+	 */
+	function refusedRows(r, shop, today, t) {
+		const rows = [];
+		for (const { id, op, code } of (r && r.events) || []) {
+			const b = op.body || {};
+			const when = b.date ? whenText({ due: { date: b.date, time: b.time || null } }, today, t) : '';
+			const sub = op.what === 'event' ? t('notes.refused.event', { when }) : when ? t('notes.refused.task', { when }) : t('notes.refused.taskPlain');
+			rows.push({ id, title: str(b.title) || t('notes.untitled'), sub, why: refusedWhy(code, t) });
+		}
+		const lists = (shop && shop.lists) || [];
+		const items = (shop && shop.items) || [];
+		for (const { id, op, code } of (r && r.shop) || []) {
+			const ofList = /^list_|^clear_/.test(op.op);
+			const item = ofList ? null : items.find((i) => i.id === op.id);
+			const list = lists.find((l) => l.id === (ofList ? op.listId || op.id : op.listId || (item && item.listId)));
+			const key = op.op === 'item_check' && op.checked === false ? 'item_uncheck' : op.op;
+			const known = `notes.refused.op.${key}`;
+			const what = t(known) === known ? t('notes.refused.op.other') : t(known);
+			const title = str(op.text) || str(op.name) || (item && item.text) || (ofList && list && list.name) || t('notes.refused.gone');
+			rows.push({ id, title, sub: !ofList && list ? t('notes.refused.inList', { what, list: list.name }) : what, why: refusedWhy(code, t) });
+		}
+		return rows;
+	}
+
 	/** What a Tresor's state on this PC means → { text, actions: ['unlock' | 'ask' | 'recover'] } */
 	function vaultLocked(state, t) {
 		if (state === 'unsupported') return { text: t('notes.vault.unsupported'), actions: [] };
@@ -890,7 +927,7 @@
 	}
 
 	root.GCNotesState = {
-		COLORS, SOURCE_TONE, dayText, longDate, whenText, offers, calendarName, clockText, taskMarks, yesterdayCard, sectionsWithout, moveChoices, askedIds,
+		COLORS, SOURCE_TONE, refusedRows, refusedWhy, dayText, longDate, whenText, offers, calendarName, clockText, taskMarks, yesterdayCard, sectionsWithout, moveChoices, askedIds,
 		shopNav, shopList, shopItems, shopWith, shopChoice, shopBelongs, allTickedText, quickAttach,
 		familyInfo, isFamilyList, starsShown, mayStar, starsText, turnText, doneByText, starChoices, turnPatch, turnPeople, quickWords, quickTurn,
 		deadlineBefore, deadlineInfo, listWritable,
