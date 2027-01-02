@@ -183,7 +183,7 @@ test.describe('drucken', () => {
     // a narrow window: nothing runs out of the page
     const size = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const b = w.getSize(); w.setMinimumSize(400, 400); w.setSize(760, 760); return b; });
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(800);
-    expect(await page.evaluate(() => { const b = document.querySelector('#page-drucken .pv-body'); return b.scrollWidth <= b.clientWidth + 1; })).toBe(true);
+    await expect.poll(() => page.evaluate(() => { const b = document.querySelector('#page-drucken .pv-body'); return b.scrollWidth <= b.clientWidth + 1; })).toBe(true);
     await shot(page, '01c-seite-schmal-hell');
     await app.evaluate(({ BrowserWindow }, b) => BrowserWindow.getAllWindows()[0].setSize(b[0], b[1]), size);
     await theme(page, 'dark');
