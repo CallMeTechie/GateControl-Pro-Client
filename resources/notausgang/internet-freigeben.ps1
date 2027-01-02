@@ -1,0 +1,150 @@
+# GateControl Pro - Internet freigeben
+#
+# Der Notausgang aus dem Kill-Switch. Er braucht nur Windows, nicht die App: Die App legt ihn beim Einschalten des Kill-Switch in
+# einen Ordner unter "Programme", den nur Administratoren aendern koennen, und stellt ihn ins Startmenue (src/main/block-exit.js).
+#
+#   ohne Angabe  fragt, hebt die Sperre auf und sagt es. Windows fragt vorher nach Administratorrechten.
+#   -Watch       die App startet ihn so neben sich. Endet sie, waehrend der Kill-Switch sperrt, startet er sie einmal neu;
+#                geht das nicht oder war es gerade erst, fragt er.
+#
+# Mehr Angaben gibt es nicht. Welche App das ist, sagt ihm Windows (das Programm, das ihn gestartet hat), und neu gestartet wird nur
+# eine, die unter "Programme" liegt. Aufgehoben wird nur die Sperre von GateControl Pro.
+param([switch]$Watch)
+
+$ErrorActionPreference = 'Stop'
+$env:PSModulePath = "$PSHOME\Modules"   # nur die Module von Windows
+$system = [Environment]::SystemDirectory
+$netsh = "$system\netsh.exe"
+$german = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'de'
+function T($de, $en) { if ($german) { $de } else { $en } }
+
+$OURS = '^GateControl_(Pro_)?KS_[A-Za-z0-9_]+$'   # ohne "Pro_": die Regeln aelterer Fassungen
+$PROFILES = 'Domain', 'Private', 'Public'
+
+function Get-OurRules { @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -match $OURS }) }
+function Get-Shut { @($PROFILES | Where-Object { (Get-NetFirewallProfile -PolicyStore PersistentStore -Name $_).DefaultOutboundAction -eq 'Block' }) }
+
+# Ohne die Firewall-Befehle von PowerShell: netsh. Seine Werte sind nicht uebersetzt.
+function Get-NetshPolicy($name) {
+  $out = (& $netsh advfirewall show "$($name)profile" firewallpolicy) -join ' '
+  if ($out -match '\b(BlockInboundAlways|BlockInbound|AllowInbound|NotConfigured)\s*,\s*(AllowOutbound|BlockOutbound|NotConfigured)\b') { return $Matches[1], $Matches[2] }
+  throw "netsh: $name"
+}
+function Test-NetshRule { foreach ($n in 'Allow_Loopback', 'Allow_WG_Endpoint', 'Allow_VPN_Out') { & $netsh advfirewall firewall show rule "name=GateControl_Pro_KS_$n" | Out-Null; if ($LASTEXITCODE -eq 0) { return $true } }; $false }
+
+# Sperrt GateControl Pro gerade?
+function Test-Block {
+  try { return (Get-Shut).Count -gt 0 -and (Get-OurRules).Count -gt 0 } catch { }
+  foreach ($p in $PROFILES) { if ((Get-NetshPolicy $p)[1] -eq 'BlockOutbound') { return Test-NetshRule } }
+  $false
+}
+
+# Zuerst die Grundeinstellung, dann die Regeln: Bricht es dazwischen ab, ist das Internet schon frei.
+function Clear-Block {
+  try {
+    foreach ($p in Get-Shut) { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $p -DefaultOutboundAction Allow }
+  } catch {
+    foreach ($p in $PROFILES) {
+      $in, $out = Get-NetshPolicy $p
+      if ($out -ne 'BlockOutbound') { continue }
+      & $netsh advfirewall set "$($p)profile" firewallpolicy "$in,allowoutbound" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "netsh: $p" }
+    }
+  }
+  try { Get-OurRules | Remove-NetFirewallRule } catch { }   # was bleibt, erlaubt nur etwas; die App raeumt es weg
+  # Die App sperrt danach erst wieder, wenn das VPN steht, und meldet es dem Server.
+  try { [IO.File]::WriteAllText("$PSScriptRoot\freigegeben.txt", [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')) } catch { }
+}
+
+# Ein Fenster; -> der gewaehlte Knopf (0: geschlossen). Nichts davon kommt von aussen.
+function Show-Window($head, $text, $buttons) {
+  Add-Type -AssemblyName PresentationFramework
+  $xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Title="GateControl Pro" Width="520" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" Topmost="True"
+  FontFamily="Segoe UI" FontSize="14" Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}" Foreground="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}">
+  <StackPanel Margin="24">
+    <TextBlock Name="Head" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock Name="Body" Margin="0,12,0,0" TextWrapping="Wrap" LineHeight="21"/>
+    <StackPanel Name="Row" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0"/>
+  </StackPanel>
+</Window>
+"@
+  $w = [Windows.Markup.XamlReader]::Parse($xaml)
+  $w.FindName('Head').Text = $head
+  $w.FindName('Body').Text = $text
+  $script:chosen = 0
+  $n = 0
+  foreach ($b in $buttons) {
+    $n++
+    $x = New-Object Windows.Controls.Button
+    $x.Content = $b; $x.Tag = $n; $x.Padding = '16,7'; $x.Margin = '10,0,0,0'; $x.MinWidth = 110
+    if ($n -eq $buttons.Count) { $x.IsDefault = $true; $x.IsCancel = $true }
+    $x.Add_Click({ $script:chosen = $this.Tag; $w.Close() })
+    [void]$w.FindName('Row').Children.Add($x)
+  }
+  # Neben der App laeuft es unsichtbar, dann zeigt Windows auch das erste Fenster nicht: erst klein, dann gross
+  if ($Watch) { $w.WindowState = 'Minimized' }
+  $w.Add_ContentRendered({ $this.WindowState = 'Normal'; [void]$this.Activate() })
+  [void]$w.ShowDialog()
+  $script:chosen
+}
+
+function Ask($why) {
+  # Nur eine Frage zugleich, auch wenn zwei Personen angemeldet sind
+  $one = New-Object Threading.Mutex($false, 'Global\GateControlProNotausgang')
+  try { if (-not $one.WaitOne(0)) { return } } catch [Threading.AbandonedMutexException] { }
+  try {
+    $go = T 'Internet freigeben' 'Unblock internet'
+    $close = T ('Schlie' + [char]0xDF + 'en') 'Close'
+    if (-not (Test-Block)) {
+      [void](Show-Window (T 'GateControl Pro sperrt das Internet nicht' 'GateControl Pro does not block the internet') (T 'Kommst du trotzdem nicht ins Internet, liegt es an etwas anderem.' 'If you still cannot get online, something else is the reason.') @($close))
+      return
+    }
+    $after = T ('Danach kommen alle Programme auf diesem PC wieder ins Internet, auch ohne VPN. Der Kill-Switch sperrt wieder, sobald das VPN das n' + [char]0xE4 + 'chste Mal steht.') 'After that, all programs on this PC can reach the internet again, even without the VPN. The kill switch blocks again as soon as the VPN is connected the next time.'
+    if ((Show-Window (T 'Der Kill-Switch sperrt das Internet' 'The kill switch blocks the internet') "$why$after" @($go, (T 'Gesperrt lassen' 'Keep blocked'))) -ne 1) { return }
+    try {
+      Clear-Block
+      [void](Show-Window (T 'Das Internet ist wieder frei' 'The internet is free again') (T ([char]0xD6 + 'ffne GateControl Pro, wenn du das VPN wieder brauchst.') 'Open GateControl Pro when you need the VPN again.') @($close))
+    } catch {
+      [void](Show-Window (T ('Die Sperre lie' + [char]0xDF + ' sich nicht aufheben') 'The block could not be lifted') ((T ('Starte den PC neu und versuch es noch einmal. Hilft das nicht, deinstalliere GateControl Pro: Auch das hebt die Sperre auf.') 'Restart the PC and try again. If that does not help, uninstall GateControl Pro: that lifts the block as well.') + "`n`n$($_.Exception.Message)") @($close))
+    }
+  } finally { try { $one.ReleaseMutex() } catch { } }
+}
+
+function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+function Start-Self { Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`"" @args }
+
+if (-not $Watch) {
+  if (Test-Admin) { Ask '' } else { try { Start-Self -Verb RunAs } catch { } }   # abgelehnt: dann nicht
+  exit 0
+}
+
+# Neben der App. Kennung und Startzeit zusammen: Eine Nummer vergibt Windows spaeter wieder.
+$me = Get-CimInstance Win32_Process -Filter "ProcessId=$PID"
+$parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($me.ParentProcessId)"
+if (-not $parent -or $parent.CreationDate -gt $me.CreationDate) { exit 0 }
+$app = [Diagnostics.Process]::GetProcessById([int]$parent.ProcessId)
+[void]$app.Handle
+$exe = $app.MainModule.FileName
+$began = $app.StartTime
+$restarted = "$($parent.CommandLine)" -match '(^|\s)--after-crash(\s|$)'
+$programs = [Environment]::GetFolderPath('ProgramFiles').TrimEnd('\') + '\'
+function Test-Running { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $app.SessionId -and $_.Id -ne $app.Id }).Count -gt 0 }
+
+$app.WaitForExit()
+$code = $app.ExitCode
+$soon = ([DateTime]::Now - $began).TotalMinutes -lt 10
+Start-Sleep -Seconds 4   # beim Abmelden und Herunterfahren endet hier auch dieses Programm
+if (-not (Test-Block)) { exit 0 }
+if (Test-Running) { exit 0 }
+# 0: Jemand hat sie beendet, sie konnte nur nicht freigeben. Dann kommt sie nicht ungefragt wieder.
+if ($code -ne 0 -and -not ($restarted -and $soon) -and $exe.StartsWith($programs, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $exe)) {
+  try {
+    $next = Start-Process -FilePath $exe -ArgumentList '--after-crash' -PassThru
+    if (-not $next.WaitForExit(60000)) { exit 0 }
+    Start-Sleep -Seconds 4
+    if ((Test-Running) -or -not (Test-Block)) { exit 0 }
+  } catch { }
+}
+Ask (T ("GateControl Pro l" + [char]0xE4 + "uft nicht mehr.`n`n") "GateControl Pro is no longer running.`n`n")

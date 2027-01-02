@@ -429,6 +429,8 @@
 !define GC_VAULT_DIR "GateControl Pro Tresor"
 ; Geoeffnete Kopien, wenn die App unter einem anderen Windows-Konto lief, ebenso
 !define GC_OPENED_DIR "GateControl Pro Dateien"
+; Der Notausgang aus dem Kill-Switch (src/main/block-exit.js), dazu sein Eintrag im Startmenue
+!define GC_EXIT_DIR "GateControl Pro Notausgang"
 
 !macro GC_REMOVE_OWN_FOLDERS NAME CONTENT
   Push $0
@@ -548,6 +550,12 @@
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_UPDATE_DIR}" "foreach ($$f in $$d.GetFiles()) { if ('.exe','.part' -contains $$f.Extension) { try { $$f.Delete() } catch { } } }"
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_VAULT_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_OPENED_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
+
+    ; Erst jetzt, die Sperre ist schon aufgehoben: der Notausgang und sein Eintrag im Startmenue
+    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_EXIT_DIR}" "foreach ($$f in 'internet-freigeben.ps1','freigegeben.txt') { [IO.File]::Delete($$d.FullName+'\'+$$f) }"
+    SetShellVarContext all
+    Delete "$SMPROGRAMS\GateControl Pro - Internet freigeben.lnk"
+    Delete "$SMPROGRAMS\GateControl Pro - Unblock internet.lnk"
 
     ; URL-Protokoll der Knoepfe in Windows-Benachrichtigungen. Die App
     ; registriert es selbst (setAsDefaultProtocolClient, HKCU); bei einem

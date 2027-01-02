@@ -290,6 +290,7 @@ const { execFile: _execFile } = require('child_process');
 const { systemExe, isInstalled } = require('@gatecontrol/client-core/src/utils/windows-paths');
 const { noUserFiles } = require('./no-user-files');
 const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
+const { createBlockExit, crashed, AFTER_CRASH } = require('./block-exit');
 const { createStartGuard } = require('./start-guard');
 const { rememberSize } = require('./window-size');
 const { promisify: _promisify } = require('util');
@@ -330,6 +331,7 @@ const proSchema = {
       interfaceName: { type: 'string', default: 'gatecontrol0' },
       autoConnect:   { type: 'boolean', default: true },
       killSwitch:    { type: 'boolean', default: false },
+      killSwitchPaused: { type: 'boolean' }, // somebody has unblocked the internet: it blocks again once the VPN stands
       rdpAllow:      { type: 'boolean', default: false },
       splitTunnel:   { type: 'boolean', default: false },
       splitRoutes:   { type: 'string', default: '' },
@@ -392,6 +394,8 @@ let mainWindow = null;
 let tray = null;
 let wgService = null;
 let killSwitchSvc = null;
+let blockExit = null; // the way out of a block when the app is gone (block-exit.js)
+let crashBack = null; // the app ended while it blocked, this is the start after that: { failed }, until the VPN stands
 let rdpAllowSvc = null;
 let remoteHost = null; // Fernzugriff: this PC as a host (./remote-host.js)
 let terminal = null; // Fernzugriff stage 3: the SSH terminal window (./terminal.js)
@@ -770,7 +774,7 @@ function createWindow() {
   // Vault auto-lock "immediately" (0): the window goes to the tray / taskbar.
   // Drive 1.11: "Beim Verlassen sperren" locks the Drive vaults the same way.
   // Windows ends the session: before-quit does not come then
-  mainWindow.on('session-end', () => stopVaultCopies());
+  mainWindow.on('session-end', () => { store.set('endedWithWindows', true); stopVaultCopies(); });
   mainWindow.on('hide', () => { vault?.windowHidden(); drive?.windowHidden?.(); notes?.windowHidden?.(); });
   mainWindow.on('minimize', () => { vault?.windowHidden(); drive?.windowHidden?.(); notes?.windowHidden?.(); });
 }
@@ -813,6 +817,7 @@ async function applyClientPolicy({ startup = false } = {}) {
   if (changed['tunnel.killSwitch'] === true && flow?.up && !killSwitchSvc.enabled) {
     try { await killSwitchSvc.enable(); } catch (err) { log.error('Kill-switch (policy) failed:', err.message); }
   }
+  if (Object.prototype.hasOwnProperty.call(changed, 'tunnel.killSwitch')) blockExit?.wanted(changed['tunnel.killSwitch'] === true);
   if (Object.prototype.hasOwnProperty.call(changed, 'app.startWithWindows') && !e2e) {
     setAutostartTask(changed['app.startWithWindows']).catch((err) => log.warn('Autostart (policy) failed:', err.message));
   }
@@ -923,6 +928,7 @@ function connectionState(status, error = null) {
     connectedSince: tunnelState.connectedSince,
     killSwitch: store.get('tunnel.killSwitch', false),
     blocking: killSwitchSvc?.enabled === true, // the kill switch blocks now
+    afterCrash: crashBack?.failed === true && !flow?.up, // it goes on blocking since a crash, and there is no VPN yet
     rdpAllow: store.get('tunnel.rdpAllow', false),
     waiting: [...unsentNow].map(([kind, q]) => ({ kind, count: q.count })), // for an answer (showUnsent)
     redirectedTo: apiClient?.redirectedTo || null, // the server sends the app to another address, and it does not follow
@@ -979,7 +985,7 @@ function createFlow() {
       disconnect: () => wgService.disconnect(),
     },
     killSwitch: {
-      wanted: () => store.get('tunnel.killSwitch', false) === true,
+      wanted: () => killSwitchApplies(),
       enabled: () => killSwitchSvc.enabled === true,
       enable: async () => {
         await killSwitchSvc.enable();
@@ -993,6 +999,7 @@ function createFlow() {
     verify: async ({ auto, calm }) => {
       const ok = await waitForHandshake(() => wgService.getStats(), { timeoutMs: auto ? 30000 : 10000, intervalMs: calm ? 2000 : 250 });
       steps?.done('handshake', ok ? null : 'none');
+      if (ok) store.delete('tunnel.killSwitchPaused'); // from now on it blocks again: the flow asks right after this
       onlyOldAddress = !ok && killSwitchSvc.enabled && await wgService.onlyOldAddress(); // asking for its name is blocked, too
       return ok;
     },
@@ -1056,6 +1063,11 @@ async function prepareConnect(run) {
 
 function tunnelConnected() {
   tunnelState.connected = true;
+  if (crashBack) {
+    crashBack = null;
+    notify(t('ui.crash.back'), { title: t('ui.crash.backTitle'), force: true });
+  }
+  tellFreed();
   tunnelState.connectedSince = new Date();
 
   updateTray('connected');
@@ -1134,6 +1146,7 @@ function connectFailed(err, { aborted }) {
   // It failed before the tunnel was touched: the one before is still there and watched
   tunnelState.connected = flow.up;
   if (flow.up) connectionMonitor?.start();
+  if (!aborted && !flow.up) noVpnAfterCrash();
   if (!aborted && !flow.up && autoConnect.quiet) {
     log.warn('Connecting without the person failed, it is tried again:', err.message);
     // the PC is open although it should be blocked: said at once, and once
@@ -1204,6 +1217,54 @@ async function syncPeerDnsRules({ force = false } = {}) {
   if (r.ok) peerZones = r.zones;
 }
 
+/** Wanted, and nobody has unblocked the internet since the VPN last stood */
+const killSwitchApplies = () => store.get('tunnel.killSwitch', false) === true && store.get('tunnel.killSwitchPaused', false) !== true;
+
+// ── After a crash ────────────────────────────────────────────
+// The kill switch goes on blocking then, and the app comes back once by itself (block-exit.js). Without a VPN the window says
+// why there is no internet and lets the person unblock it, also when the policy prescribes the kill switch: nobody may be left
+// without a way out. It blocks again once the VPN stands, and the server is told.
+
+function noVpnAfterCrash() {
+  if (!crashBack || crashBack.failed) return;
+  crashBack.failed = true;
+  broadcastState(tunnelStatus());
+  showWindow();
+}
+
+async function freeInternet() {
+  store.set('tunnel.killSwitchPaused', true);
+  rememberFreed(Date.now());
+  crashBack = null;
+  await flow.disconnect(() => takeTunnelDown(), { byPerson: true }).catch((err) => log.error('Unblocking the internet:', err.message));
+  broadcastState(tunnelStatus());
+  return { ok: killSwitchSvc.enabled !== true };
+}
+
+function rememberFreed(at) {
+  log.warn('Kill switch: the internet was unblocked by hand');
+  store.set('killSwitchFreed', [...(store.get('killSwitchFreed') || []), new Date(at).toISOString()].slice(-10));
+}
+
+/** The server hears of it as soon as the app reaches it; one that does not know this yet is asked again later. */
+async function tellFreed() {
+  const all = store.get('killSwitchFreed') || [];
+  if (!all.length) return;
+  try {
+    await apiClient.client.post('/api/v1/client/killswitch/freed', { at: all });
+    store.set('killSwitchFreed', (store.get('killSwitchFreed') || []).slice(all.length));
+  } catch (err) { log.info(`Kill switch: the server was not told yet: ${err.response?.status || err.message}`); }
+}
+
+/** With the window of Windows, when the app itself cannot go on → unblock? */
+function askToFree(err) {
+  return dialog.showMessageBoxSync({
+    type: 'error', noLink: true, title: 'GateControl Pro', message: t('ui.crash.title'),
+    detail: [t('ui.crash.ended'), t('ui.crash.after'), t('ui.crash.menu'), err.message].join('\n\n'),
+    buttons: [t('ui.crash.free'), t('ui.crash.keep')], defaultId: 1, cancelId: 1,
+  }) === 0;
+}
+
 const killSwitchRequired = () => clientPolicy?.getPolicy().killSwitch === 'required';
 /** Does cancelling lift the block while there is no VPN? Not when the policy prescribes the kill switch or the VPN. */
 const cancelLifts = () => !killSwitchRequired() && !policyLocks().disconnect;
@@ -1213,12 +1274,13 @@ const keepsBlock = () => !flow.up && killSwitchRequired();
 /** byPerson: in the window or the tray, not by the app itself. */
 function disconnectTunnel({ byPerson = false } = {}) {
   const keepBlock = keepsBlock();
+  if (byPerson) crashBack = null;
   return flow.disconnect(() => takeTunnelDown({ keepBlock }), { byPerson }).catch((err) => { connectFailed(err, { aborted: false }); });
 }
 /** Disconnect and connect again, with more attempts if need be → connected with the first one? Somebody disconnects meanwhile: it stays so. */
 async function restartTunnel({ configIsNew = false } = {}) {
   let keepBlock = keepsBlock();
-  if (killSwitchSvc.enabled && store.get('tunnel.killSwitch', false)) {
+  if (killSwitchSvc.enabled && killSwitchApplies()) {
     // The block stays closed: the new configuration is fetched while the way to the server is still there, then the new VPN
     // server is let through, and only then the tunnel changes.
     const stops = flow.stops;
@@ -1298,7 +1360,9 @@ function notifyKillSwitch(key) {
 
 /** The person turns it on or off (window, tray): src/main/killswitch-setting.js. */
 async function toggleKillSwitch(enabled) {
+  store.delete('tunnel.killSwitchPaused');
   const ks = await switchKillSwitch({ enabled: enabled === true, killSwitch: killSwitchSvc, store, log });
+  blockExit?.wanted(ks.wanted || ks.blocking);
   if (ks.notice) notifyKillSwitch(ks.notice);
   // Without „start with Windows“ nobody is there after a shutdown to lift the block or to explain it
   else if (enabled === true && store.get('app.startWithWindows', true) !== true) notify(t('ui.killswitch.afterBoot'), { title: t('killswitch.label'), force: true });
@@ -1418,6 +1482,11 @@ function initializeServices() {
   });
   wgService = new TunnelControl(system.tunnel, { log });
   killSwitchSvc = new KillSwitchControl(system.killSwitch);
+  blockExit = createBlockExit({ log, lang: () => (getLocale() === 'en' ? 'en' : 'de'), ...(e2e?.blockExit ? { os: e2e.blockExit() } : {}) });
+  for (const order of ['enable', 'disable', 'recoverStaleState', 'endTry']) {
+    const go = killSwitchSvc[order].bind(killSwitchSvc);
+    killSwitchSvc[order] = async (...args) => { try { return await go(...args); } finally { blockExit.blocks(killSwitchSvc.enabled === true); } };
+  }
   const remoteDesktop = remoteDesktopControl(system.remoteDesktop);
   rdpAllowSvc = remoteDesktop.allow;
 
@@ -2045,6 +2114,7 @@ function registerIpcHandlers() {
     connectTunnel,
     disconnectTunnel,
     restartTunnel,
+    freeInternet,
     showUnsent,
     // set up at a server (again): a tunnel that is up or being built belongs to the old one
     // somebody is connected to this PC: asked before another access ends it; also when the app was started in such a session
@@ -2172,13 +2242,17 @@ function stopVaultCopies() {
   for (const service of [drive, notes]) try { service?.stop(); } catch (err) { log.error('Ending a service failed:', err.message); }
 }
 
-/** An error nobody caught, with the window there: what it has blocked is lifted as when quitting, it is said, and the app ends. */
+/**
+ * An error nobody caught, with the window there: it is said, and the app ends. While the kill switch blocks it goes on blocking:
+ * the app comes back once, or it is asked.
+ */
 async function endAfterError(err) {
   ending = true;
   quitCleanupDone = true;
   app.isQuitting = true;
   log.error('The app ends because of an error:', err);
   let internet = 'unknown';
+  const shut = killSwitchSvc?.enabled === true;
   const limit = new Promise((_resolve, reject) => { setTimeout(() => reject(new Error('no answer')), 15000); });
   stopVaultCopies();
   // the RDP sessions first: the server hears of their end while the tunnel stands
@@ -2188,12 +2262,33 @@ async function endAfterError(err) {
   ]);
   try {
     await Promise.race([flow.disconnect(() => wgService.disconnect()).catch(() => {}), new Promise((r) => { setTimeout(r, 8000); })]);
-    internet = await Promise.race([liftBlock(), limit]);
+    if (!shut) internet = await Promise.race([liftBlock(), limit]);
     await Promise.race([releaseRdpOnQuit(), limit]);
   } catch (e) { log.error('The block could not be lifted:', e.message); }
+  if (shut) { await endBlocked(err); return; }
   try {
     dialog.showErrorBox(t('ui.start.crashed'), `${err.message}\n\n${t(`ui.start.internet.${internet}`)}\n\n${t('ui.start.again')}`);
   } finally { app.exit(1); }
+}
+
+/** What watches over the app starts it again, or asks. Is it not there, the app does that itself. */
+async function endBlocked(err) {
+  try {
+    if (!blockExit.watching) {
+      const again = process.argv.includes(AFTER_CRASH) && process.uptime() < 600;
+      if (!again && isInstalled()) app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== AFTER_CRASH), AFTER_CRASH] });
+      else if (askToFree(err)) await liftPaused();
+    }
+  } catch (e) { log.error('Ending while the internet is blocked:', e.message); } finally { app.exit(1); }
+}
+
+/** Unblocked at a question of the app that ends then */
+async function liftPaused() {
+  store.set('tunnel.killSwitchPaused', true);
+  rememberFreed(Date.now());
+  const ks = killSwitchSvc || new KillSwitchControl(createSystem({ log, edition: 'pro' }).killSwitch);
+  await ks.recoverStaleState({ keepActive: false });
+  await ks.disable();
 }
 
 app.on('ready', () => {
@@ -2201,6 +2296,7 @@ app.on('ready', () => {
     store,
     log,
     free: liftBlock,
+    ask: async (err) => ((killSwitchSvc ? killSwitchSvc.enabled : blockedBefore()) ? (askToFree(err) ? (await liftPaused(), 'free') : 'kept') : null),
     tell: ({ err, internet }) => dialog.showErrorBox(t('ui.start.failed'), `${err.message}\n\n${t(`ui.start.internet.${internet}`)}\n\n${t('ui.start.again')}`),
     end: () => { quitCleanupDone = true; app.exit(1); },
   });
@@ -2210,8 +2306,11 @@ app.on('ready', () => {
   try { startApp(); } catch (err) { startBroke(err); }
 });
 
-/** Does the app connect by itself after the start? After an update as before it, else as set; the policy comes first. */
-const connectsAtStart = () => afterUpdate.connectsAtStart(beforeUpdate, {
+const blockedBefore = ({ withWindows = false, freedAt = null } = {}) => crashed({
+  stateFile: path.join(app.getPath('userData'), 'killswitch-state.json'), wanted: killSwitchApplies(), withWindows, freedAt,
+});
+/** Does the app connect by itself after the start? After an update as before it, after a crash while it blocked; else as set, the policy comes first. */
+const connectsAtStart = () => !!crashBack || afterUpdate.connectsAtStart(beforeUpdate, {
   autoConnect: store.get('tunnel.autoConnect', true),
   forced: clientPolicy.getPolicy().autoConnect !== 'user',
 });
@@ -2247,13 +2346,27 @@ function startApp() {
   // Kam der letzte Start danach nicht bis zum Fenster, kommt diesmal erst das Fenster.
   // Auch ohne zu verbinden: Vor dem Update war vorgeschrieben gesperrt, und die Person hatte abgebrochen.
   const stayedBlocked = killSwitchRequired() && beforeUpdate?.blocking === true;
-  const blocksNow = store.get('tunnel.killSwitch', false) && (connectsAtStart() || stayedBlocked) && fsSync.existsSync(WG_CONFIG_FILE);
+  const freedAt = blockExit.freedAt();
+  if (freedAt && freedAt > (store.get('killSwitchFreedAt') || 0)) {
+    store.set('killSwitchFreedAt', freedAt);
+    store.set('tunnel.killSwitchPaused', true);
+    rememberFreed(freedAt);
+  }
+  const withWindows = store.get('endedWithWindows') === true;
+  store.delete('endedWithWindows');
+  if (!beforeUpdate && fsSync.existsSync(WG_CONFIG_FILE) && blockedBefore({ withWindows, freedAt })) {
+    log.warn('The app ended while the kill switch blocked: it goes on blocking');
+    crashBack = { failed: false };
+    setTimeout(noVpnAfterCrash, 45000).unref?.();
+  }
+  const blocksNow = killSwitchApplies() && (connectsAtStart() || stayedBlocked) && fsSync.existsSync(WG_CONFIG_FILE);
   const windowFirst = blocksNow && !killSwitchRequired() && !startGuard.blocksNow(); // eine vorgeschriebene Sperre geht dafür nicht auf
   const firewall = (fn) => async () => { firewallSteps++; try { await fn(); } finally { firewallSteps--; } };
   killSwitchRecovery = (async () => {
     // it did not work: once more when connecting, then it is said
     // What a crash left blocked by the policy stays so.
     if (blocksNow && !windowFirst && (await startGuard.step('kill switch', firewall(() => killSwitchSvc.enable())) !== 'failed' || killSwitchRequired())) return;
+    if (crashBack) return; // it blocks since the crash: nothing opens now, connecting sees to the rest
     await startGuard.step('kill switch, cleaning up', firewall(() => recoverKillSwitch({ killSwitch: killSwitchSvc, store, wgService, log })));
   })();
 
@@ -2287,7 +2400,11 @@ function startApp() {
   createWindow();
   const windowLoaded = new Promise((resolve) => { mainWindow.webContents.once('did-finish-load', resolve); });
   powerMonitor?.on?.('resume', () => flow.wake());
-  windowLoaded.then(() => { startIsOver(); afterUpdate.forget(store); });
+  windowLoaded.then(() => {
+    startIsOver();
+    afterUpdate.forget(store);
+    if (store.get('tunnel.killSwitch', false)) blockExit.wanted(true);
+  });
   createTray();
 
   // Drive plugin 1.22: the vault viewer's bytes (gcvault:) — only tokens the page opened, revoked on close and lock
@@ -2340,7 +2457,7 @@ function startApp() {
         notify(t('ui.start.blockedLater'), { title: t('killswitch.label'), force: true });
       }
       if (flow.stops !== stops || app.isQuitting || !connectsAtStart()) { connectsSoon = null; return; }
-      const trying = autoConnect.run({ keep: !!beforeUpdate });
+      const trying = autoConnect.run({ keep: !!beforeUpdate || !!crashBack });
       connectsSoon = null;
       await trying;
     })().catch((err) => { connectsSoon = null; log.error(`Auto-connect: ${err.message}`); });

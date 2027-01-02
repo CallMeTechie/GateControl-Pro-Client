@@ -1,0 +1,150 @@
+'use strict';
+
+/**
+ * GateControl – the kill switch goes on blocking when the app crashes; this is the way out of it.
+ *
+ *   const exit = createBlockExit({ log, lang });
+ *   exit.blocks(true | false)   the kill switch blocks now, or not any more: as long as it does, Windows' own PowerShell runs beside
+ *                               the app (resources/notausgang/internet-freigeben.ps1 -Watch). Ends the app while it blocks, that
+ *                               starts it once more (--after-crash), and when that does not work it asks.
+ *   exit.watching               it is there: whoever ends because of an error need not see to the block
+ *   exit.wanted(true | false)   the person has the kill switch on, or off: the script lies in a folder of its own below „Program
+ *                               Files“ that only administrators can change, and in the start menu. Off: both are gone.
+ *   exit.freedAt()              → when somebody has lifted the block with it (ms), or null
+ *
+ *   crashed({ … })              → did the app end while it blocked, and nobody meant it?
+ *
+ * The folder is not the one of the app: it is also there when the app is broken or an update has failed. The uninstaller
+ * lifts the block first, and then removes the folder and the entry (build/installer.nsh).
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const FOLDER = 'GateControl Pro Notausgang';
+const SCRIPT = 'internet-freigeben.ps1';
+const FREED = 'freigegeben.txt';
+// build/installer.nsh removes both
+const ENTRIES = { de: 'GateControl Pro - Internet freigeben.lnk', en: 'GateControl Pro - Unblock internet.lnk' };
+const AFTER_CRASH = '--after-crash';
+const AGAIN_MS = 60000;
+
+const ARGS = (file, ...more) => ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file, ...more];
+
+function parts() {
+  const { adminDir } = require('@gatecontrol/client-core/src/utils/admin-dir');
+  const { systemExe, programData, powershellEnv } = require('@gatecontrol/client-core/src/utils/windows-paths');
+  const { app, shell } = require('electron');
+  return {
+    platform: process.platform,
+    folder: () => adminDir(FOLDER),
+    menu: () => path.join(programData(), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    source: () => path.join(app.isPackaged ? path.join(process.resourcesPath, 'resources') : path.join(__dirname, '..', '..', 'resources'), 'notausgang', SCRIPT),
+    powershell: () => systemExe('powershell'),
+    env: powershellEnv,
+    link: (file, to) => shell.writeShortcutLink(file, fs.existsSync(file) ? 'replace' : 'create', to),
+    spawn,
+  };
+}
+
+/**
+ * @param {object} o
+ * @param {object} o.log
+ * @param {() => string} o.lang - 'de' | 'en'
+ * @param {object} [o.os] - tests
+ */
+function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
+  const on = os.platform === 'win32';
+  let child = null;
+  let shut = false;
+  let timer = null;
+
+  /** The script in its folder, as this version brings it → its path */
+  function place() {
+    const file = path.join(os.folder(), SCRIPT);
+    const text = fs.readFileSync(os.source());
+    let there = null;
+    try { there = fs.readFileSync(file); } catch { /* not yet */ }
+    if (!there || !there.equals(text)) fs.writeFileSync(file, text);
+    return file;
+  }
+
+  function entry(file) {
+    const wanted = ENTRIES[lang()] || ENTRIES.en;
+    for (const name of Object.values(ENTRIES)) if (name !== wanted) fs.rmSync(path.join(os.menu(), name), { force: true });
+    os.link(path.join(os.menu(), wanted), { target: os.powershell(), args: ARGS(`"${file}"`).join(' '), description: 'GateControl Pro', icon: os.icon?.(), iconIndex: 0 });
+  }
+
+  function start() {
+    clearTimeout(timer);
+    timer = null;
+    if (!shut || child) return;
+    let c;
+    try {
+      c = os.spawn(os.powershell(), ARGS(place(), '-Watch'), { detached: true, windowsHide: true, stdio: 'ignore', env: os.env() });
+    } catch (err) { log.error('Kill switch: nobody watches over the app:', err.message); later(); return; }
+    child = c;
+    const gone = (why) => {
+      if (child !== c) return;
+      child = null;
+      log.warn(`Kill switch: what watches over the app has ended (${why})`);
+      later();
+    };
+    c.once('error', (err) => gone(err.message));
+    c.once('exit', (code) => gone(code));
+    c.unref();
+  }
+  function later() {
+    if (!shut || timer) return;
+    timer = setTimeout(start, again);
+    timer.unref?.();
+  }
+
+  return {
+    get watching() { return !!child; },
+    blocks(is) {
+      if (!on || shut === is) return;
+      shut = is;
+      if (is) { start(); return; }
+      clearTimeout(timer);
+      timer = null;
+      const c = child;
+      child = null;
+      if (c) try { c.kill(); } catch { /* it has just ended */ }
+    },
+    wanted(is) {
+      if (!on) return;
+      try {
+        if (is) entry(place());
+        else {
+          for (const name of Object.values(ENTRIES)) fs.rmSync(path.join(os.menu(), name), { force: true });
+          const dir = os.folder();
+          for (const name of [SCRIPT, FREED]) fs.rmSync(path.join(dir, name), { force: true });
+        }
+      } catch (err) { log.error(`Kill switch: the way out could not be ${is ? 'made' : 'removed'}:`, err.message); }
+    },
+    freedAt() {
+      if (!on) return null;
+      try { return Date.parse(fs.readFileSync(path.join(os.folder(), FREED), 'utf8').trim()) || null; } catch { return null; }
+    },
+  };
+}
+
+/**
+ * The kill switch writes down that it blocks (core system/killswitch.js) and takes that away when it opens.
+ * @param {object} o
+ * @param {string} o.stateFile
+ * @param {boolean} o.wanted - the setting
+ * @param {boolean} o.withWindows - Windows has ended the app: signing out, shutting down
+ * @param {number|null} o.freedAt - somebody has lifted it since
+ */
+function crashed({ stateFile, wanted, withWindows, freedAt = null }) {
+  if (!wanted || withWindows) return false;
+  try {
+    const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    return s.blocking !== false && !(freedAt && freedAt >= (Date.parse(s.updatedAt) || 0));
+  } catch (err) { return err.code !== 'ENOENT'; } // not readable: it may block
+}
+
+module.exports = { createBlockExit, crashed, AFTER_CRASH, FOLDER, SCRIPT, FREED, ENTRIES };

@@ -23,6 +23,8 @@ api.getDeviceId = () => ipcRenderer.invoke('app:device-id');
 
 // Asks what waits after a new access (the hint on the overview)
 api.showUnsent = () => ipcRenderer.invoke('unsent:show');
+// after a crash the kill switch goes on blocking: the way out → { ok }
+api.freeInternet = () => ipcRenderer.invoke('tunnel:free-internet');
 
 // Pro: system DNS check (Settings → DNS)
 api.dns.checkSystem = () => ipcRenderer.invoke('dns:check-system');

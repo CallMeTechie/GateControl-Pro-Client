@@ -90,6 +90,8 @@ function registerProIpc(ipcMain, ctx) {
     // disconnect and connect as one: who disconnects meanwhile wins
     'tunnel:status': () => ctx.connectionState(),
     'tunnel:reconnect': () => ctx.restartTunnel(),
+    // after a crash: no VPN, and the kill switch blocks
+    'tunnel:free-internet': () => ctx.freeInternet(),
     // what waits for an answer after a new access: the question, as from its notification
     'unsent:show': () => ctx.showUnsent(),
     // Renderer expects the raw server answer (vpnDns) and combines it with

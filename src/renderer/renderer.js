@@ -653,8 +653,30 @@ function updateUI() {
 	$$('.svc-open').forEach((b) => { b.disabled = !connected; });
 	$('#services-empty').hidden = !(connected && servicesList.length === 0);
 
+	showCrash(state);
 	togglePortalBtn();
 }
+
+// After a crash: no VPN, and the kill switch goes on blocking. Kept blocked, it does not ask again until the next start.
+let crashAnswered = false;
+function showCrash(state) {
+	const dlg = $('#crash-dialog');
+	const show = state.afterCrash === true && !!state.blocking && !crashAnswered;
+	if (show === !dlg.hidden) return;
+	$('#crash-required').hidden = policyState.policy?.killSwitch !== 'required';
+	dlg.hidden = !show;
+	if (show) $('#crash-keep').focus();
+}
+$('#crash-keep').addEventListener('click', () => { crashAnswered = true; $('#crash-dialog').hidden = true; });
+$('#crash-free').addEventListener('click', async () => {
+	const b = $('#crash-free');
+	b.disabled = true;
+	const r = await window.gatecontrol.freeInternet().catch(() => null);
+	b.disabled = false;
+	crashAnswered = true;
+	$('#crash-dialog').hidden = true;
+	showToast(t(r?.ok ? 'ui.crash.freed' : 'ui.crash.failed'), r?.ok ? 'success' : 'error', 8000);
+});
 
 // Tick the "connected since" counters once per second
 setInterval(() => {
