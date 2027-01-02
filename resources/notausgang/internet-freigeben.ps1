@@ -9,7 +9,7 @@
 #
 # Mehr Angaben gibt es nicht. Welche App das ist, sagt ihm Windows (das Programm, das ihn gestartet hat), und neu gestartet wird nur
 # eine, die unter "Programme" liegt. Aufgehoben wird nur die Sperre von GateControl Pro. Sperrt auch GateControl Community, bleibt
-# deren Sperre, und das Fenster sagt es.
+# deren Sperre, und das Fenster sagt, wie sie aufgeht; hat Community keinen eigenen Notausgang, geht es mit einem zweiten Knopf.
 param([switch]$Watch)
 
 $ErrorActionPreference = 'Stop'
@@ -26,10 +26,18 @@ $THEIRS = '^GateControl_Community_KS_[A-Za-z0-9_]+$'
 $OLD = '^GateControl_KS_[A-Za-z0-9_]+$'   # aeltere Fassungen beider Apps
 $PROFILES = 'Domain', 'Private', 'Public'
 
+# Ist GateControl Community da (installiert oder gestartet)? Ihre Regeln allein sagen es nicht: Sie koennen uebrig sein.
+$programFiles = [Environment]::GetFolderPath('ProgramFiles')
+$app2 = 'GateControl Community Client'
+function Test-OtherApp {
+  (Test-Path -LiteralPath "$programFiles\$app2\$app2.exe") -or [bool](Get-Process -Name $app2 -ErrorAction SilentlyContinue) -or
+    [bool][Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\aa07f3aa-9926-52f3-be30-dbe287d6b2ea', 'InstallLocation', '')
+}
+function Test-OtherExit { Test-Path -LiteralPath "$programFiles\GateControl Community Notausgang\internet-freigeben.ps1" }
+
 function Get-OurRules {
-  $all = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -match $OURS -or $_.DisplayName -match $THEIRS -or $_.DisplayName -match $OLD })
-  $both = @($all | Where-Object { $_.DisplayName -match $THEIRS }).Count -gt 0
-  @($all | Where-Object { $_.DisplayName -match $OURS -or (-not $both -and $_.DisplayName -match $OLD) })
+  $old = -not (Test-OtherApp)   # sonst koennen die alten ihr gehoeren
+  @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -match $OURS -or ($old -and $_.DisplayName -match $OLD) })
 }
 function Get-Shut { @($PROFILES | Where-Object { (Get-NetFirewallProfile -PolicyStore PersistentStore -Name $_).DefaultOutboundAction -eq 'Block' }) }
 
@@ -41,8 +49,9 @@ function Get-NetshPolicy($name) {
 }
 function Test-NetshRule($app) { foreach ($n in 'Allow_Loopback', 'Allow_WG_Endpoint', 'Allow_VPN_Out') { & $netsh advfirewall firewall show rule "name=GateControl_$($app)_KS_$n" | Out-Null; if ($LASTEXITCODE -eq 0) { return $true } }; $false }
 
-# Hat auch GateControl Community Regeln ihres Kill-Switch da?
+# Sperrt auch GateControl Community? Die Grundeinstellung gehoert dann beiden.
 function Test-Other {
+  if (-not (Test-OtherApp)) { return $false }
   try { return @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -match $THEIRS }).Count -gt 0 } catch { }
   Test-NetshRule 'Community'
 }
@@ -59,10 +68,7 @@ function Test-Block {
   Test-NetshRule 'Pro'
 }
 
-# Zuerst die Grundeinstellung, dann die Regeln: Bricht es dazwischen ab, ist das Internet schon frei.
-# Die Grundeinstellung teilen sich beide Apps. Sperrt auch GateControl Community, bleibt sie, und nur unsere Regeln gehen.
-function Clear-Block {
-  if (Test-Other) { Get-OurRules | Remove-NetFirewallRule; Write-Freed; return }
+function Open-Policy {
   try {
     foreach ($p in Get-Shut) { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $p -DefaultOutboundAction Allow }
   } catch {
@@ -73,6 +79,13 @@ function Clear-Block {
       if ($LASTEXITCODE -ne 0) { throw "netsh: $p" }
     }
   }
+}
+
+# Zuerst die Grundeinstellung, dann die Regeln: Bricht es dazwischen ab, ist das Internet schon frei.
+# Sperrt auch GateControl Community, bleibt die Grundeinstellung, und nur unsere Regeln gehen.
+function Clear-Block {
+  if (Test-Other) { Get-OurRules | Remove-NetFirewallRule; Write-Freed; return }
+  Open-Policy
   try { Get-OurRules | Remove-NetFirewallRule } catch { }   # was bleibt, erlaubt nur etwas; die App raeumt es weg
   Write-Freed
 }
@@ -112,6 +125,19 @@ function Show-Window($head, $text, $buttons) {
   $script:chosen
 }
 
+# GateControl Community sperrt noch: wie das aufgeht. Hat sie keinen Notausgang (aeltere Fassung), geht es auch von hier.
+function Ask-Other($head) {
+  $close = T ('Schlie' + [char]0xDF + 'en') 'Close'
+  if (Test-OtherExit) {
+    [void](Show-Window $head (T ('GateControl Community sperrt das Internet noch. ' + [char]0xD6 + 'ffne GateControl Community, oder nimm im Startmen' + [char]0xFC + ' den Eintrag GateControl Community - Internet freigeben.') 'GateControl Community still blocks the internet. Open GateControl Community, or use the entry GateControl Community - Unblock internet in the start menu.') @($close))
+    return
+  }
+  $text = T ('GateControl Community sperrt das Internet noch. ' + [char]0xD6 + 'ffne GateControl Community und schalte dort den Kill-Switch aus. Startet es nicht, hebst du die Sperre hier auf.') 'GateControl Community still blocks the internet. Open GateControl Community and turn off the kill switch there. If it does not start, lift the block here.'
+  if ((Show-Window $head $text @((T 'Auch diese Sperre aufheben' 'Lift this block as well'), $close)) -ne 1) { return }
+  Open-Policy
+  [void](Show-Window (T 'Das Internet ist wieder frei' 'The internet is free again') (T ([char]0xD6 + 'ffne GateControl, wenn du das VPN wieder brauchst.') 'Open GateControl when you need the VPN again.') @($close))
+}
+
 function Ask($why) {
   # Neben der App: je angemeldeter Person nur eine Frage zugleich. Wer selbst fragt (Startmenue), bekommt immer ein Fenster;
   # zweimal aufheben schadet nicht.
@@ -125,9 +151,8 @@ function Ask($why) {
   try {
     $go = T 'Internet freigeben' 'Unblock internet'
     $close = T ('Schlie' + [char]0xDF + 'en') 'Close'
-    $theirs = T ('GateControl Community sperrt das Internet. ' + [char]0xD6 + 'ffne GateControl Community, oder nimm im Startmen' + [char]0xFC + ' den Eintrag GateControl Community - Internet freigeben.') 'GateControl Community blocks the internet. Open GateControl Community, or use the entry GateControl Community - Unblock internet in the start menu.'
     if (-not (Test-Block)) {
-      if ((Test-Shut) -and (Test-Other)) { [void](Show-Window (T 'GateControl Pro sperrt das Internet nicht' 'GateControl Pro does not block the internet') $theirs @($close)); return }
+      if ((Test-Shut) -and (Test-Other)) { Ask-Other (T 'GateControl Pro sperrt das Internet nicht' 'GateControl Pro does not block the internet'); return }
       [void](Show-Window (T 'GateControl Pro sperrt das Internet nicht' 'GateControl Pro does not block the internet') (T 'Kommst du trotzdem nicht ins Internet, liegt es an etwas anderem.' 'If you still cannot get online, something else is the reason.') @($close))
       return
     }
@@ -135,7 +160,7 @@ function Ask($why) {
     if ((Show-Window (T 'Der Kill-Switch sperrt das Internet' 'The kill switch blocks the internet') "$why$after" @($go, (T 'Gesperrt lassen' 'Keep blocked'))) -ne 1) { return }
     try {
       Clear-Block
-      if (Test-Shut) { [void](Show-Window (T 'GateControl Pro sperrt nicht mehr' 'GateControl Pro does not block any more') $theirs @($close)); return }
+      if (Test-Shut) { Ask-Other (T 'GateControl Pro sperrt nicht mehr' 'GateControl Pro does not block any more'); return }
       [void](Show-Window (T 'Das Internet ist wieder frei' 'The internet is free again') (T ([char]0xD6 + 'ffne GateControl Pro, wenn du das VPN wieder brauchst.') 'Open GateControl Pro when you need the VPN again.') @($close))
     } catch {
       [void](Show-Window (T ('Die Sperre lie' + [char]0xDF + ' sich nicht aufheben') 'The block could not be lifted') ((T ('Starte den PC neu und versuch es noch einmal. Hilft das nicht, deinstalliere GateControl Pro: Auch das hebt die Sperre auf.') 'Restart the PC and try again. If that does not help, uninstall GateControl Pro: that lifts the block as well.') + "`n`n$($_.Exception.Message)") @($close))

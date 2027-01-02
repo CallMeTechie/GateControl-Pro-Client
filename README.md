@@ -161,7 +161,7 @@ Nach dem Abmelden oder Herunterfahren mit eingeschaltetem VPN bleibt das Interne
 
 Der Eintrag im Startmenü ist da, solange der Kill-Switch eingeschaltet ist. Er braucht die App nicht: Ein Skript in `C:\Program Files\GateControl Pro Notausgang` läuft mit dem PowerShell von Windows und hebt nur die Sperre von GateControl Pro auf. Schreibt der Administrator den Kill-Switch vor, geht es trotzdem, und der Server erfährt davon. Die portable App startet sich nach einem Absturz nicht selbst neu, sie fragt gleich.
 
-Sperrt zugleich der Kill-Switch von GateControl Community, bleibt dessen Sperre bestehen, auch wenn GateControl Pro deinstalliert wird. Das Fenster sagt es dann und nennt den Weg dorthin.
+Sperrt zugleich der Kill-Switch von GateControl Community, hebt der Eintrag im Startmenü nur die Sperre von GateControl Pro auf. Das Fenster sagt dann, wie du Community freigibst. Hat deine Fassung von Community noch keinen solchen Eintrag, geht es dort mit einem zweiten Knopf. Auch beim Deinstallieren von GateControl Pro bleibt die Sperre von Community, wenn Community einen eigenen Eintrag hat.
 
 **Pro und Community gleichzeitig:** Beide Apps nutzen dieselbe Grundeinstellung der Windows-Firewall. Schaltet die eine ihren Kill-Switch aus, sperrt auch der andere nicht mehr, bis er erneut eingeschaltet wird.
 

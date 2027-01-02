@@ -187,23 +187,57 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     assert.equal(count(), 2);
   });
 
-  it('GateControl Community blocks as well: its block stays, and the window says so; nothing of ours is left', async () => {
+  // the other app stands for itself with its entry in the registry, its rule, and its own way out
+  const other = { key: 'HKLM:\\SOFTWARE\\aa07f3aa-9926-52f3-be30-dbe287d6b2ea', exit: path.join(PROGRAMS, 'GateControl Community Notausgang') };
+  const menu = () => spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
+  const both = async ({ installed = true, exit = true } = {}) => {
+    if (installed) ps(`New-Item -Force '${other.key}' | Out-Null; Set-ItemProperty '${other.key}' InstallLocation 'C:\\gc-test'`);
+    if (exit) { fs.mkdirSync(other.exit, { recursive: true }); fs.writeFileSync(path.join(other.exit, 'internet-freigeben.ps1'), ''); }
     block({ only: [...RULES, THEIRS] });
     const before = shut();
-    const menu = () => spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
     menu();
     assert.ok(await window());
     click(0);
-    const w = await window('Community');
-    shot('fenster-andere-app');
-    assert.ok(w, JSON.stringify(seen()));
+    return before;
+  };
+  const noOther = () => { ps(`Remove-Item '${other.key}' -ErrorAction SilentlyContinue`); fs.rmSync(other.exit, { recursive: true, force: true }); };
+  const left = () => [rules().filter((r) => RULES.includes(r)), rules().includes(THEIRS)];
+
+  it('GateControl Community blocks as well: its block stays, and the window says where it is lifted', async () => {
+    try {
+      const before = await both();
+      const w = await window('Community');
+      shot('fenster-andere-app');
+      assert.ok(w, JSON.stringify(seen()));
+      assert.equal(w.buttons.length, 1);
+      click(0);
+      assert.deepEqual([shut(), ...left()], [before, [], true]);
+      await sleep(2000);
+      menu(); // once more: it is not ours
+      assert.ok(await window('Community'));
+      click(0);
+    } finally { noOther(); }
+  });
+
+  it('… and has no way out of its own (an older version): a second button lifts that, too', async () => {
+    try {
+      const before = await both({ exit: false });
+      const w = await window('Community');
+      shot('fenster-andere-app-ohne-notausgang');
+      assert.equal(w?.buttons.length, 2, JSON.stringify(seen()));
+      assert.equal(shut(), before, 'not before it is clicked');
+      click(0);
+      assert.ok(await window('free again') || await window('wieder frei', 1000));
+      click(0);
+      assert.deepEqual([shut(), ...left()], [before.replace(/Block (\w+)/g, 'Allow $1'), [], true]);
+    } finally { noOther(); }
+  });
+
+  it('only rules of GateControl Community are left, it is not installed: the internet is free', async () => {
+    const before = await both({ installed: false, exit: false });
+    assert.ok(await window('free again') || await window('wieder frei', 1000));
     click(0);
-    assert.equal(shut(), before);
-    assert.deepEqual([rules().filter((r) => RULES.includes(r)), rules().includes(THEIRS)], [[], true]);
-    await sleep(2000);
-    menu();
-    assert.ok(await window('Community'), 'asked again: it is not ours');
-    click(0);
+    assert.deepEqual([shut(), ...left()], [before.replace(/Block (\w+)/g, 'Allow $1'), [], true]);
   });
 
   it('a block of somebody else is none of its business', async () => {

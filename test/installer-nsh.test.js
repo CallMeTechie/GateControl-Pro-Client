@@ -137,7 +137,7 @@ describe('NSIS installer script (build/installer.nsh)', () => {
     const uses = resolveDefines(code).split(OTHER_PREFIX).length - 1;
     // der Define, das Zaehlen per PowerShell, das Nachsehen per netsh - sonst nichts
     assert.equal(uses, 3);
-    assert.ok(resolveDefines(code).includes(`$$other = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${OTHER_PREFIX}_*' }).Count;`));
+    assert.ok(resolveDefines(code).includes(`$$other = [IO.File]::Exists([Environment]::GetFolderPath('ProgramFiles')+'\\GateControl Community Notausgang\\internet-freigeben.ps1') -and @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${OTHER_PREFIX}_*' }).Count -gt 0;`));
     assert.ok(resolveDefines(code).includes(`show rule name=${OTHER_PREFIX}_Allow_Loopback\``));
     // Auch nicht per Wildcard: das Legacy-Muster passt nicht auf neue Namen
     assert.ok(!(OTHER_PREFIX + '_Allow_API').startsWith(LEGACY_PREFIX + '_'));
@@ -207,7 +207,7 @@ describe('NSIS installer script (build/installer.nsh)', () => {
     assert.equal(defines.GC_OTHER_KS_PREFIX, OTHER_PREFIX);
     const guarded = psCommands().filter((ps) => ps.includes(`-like '${OTHER_PREFIX}_*'`));
     assert.equal(guarded.length, 1);
-    assert.match(guarded[0], /if \(\$\$other -eq 0\) \{ foreach .*Set-NetFirewallProfile.* \} \}; \$\$ks \| Remove-NetFirewallRule/);
+    assert.match(guarded[0], /if \(-not \$\$other\) \{ foreach .*Set-NetFirewallProfile.* \} \}; \$\$ks \| Remove-NetFirewallRule/);
     const body = macroBody('GC_CLEANUP_KILLSWITCH_FIREWALL');
     assert.match(body, /show rule name=\$\{GC_OTHER_KS_PREFIX\}_Allow_Loopback`\s+Pop \$3\s+\$\{If\} \$3 == 0\s+StrCpy \$2 0/);
   });

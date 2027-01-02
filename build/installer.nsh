@@ -9,6 +9,7 @@
 !define GC_RDP_RULE "GateControl_Pro_RDP_Allow_In_3389"
 !define GC_OTHER_EDITION_GUID "aa07f3aa-9926-52f3-be30-dbe287d6b2ea"
 !define GC_OTHER_EDITION_PRODUCT "GateControl Community Client"
+!define GC_OTHER_EXIT "GateControl Community Notausgang\internet-freigeben.ps1"
 ; Eingehende Regel fuer GateDrop (Direktuebertragung im WLAN, TCP 47731,
 ; nur aus dem lokalen Subnetz) - pro Edition eigener Name.
 !define GC_GATEDROP_RULE "GateControl Pro GateDrop"
@@ -48,9 +49,9 @@
 ;   2. Nur wenn solche Regeln existierten: fuer jedes Profil mit
 ;      Outbound "Block" die Outbound-Policy auf "Allow" (Windows-Standard)
 ;      zuruecksetzen. Der Inbound-Teil bleibt unveraendert. Sperrt auch
-;      der Kill-Switch der anderen Edition (ihre Regeln sind da), bleibt
-;      die Policy: Sie gehoert dann auch ihr, und sie hat einen eigenen
-;      Ausweg.
+;      der Kill-Switch der anderen Edition (sie ist da, ihre Regeln auch),
+;      bleibt die Policy: Sie gehoert dann auch ihr. Aber nur, wenn sie
+;      einen eigenen Notausgang hat; sonst stuende jemand ohne Ausweg da.
 ;   3. Die Regeln loeschen.
 ;   4. Fallback, falls PowerShell/NetSecurity nicht nutzbar ist: bekannte
 ;      feste Regelnamen per netsh loeschen (netsh "name=" ist ein exakter
@@ -235,8 +236,8 @@
   ; alles andere (auch "error" von nsExec) = Fallback ueber netsh.
   ; Hinweis: "$$" ist in NSIS ein literales "$" fuer PowerShell.
   ${If} $6 == 1
-    ; Nur eigene Regeln; die Policy nur, wenn die andere Edition nicht sperrt
-    nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$env:PSModulePath=$$PSHOME+'\Modules'; $$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' }); if ($$ks.Count -eq 0) { exit 0 }; $$other = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_OTHER_KS_PREFIX}_*' }).Count; if ($$other -eq 0) { foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
+    ; Nur eigene Regeln; die Policy bleibt, wenn die andere Edition sperrt und einen Notausgang hat
+    nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$env:PSModulePath=$$PSHOME+'\Modules'; $$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' }); if ($$ks.Count -eq 0) { exit 0 }; $$other = [IO.File]::Exists([Environment]::GetFolderPath('ProgramFiles')+'\${GC_OTHER_EXIT}') -and @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_OTHER_KS_PREFIX}_*' }).Count -gt 0; if (-not $$other) { foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
   ${Else}
     ; Eigene Regeln plus Altregeln (andere Edition nicht vorhanden)
     nsExec::ExecToLog `"$0" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$env:PSModulePath=$$PSHOME+'\Modules'; $$ErrorActionPreference='Stop'; try { $$ks = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $$_.DisplayName -like '${GC_KS_PREFIX}_*' -or $$_.DisplayName -like 'GateControl_KS_*' }); if ($$ks.Count -eq 0) { exit 0 }; foreach ($$p in 'Domain','Private','Public') { if ((Get-NetFirewallProfile -PolicyStore PersistentStore -Name $$p).DefaultOutboundAction -eq 'Block') { Set-NetFirewallProfile -PolicyStore PersistentStore -Name $$p -DefaultOutboundAction Allow } }; $$ks | Remove-NetFirewallRule; exit 10 } catch { exit 2 }"`
@@ -256,6 +257,7 @@
 
     ; Sperrt die andere Edition, bleibt die Policy (feste Regel jedes Kill-Switch: Allow_Loopback)
     ${If} $6 == 1
+    ${AndIf} ${FileExists} "$PROGRAMFILES64\${GC_OTHER_EXIT}"
       nsExec::ExecToLog `"$1" advfirewall firewall show rule name=${GC_OTHER_KS_PREFIX}_Allow_Loopback`
       Pop $3
       ${If} $3 == 0
@@ -417,8 +419,11 @@
 !macroend
 
 !macro customHeader
+  ; Ohne Fenster gibt es kein .onGUIEnd. Mit Fenster waere es hier zu frueh: Die letzte Seite steht noch.
   Function .onInstSuccess
-    DeleteRegKey HKLM "${GC_EXIT_KEY}"
+    ${If} ${Silent}
+      DeleteRegKey HKLM "${GC_EXIT_KEY}"
+    ${EndIf}
   FunctionEnd
   Function .onGUIEnd
     DeleteRegKey HKLM "${GC_EXIT_KEY}"
