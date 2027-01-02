@@ -43,6 +43,7 @@ let createMediaAwake; // ./media-awake.js — no sleep while a film or a video p
 let setupScreenBar; // ./screen-bar.js — Fernzugriff stage 7, the bar at the top while "Bildschirm teilen" runs
 let Store, log, validateWgConfig, registerProIpc, TunnelControl, KillSwitchControl, remoteDesktopControl, ApiClientPro, UpdateControl, ConnectionMonitor, createSystem, dnsRules, RdpManager, runRdpTrustMigration, RdpWolClient;
 let ClientPolicyService, clientPolicyUtil, applyPolicyToStore;
+let steadyStore, patiently; // core utils/steady-store.js
 let createUpdateInstaller, installErrorText;
 let afterUpdate;
 let beforeUpdate = null; // the installer has started the app after an update: what was before (core after-update)
@@ -131,6 +132,7 @@ try {
   // Notification center: push stream from the own server, toasts, inbox,
   // tray entries (core docs/notification-center.md).
   ({ PushClient, NotificationCenter, PushControl, notifyMenuItems, notificationsSchema } = require('@gatecontrol/client-core'));
+  ({ steadyStore, patiently } = require('@gatecontrol/client-core'));
   ({ setupNotifications } = require('./notifications'));
   // Chats (GateControl Messenger): data, live events, outbox, chat toasts
   // (core docs/messenger.md).
@@ -295,7 +297,7 @@ const execFileAsync = _promisify(_execFile);
 // what the tray shows for an RDP session (its name, the address only without one; same as the window)
 const targetLabel = require('../renderer/target-label');
 
-const keyStore = new Store({ name: 'gatecontrol-pro-keyfile', encryptionKey: 'gc-pro-bootstrap' });
+const keyStore = patiently(() => new Store({ name: 'gatecontrol-pro-keyfile', encryptionKey: 'gc-pro-bootstrap' }), { log });
 
 if (!keyStore.get('machineKey')) {
   const newKey = crypto.randomBytes(32).toString('hex');
@@ -378,11 +380,12 @@ const proSchema = {
   },
 };
 
-const store = new Store({
+// a settings file somebody else holds for a moment (on Windows e.g. a virus scanner) is no error that ends the app
+const store = steadyStore(patiently(() => new Store({
   name: 'gatecontrol-pro-config',
   encryptionKey: keyStore.get('machineKey'),
   schema: { ...proSchema, ...notificationsSchema },
-});
+}), { log }), { log });
 
 // ── Globale Referenzen ───────────────────────────────────────
 let mainWindow = null;
