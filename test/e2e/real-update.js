@@ -257,15 +257,27 @@ async function run() {
   await endApp();
 
   // ── 4. an update, and Windows does not let the app start: as if somebody says no to its question ──
+  await updateRefused();
+  await arrived(B, [], { page: true, updated: true });
+  await endApp();
+
+  await crash();
+  await mock.close();
+  say('done');
+}
+
+/** An update after which Windows does not let the app start: the installer waits on its last page. */
+async function updateRefused() {
   const refuse = (on) => ps("Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' ValidateAdminCodeSignatures $env:GC_ON -Type DWord", { GC_ON: on ? '1' : '0' });
   for (let n = 1; ; n++) {
     await needDesktop();
+    const before = mains().map(idOf); // one may still run: the installer ends it
     asPerson(installerOf('dist-b'), '--updated');
     await until('the installer runs', () => installers().length > 0, 30000);
     refuse(true); // no rights for programs that are not signed for Windows: the app is one of them
-    const seen = await until('the installer shows its last page', () => { const t = installerButton(); return mains().length ? { runs: true } : t && /finish|fertig/i.test(t) && { button: t }; }, 180000);
+    const seen = await until('the installer shows its last page', () => { const t = installerButton(); return mains().some((p) => !before.includes(idOf(p))) ? { runs: true } : t && /finish|fertig/i.test(t) && { button: t }; }, 180000);
     refuse(false);
-    if (seen.button) { must(mains().length === 0, `the app was not started, „${seen.button}“ is there again`); break; }
+    if (seen.button) { must(mains().length === 0, `the app was not started, „${seen.button}“ is there again`); return; }
     // Without an Explorer the installer starts the app itself, with its own rights (StdUtils, „fallback“): Windows asks nobody
     // then. That is as it should be, but not what is looked at here.
     if (desktopOf() || n === 3) throw new Error(`FAILED: the app was started although Windows refuses it (the Explorer ${desktopOf() ? 'runs' : 'has ended'}, try ${n})`);
@@ -273,27 +285,27 @@ async function run() {
     await until('no installer is left', () => installers().length === 0, 60000);
     await endApp();
   }
-  await arrived(B, [], { page: true, updated: true });
-  await endApp();
-
-  if (PRODUCT === 'pro') await crash();
-  await mock.close();
-  say('done');
 }
 
 /** The kill switch, for real: the firewall of this machine. What the machine needs itself is let through by a rule of its own. */
 async function crash() {
+  const [me, they, guid] = PRODUCT === 'pro' ? ['Pro', 'Community', 'aa07f3aa-9926-52f3-be30-dbe287d6b2ea'] : ['Community', 'Pro', 'c2dd862a-ec97-546e-8067-c1923aed53b2'];
   const ps5 = (script) => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'psmodulepath'));
     return execFileSync(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', timeout: 90000, env }).trim();
   };
   const exit = require('../support/exit-window')(ps5);
   const blocked = () => ps5("@(Get-NetFirewallProfile -PolicyStore PersistentStore | Where-Object DefaultOutboundAction -eq 'Block').Count") === '3';
-  const rules = () => Number(ps5("@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like 'GateControl_Pro_KS_*').Count"));
+  const rules = () => Number(ps5(`@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like 'GateControl_${me}_KS_*').Count`));
   const beside = () => Number(ps5("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' }).Count"));
-  const folder = path.join(process.env.ProgramFiles, 'GateControl Pro Notausgang');
+  const folder = path.join(process.env.ProgramFiles, `GateControl ${me} Notausgang`);
   const menu = path.join(process.env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
-  const entries = () => fs.readdirSync(menu).filter((n) => /^GateControl Pro - .*\.lnk$/.test(n));
+  const entries = () => fs.readdirSync(menu).filter((n) => n.startsWith(`GateControl ${me} - `) && n.endsWith('.lnk'));
+  const other = { rule: `GateControl_${they}_KS_Allow_Loopback`, key: `HKLM:\\Software\\${guid}`, exit: path.join(process.env.ProgramFiles, `GateControl ${they} Notausgang`) };
+  const cleanOther = () => {
+    ps5(`Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq '${other.rule}' | Remove-NetFirewallRule; Remove-Item '${other.key}' -ErrorAction SilentlyContinue; Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction Allow`);
+    fs.rmSync(other.exit, { recursive: true, force: true });
+  };
   const end = (p) => execFileSync('taskkill', ['/f', '/pid', String(p.pid)]);
   ps5("New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-test keep' -Direction Outbound -Action Allow -Protocol Any | Out-Null");
   try {
@@ -309,7 +321,7 @@ async function crash() {
     const rights = ps('(Get-Acl -LiteralPath $env:GC_FILE).Sddl', { GC_FILE: path.join(folder, 'internet-freigeben.ps1') });
     must(!/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(rights), `only administrators can change the script: ${rights}`);
 
-    must(ps("Test-Path 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang'") === 'False', 'no installer is noted any more');
+    must(ps(`Test-Path 'HKLM:\\SOFTWARE\\GateControl ${me} Notausgang'`) === 'False', 'no installer is noted any more');
 
     const first = mains();
     must(first.length === 1, `${first.length} runs`);
@@ -341,18 +353,61 @@ async function crash() {
     await shuts();
     await browser.close().catch(() => {});
 
+    // an update while it blocks, and the app does not start after it: the installer has noted itself as the script reads it, and as
+    // long as its last page is there nobody is asked
+    const key = `HKLM:\\SOFTWARE\\GateControl ${me} Notausgang`;
+    await updateRefused();
+    await sleep(30000);
+    const noted = ps5(`$v = (Get-ItemProperty '${key}').Installer; $p = Get-Process -Id ([int]$v.Split(' ')[0]); '{0}|{1} {2}|{3}' -f $v, $p.Id, $p.StartTime.ToFileTimeUtc(), $p.ProcessName`).split('|');
+    must(noted[0] === noted[1] && /Setup/.test(noted[2]), `the installer has noted itself: ${noted.join(' | ')}`);
+    must(blocked(), 'its last page waits, and it blocks');
+    const early = exit.seen();
+    must(!early, `nobody is asked yet: ${early ? early.text.join(' / ') : 'no window'}`);
+    must(mains().length === 0, 'and nothing runs');
+    installerButton(true);
+    await until('the app runs', () => mains().length === 1, 120000);
+    await until('no installer is left', () => installers().length === 0, 60000);
+    await sleep(20000);
+    must(blocked(), 'after the update it still blocks');
+    const asked = exit.seen();
+    must(!asked, `nobody is asked: ${asked ? asked.text.join(' / ') : 'no window'}`);
+    must(mains().length === 1, `one runs (${mains().length})`);
+    must(ps(`Test-Path '${key}'`) === 'False', 'no installer is noted any more');
+
     // everything of it is ended, and it blocks: now it is uninstalled
-    ps5("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
-    for (const p of mains()) end(p);
-    await until('nothing of it runs', () => processes().length === 0, 30000);
-    must(blocked() && rules() > 0 && entries().length === 1, 'nothing runs, and it blocks');
-    await needDesktop();
-    execFileSync(path.join(DIR, `Uninstall ${pkg.build.productName}.exe`), ['/S'], { timeout: 120000 });
-    await until('it is uninstalled', () => !fs.existsSync(EXE) && installers().length === 0, 120000);
-    must(!blocked() && rules() === 0, 'the internet is free, no rule of the kill switch is left');
-    must(!fs.existsSync(folder) && entries().length === 0, 'its folder and the entry in the start menu are gone');
+    const uninstalled = async () => {
+      ps5("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
+      for (const p of mains()) end(p);
+      await until('nothing of it runs', () => processes().length === 0, 30000);
+      must(blocked() && rules() > 0 && entries().length === 1, 'nothing runs, and it blocks');
+      await needDesktop();
+      execFileSync(path.join(DIR, `Uninstall ${pkg.build.productName}.exe`), ['/S'], { timeout: 120000 });
+      await until('it is uninstalled', () => !fs.existsSync(EXE) && installers().length === 0, 120000);
+      must(rules() === 0, 'no rule of the kill switch is left');
+      must(!fs.existsSync(folder) && entries().length === 0, 'its folder and the entry in the start menu are gone');
+    };
+    await uninstalled();
+    must(!blocked(), 'the internet is free');
+
+    // the same while the kill switch of the other app blocks as well (its rule, its entry in the registry and its own way out stand
+    // for it): its block stays. Without a way out of its own the internet is free: nobody is left without one
+    for (const hasExit of [true, false]) {
+      execFileSync(installerOf('dist-b'), ['/S'], { timeout: 180000 });
+      await until('it is installed again', () => version() === versionOf('dist-b') && installers().length === 0, 120000);
+      must(ps(`Test-Path '${key}'`) === 'False', 'a silent installer is not noted any more either');
+      ({ page, browser } = await open());
+      await shuts();
+      await browser.close().catch(() => {});
+      ps5(`New-NetFirewallRule -PolicyStore PersistentStore -DisplayName '${other.rule}' -Direction Outbound -Action Allow -LocalPort 65000 -Protocol UDP | Out-Null; New-Item -Force '${other.key}' | Out-Null; Set-ItemProperty '${other.key}' InstallLocation 'C:\\gc-test'`);
+      if (hasExit) { fs.mkdirSync(other.exit); fs.writeFileSync(path.join(other.exit, 'internet-freigeben.ps1'), ''); }
+      await uninstalled();
+      must(blocked() === hasExit, hasExit ? 'the block of the other app stays' : 'the other app has no way out: the internet is free');
+      must(ps5(`@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq '${other.rule}').Count`) === '1', 'its rule is not touched');
+      cleanOther();
+    }
   } finally {
-    ps5("Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq 'gc-test keep' | Remove-NetFirewallRule; Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction Allow");
+    ps5("Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq 'gc-test keep' | Remove-NetFirewallRule");
+    cleanOther();
   }
 }
 

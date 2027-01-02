@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const { createBlockExit, crashed, SCRIPT, FREED, ENTRIES, FOLDER, MARK } = require('../src/main/block-exit');
 
@@ -157,8 +158,20 @@ describe('the way out of a block', () => {
     assert.ok(raw.every((b) => b < 128), 'plain ASCII: PowerShell 5.1 reads it the same everywhere');
     const text = raw.toString().replace(/^\s*#.*$/gm, '');
     assert.match(text, /^\s*param\(\[switch\]\$Watch\)/);
+    // PowerShell takes $old and $OLD for the same variable
+    const names = {};
+    for (const [, name] of text.matchAll(/\$(?:script:)?([A-Za-z_]\w*)/g)) (names[name.toLowerCase()] ||= new Set()).add(name);
+    assert.deepEqual(Object.values(names).filter((n) => n.size > 1).map((n) => [...n]), []);
     assert.doesNotMatch(text, /\$args\b(?!\s*})|\$input|\$env:(?!PSModulePath\b)|Invoke-Expression|\biex\b|DownloadString|EncodedCommand/);
   });
+});
+
+const PWSH = process.env.GC_PWSH || 'pwsh';
+const noPwsh = spawnSync(PWSH, ['-NoProfile', '-Command', 'exit 0']).status !== 0 && 'PowerShell is not there';
+it('the script removes its own rules and no others, and opens when nobody else blocks', { skip: noPwsh }, () => {
+  const r = spawnSync(PWSH, ['-NoProfile', '-File', path.join(__dirname, 'support', 'exit-rules.ps1'), path.join(ROOT, 'resources', 'notausgang', SCRIPT), 'Pro', 'Community'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.stdout.match(/^ok /gm).length, 7);
 });
 
 describe('a crash while it blocked', () => {

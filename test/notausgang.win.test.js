@@ -26,21 +26,24 @@ const env = { ...process.env };
 for (const k of Object.keys(env)) if (k.toLowerCase() === 'psmodulepath') delete env[k];
 function ps(script) {
   const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', env, timeout: 120000 });
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, `${script}\n${r.stdout}${r.stderr}${r.error || ''}`);
   return r.stdout.trim();
 }
 const RULES = ['GateControl_Pro_KS_Allow_Loopback', 'GateControl_Pro_KS_Allow_VPN_Out'];
-const OTHERS = ['GateControl_Community_KS_Allow_Loopback', 'GateControl Pro WireGuard gc-exit', 'My GateControl_Pro_KS_ rule'];
+const THEIRS = 'GateControl_Community_KS_Allow_Loopback';
+const OTHERS = ['GateControl_CommunityKS_Allow_Loopback', 'GateControl Pro WireGuard gc-exit', 'gc-exit True Image', 'My GateControl_Pro_KS_ rule'];
 const shut = () => ps("(Get-NetFirewallProfile -PolicyStore PersistentStore | Sort-Object Name | ForEach-Object { '{0} {1}' -f $_.DefaultOutboundAction, $_.DefaultInboundAction }) -join ','");
-const rules = () => ps("(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like '*GateControl*' | ForEach-Object DisplayName | Sort-Object -Unique) -join ','").split(',');
+const rules = () => ps("(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -like '*GateControl*' -or $_.DisplayName -like 'gc-exit T*' } | ForEach-Object DisplayName | Sort-Object -Unique) -join ','").split(',');
 /** As the kill switch does it: rules first, then the default. The runner keeps its way to GitHub. */
 function block({ only = RULES, policy = true } = {}) {
   for (const n of [...only, ...OTHERS]) ps(`New-NetFirewallRule -PolicyStore PersistentStore -DisplayName '${n}' -Direction Outbound -Action Allow -LocalPort 65000 -Protocol UDP | Out-Null`);
   // what the runner itself needs goes on, except for the test's own connections (node.exe)
   ps("New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-exit keep' -Direction Outbound -Action Allow -Protocol Any | Out-Null; New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-exit probe' -Direction Outbound -Action Block -Protocol TCP -RemotePort 65123 | Out-Null");
+  const there = rules();
+  assert.deepEqual([...only, ...OTHERS].filter((n) => !there.includes(n)), [], 'all rules are there before it starts');
   if (policy) ps("Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction Block");
 }
-const names = [...RULES, ...OTHERS, 'GateControl_KS_Allow_Loopback', 'gc-exit keep', 'gc-exit probe'].map((n) => `'${n}'`).join(',');
+const names = [...RULES, ...OTHERS, THEIRS, 'GateControl_KS_Allow_Loopback', 'gc-exit keep', 'gc-exit probe'].map((n) => `'${n}'`).join(',');
 const clean = (was) => ps(`Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { ${names} -contains $_.DisplayName } | Remove-NetFirewallRule; ${was ? `Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction ${was}` : ''}`);
 
 const { seen, count, window, click, shot: picture } = require('./support/exit-window')(ps);
@@ -120,6 +123,16 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     assert.equal(fs.existsSync(path.join(DIR, 'freigegeben.txt')), false);
   });
 
+  it('started again it ends at once with 0 (it takes itself for a second one): it is asked, and not started once more', async () => {
+    block();
+    will('second', 0);
+    const a = app();
+    await sleep(6000);
+    spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
+    assert.ok(await window());
+    assert.deepEqual(starts(), ['-', '--after-crash']);
+  });
+
   it('unblocked: exactly the block of GateControl Pro is gone, and the app hears of it', async () => {
     block({ only: [...RULES, 'GateControl_KS_Allow_Loopback'] });
     const before = shut();
@@ -143,6 +156,18 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
     assert.equal(await gone(), true);
     assert.deepEqual([starts(), seen()], [['-'], null]);
+  });
+
+  it('it runs again already (somebody opened it, or an installer): nobody is asked, and it is not started', async () => {
+    block();
+    const a = app();
+    await sleep(6000);
+    const b = app();
+    await sleep(3000);
+    spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
+    for (const end = Date.now() + 35000; Date.now() < end; await sleep(2000)) assert.equal(seen(), null);
+    assert.deepEqual(starts(), ['-', '-']);
+    assert.equal(b.exitCode, null);
   });
 
   it('an installer ends it: it is not started in between; what is left after that is asked', async () => {
@@ -184,6 +209,75 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
     for (let i = 0; i < 40 && count() < 2; i++) await sleep(500);
     assert.equal(count(), 2);
+  });
+
+  // the other app stands for itself with its entry in the registry, its rule, and its own way out
+  const other = { key: 'HKLM:\\SOFTWARE\\aa07f3aa-9926-52f3-be30-dbe287d6b2ea', exit: path.join(PROGRAMS, 'GateControl Community Notausgang') };
+  const menu = () => spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
+  const both = async ({ installed = true, exit = true } = {}) => {
+    if (installed) ps(`New-Item -Force '${other.key}' | Out-Null; Set-ItemProperty '${other.key}' InstallLocation 'C:\\gc-test'`);
+    if (exit) { fs.mkdirSync(other.exit, { recursive: true }); fs.writeFileSync(path.join(other.exit, 'internet-freigeben.ps1'), ''); }
+    block({ only: [...RULES, THEIRS] });
+    const before = shut();
+    menu();
+    assert.ok(await window());
+    click(0);
+    return before;
+  };
+  const noOther = () => { ps(`if (Test-Path '${other.key}') { Remove-Item '${other.key}' }`); fs.rmSync(other.exit, { recursive: true, force: true }); };
+  const left = () => [rules().filter((r) => RULES.includes(r)), rules().includes(THEIRS)];
+
+  for (const installed of [false, true]) it(`only rules of an old version are left, the other app is ${installed ? 'there as well' : 'not there'}: it unblocks`, async () => {
+    try {
+      if (installed) ps(`New-Item -Force '${other.key}' | Out-Null; Set-ItemProperty '${other.key}' InstallLocation 'C:\\gc-test'`);
+      block({ only: ['GateControl_KS_Allow_Loopback'] });
+      const before = shut();
+      spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
+      const w = await window();
+      assert.equal(w?.buttons.length, 2, JSON.stringify(w));
+      click(0);
+      assert.ok(await window('free again') || await window('wieder frei', 1000));
+      click(0);
+      assert.equal(shut(), before.replace(/Block (\w+)/g, 'Allow $1'));
+      assert.equal(rules().includes('GateControl_KS_Allow_Loopback'), false);
+    } finally { noOther(); }
+  });
+
+  it('GateControl Community blocks as well: its block stays, and the window says where it is lifted', async () => {
+    try {
+      const before = await both();
+      const w = await window('Community');
+      shot('fenster-andere-app');
+      assert.ok(w, JSON.stringify(seen()));
+      assert.equal(w.buttons.length, 1);
+      click(0);
+      assert.deepEqual([shut(), ...left()], [before, [], true]);
+      await sleep(2000);
+      menu(); // once more: it is not ours
+      assert.ok(await window('Community'));
+      click(0);
+    } finally { noOther(); }
+  });
+
+  it('… and has no way out of its own (an older version): a second button lifts that, too', async () => {
+    try {
+      const before = await both({ exit: false });
+      const w = await window('Community');
+      shot('fenster-andere-app-ohne-notausgang');
+      assert.equal(w?.buttons.length, 2, JSON.stringify(seen()));
+      assert.equal(shut(), before, 'not before it is clicked');
+      click(0);
+      assert.ok(await window('free again') || await window('wieder frei', 1000));
+      click(0);
+      assert.deepEqual([shut(), ...left()], [before.replace(/Block (\w+)/g, 'Allow $1'), [], true]);
+    } finally { noOther(); }
+  });
+
+  it('only rules of GateControl Community are left, it is not installed: the internet is free', async () => {
+    const before = await both({ installed: false, exit: false });
+    assert.ok(await window('free again') || await window('wieder frei', 1000));
+    click(0);
+    assert.deepEqual([shut(), ...left()], [before.replace(/Block (\w+)/g, 'Allow $1'), [], true]);
   });
 
   it('a block of somebody else is none of its business', async () => {
