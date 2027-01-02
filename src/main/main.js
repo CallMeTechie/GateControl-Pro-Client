@@ -1482,7 +1482,7 @@ function initializeServices() {
   });
   wgService = new TunnelControl(system.tunnel, { log });
   killSwitchSvc = new KillSwitchControl(system.killSwitch);
-  blockExit = createBlockExit({ log, lang: () => (getLocale() === 'en' ? 'en' : 'de'), ...(e2e?.blockExit ? { os: e2e.blockExit() } : {}) });
+  blockExit = createBlockExit({ log, lang: () => (getLocale() === 'en' ? 'en' : 'de'), ...(e2e ? { os: { platform: 'e2e' } } : {}) });
   for (const order of ['enable', 'disable', 'recoverStaleState', 'endTry']) {
     const go = killSwitchSvc[order].bind(killSwitchSvc);
     killSwitchSvc[order] = async (...args) => { try { return await go(...args); } finally { blockExit.blocks(killSwitchSvc.enabled === true); } };
@@ -2276,7 +2276,7 @@ async function endBlocked(err) {
   try {
     if (!blockExit.watching) {
       const again = process.argv.includes(AFTER_CRASH) && process.uptime() < 600;
-      if (!again && isInstalled()) app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== AFTER_CRASH), AFTER_CRASH] });
+      if (!again && (e2e || isInstalled())) app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== AFTER_CRASH), AFTER_CRASH] });
       else if (askToFree(err)) await liftPaused();
     }
   } catch (e) { log.error('Ending while the internet is blocked:', e.message); } finally { app.exit(1); }
@@ -2296,7 +2296,13 @@ app.on('ready', () => {
     store,
     log,
     free: liftBlock,
-    ask: async (err) => ((killSwitchSvc ? killSwitchSvc.enabled : blockedBefore()) ? (askToFree(err) ? (await liftPaused(), 'free') : 'kept') : null),
+    ask: async (err) => {
+      await Promise.race([killSwitchRecovery, new Promise((r) => { setTimeout(r, 15000); })]); // it may just be beginning to block
+      if (!killSwitchSvc?.enabled && !blockedBefore()) return null;
+      if (!askToFree(err)) return 'kept';
+      await liftPaused();
+      return 'free';
+    },
     tell: ({ err, internet }) => dialog.showErrorBox(t('ui.start.failed'), `${err.message}\n\n${t(`ui.start.internet.${internet}`)}\n\n${t('ui.start.again')}`),
     end: () => { quitCleanupDone = true; app.exit(1); },
   });

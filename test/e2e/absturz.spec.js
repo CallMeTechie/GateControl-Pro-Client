@@ -67,6 +67,8 @@ test('a crash while it blocked: it opens nothing, connects by itself, and withou
   expect(types().filter((x) => x === 'killswitch.enable').length).toBe(before);
   await app.evaluate(() => { globalThis.__gcE2E.noHandshake = false; });
   await expect.poll(() => types().filter((x) => x === 'killswitch.enable').length, { timeout: 30000 }).toBeGreaterThan(before);
+  // the server is told that somebody unblocked it
+  await expect.poll(() => mock.requests.some((r) => r.method === 'POST' && r.path === '/api/v1/client/killswitch/freed')).toBe(true);
 });
 
 test('kept blocked: the window does not ask again, and the VPN comes back', async ({ launchApp, mock }) => {
