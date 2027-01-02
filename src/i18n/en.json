@@ -4453,6 +4453,8 @@
       "confirmDeleteHint": "For the quick actions and for several mails. Off: you can click “Undo” for a moment. Mails in the trash always ask."
     },
     "err": {
+      "server_changed": "Another access was set up meanwhile.",
+      "server_changed_done": "This was still carried out before another access was set up.",
       "attachment_gone": "The attachment “{{name}}” is no longer there because its mail was deleted. Remove it and send again.",
       "attachment_gone_one": "An attachment is no longer there because its mail was deleted. Remove it and send again.",
       "disk_full": "There is no free space left on this PC.",

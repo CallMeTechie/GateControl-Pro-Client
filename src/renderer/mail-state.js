@@ -1774,6 +1774,8 @@
 		// Mail 1.9.0: which kind of „not supported“, a booking in the past, the rules a refusal names
 		if (code === 'not_supported' && NOT_SUPPORTED_KEYS[d.what]) return t(`mail.err.${NOT_SUPPORTED_KEYS[d.what]}`);
 		if (code === 'invalid' && d.reason === 'past') return t('mail.err.past');
+		// another server or access was set up meanwhile; `done`: the one before has still carried it out
+		if (code === 'server_changed') return t(d.done === true ? 'mail.err.server_changed_done' : 'mail.err.server_changed');
 		if (code === 'attachment_gone') return goneText(str(r.name || d.name), t);
 		const key = ERR_KEYS[code] || (/^http_5/.test(code) ? 'offline' : 'failed');
 		let base = t(`mail.err.${key}`);

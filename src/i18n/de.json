@@ -4453,6 +4453,8 @@
       "confirmDeleteHint": "Gilt für die Schnellaktionen und für mehrere Mails. Aus: Du kannst kurz „Rückgängig“ klicken. Mails im Papierkorb fragen immer."
     },
     "err": {
+      "server_changed": "Inzwischen ist ein anderer Zugang eingerichtet.",
+      "server_changed_done": "Das wurde noch ausgeführt, bevor ein anderer Zugang eingerichtet war.",
       "attachment_gone": "Der Anhang „{{name}}“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.",
       "attachment_gone_one": "Ein Anhang ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.",
       "disk_full": "Auf diesem PC ist kein Speicherplatz mehr frei.",
