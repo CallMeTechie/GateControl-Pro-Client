@@ -1734,6 +1734,7 @@ impl Engine {
     }
 
     fn adopt_new_dir(&mut self, path: &Path, parent_id: u64, name: &str) -> Result<(), ApiError> {
+        let mut known_there = false;
         let node = match self.remote.mkdir(parent_id, name) {
             Ok(n) => n,
             Err(e) if e.code == "exists" => match e
@@ -1743,7 +1744,10 @@ impl Engine {
                 .or_else(|| self.list_all(parent_id).ok().and_then(|(v, _)| v.into_iter().find(|n| names::same_name(&n.name, name))))
             {
                 // nie in einen Tresor-Ordner (Drive 1.9) – dann wie eine Datei im Weg: lokal umbenennen
-                Some(c) if c.is_dir && !c.encrypted => c,
+                Some(c) if c.is_dir && !c.encrypted => {
+                    known_there = true;
+                    c
+                }
                 _ => {
                     // eine Datei dieses Namens auf dem Server: Ordner lokal umbenennen
                     let l = self.fs.stat(path).map_err(io_err)?.ok_or_else(|| ApiError::new(None, "local_io", "gone"))?;
@@ -1754,7 +1758,10 @@ impl Engine {
             Err(e) => return Err(e),
         };
         self.fs.convert_to_placeholder(path, &ident(&Entry::from_node(&node))).map_err(io_err)?;
-        self.state.upsert(Entry::from_node(&node));
+        // gab es ihn am Server schon, ohne dass er hier war: sein Inhalt kommt noch
+        let partial = known_there && self.state.get(node.id).is_none_or(|e| e.partial);
+        self.needs_full_later |= partial;
+        self.state.upsert(Entry { partial, ..Entry::from_node(&node) });
         self.info(&format!("Ordner angelegt: {}", path.display()));
         for c in self.fs.list(path).map_err(io_err)? {
             self.queue.insert(path.join(c.name));
@@ -1969,7 +1976,7 @@ impl Engine {
         }
         match self.remote.update_node(e.id, name_arg, parent_arg) {
             Ok(node) => {
-                let ne = Entry::from_node(&node);
+                let ne = Entry { partial: e.partial, ..Entry::from_node(&node) };
                 self.state.upsert(ne.clone());
                 self.fs.update_placeholder(path, &meta(&ne), false).map_err(io_err)?;
                 self.info(&format!("Verschoben/umbenannt: {}", path.display()));
@@ -1982,7 +1989,7 @@ impl Engine {
                 let to = dir.join(&c);
                 self.fs.rename(path, &to).map_err(io_err)?;
                 let node = self.remote.update_node(e.id, Some(&c), parent_arg)?;
-                let ne = Entry::from_node(&node);
+                let ne = Entry { partial: e.partial, ..Entry::from_node(&node) };
                 self.state.upsert(ne.clone());
                 self.fs.update_placeholder(&to, &meta(&ne), false).map_err(io_err)?;
                 Ok(())

@@ -613,6 +613,19 @@ describe('Medien-Plugin (W2): the sources from the server, the network rule', ()
     assert.equal(MS.visible({ sources: [jelly()] }), false, 'a source set up on this PC is no reason any more');
   });
 
+  it('a status from before the measurement that comes after it: what was measured stays, on the same way only', () => {
+    const away = { atHome: false, via: 'tunnel', bps: null, measuredAt: null };
+    const links = new Map([['jf', { ...away, bps: 18000000, measuredAt: 500 }]]);
+    const bps = (link, l = links) => MS.keepMeasured({ sources: [{ id: 'jf', link }, { id: 'sh' }] }, l).sources[0].link.bps;
+    assert.equal(bps(away), 18000000);
+    assert.equal(bps({ ...away, bps: 9000000, measuredAt: 400 }), 18000000);
+    assert.equal(bps({ ...away, bps: 20000000, measuredAt: 600 }), 20000000);
+    assert.equal(bps({ atHome: true, via: 'lan', bps: null, measuredAt: null }), null);
+    assert.equal(bps({ ...away, via: 'direct' }), null);
+    assert.equal(bps(away, new Map([['jf', away]])), null);
+    assert.equal(MS.keepMeasured(null, links), null);
+  });
+
   it('the way: home, away through the VPN, direct, blocked (only through the VPN)', () => {
     assert.equal(MS.wayOf({ atHome: false, blocked: true }), 'blocked');
     assert.equal(MS.linkLabel({ atHome: false, blocked: true }, t, 'de').text, 'media.link.blocked');
