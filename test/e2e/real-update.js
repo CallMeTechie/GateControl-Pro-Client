@@ -276,25 +276,26 @@ async function run() {
   await arrived(B, [], { page: true, updated: true });
   await endApp();
 
-  if (PRODUCT === 'pro') await crash();
+  await crash();
   await mock.close();
   say('done');
 }
 
 /** The kill switch, for real: the firewall of this machine. What the machine needs itself is let through by a rule of its own. */
 async function crash() {
+  const [me, they, guid] = PRODUCT === 'pro' ? ['Pro', 'Community', 'aa07f3aa-9926-52f3-be30-dbe287d6b2ea'] : ['Community', 'Pro', 'c2dd862a-ec97-546e-8067-c1923aed53b2'];
   const ps5 = (script) => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'psmodulepath'));
     return execFileSync(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', timeout: 90000, env }).trim();
   };
   const exit = require('../support/exit-window')(ps5);
   const blocked = () => ps5("@(Get-NetFirewallProfile -PolicyStore PersistentStore | Where-Object DefaultOutboundAction -eq 'Block').Count") === '3';
-  const rules = () => Number(ps5("@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like 'GateControl_Pro_KS_*').Count"));
+  const rules = () => Number(ps5(`@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like 'GateControl_${me}_KS_*').Count`));
   const beside = () => Number(ps5("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' }).Count"));
-  const folder = path.join(process.env.ProgramFiles, 'GateControl Pro Notausgang');
+  const folder = path.join(process.env.ProgramFiles, `GateControl ${me} Notausgang`);
   const menu = path.join(process.env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
-  const entries = () => fs.readdirSync(menu).filter((n) => /^GateControl Pro - .*\.lnk$/.test(n));
-  const other = { rule: 'GateControl_Community_KS_Allow_Loopback', key: 'HKLM:\\Software\\aa07f3aa-9926-52f3-be30-dbe287d6b2ea' };
+  const entries = () => fs.readdirSync(menu).filter((n) => n.startsWith(`GateControl ${me} - `) && n.endsWith('.lnk'));
+  const other = { rule: `GateControl_${they}_KS_Allow_Loopback`, key: `HKLM:\\Software\\${guid}` };
   const end = (p) => execFileSync('taskkill', ['/f', '/pid', String(p.pid)]);
   ps5("New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-test keep' -Direction Outbound -Action Allow -Protocol Any | Out-Null");
   try {
@@ -310,7 +311,7 @@ async function crash() {
     const rights = ps('(Get-Acl -LiteralPath $env:GC_FILE).Sddl', { GC_FILE: path.join(folder, 'internet-freigeben.ps1') });
     must(!/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(rights), `only administrators can change the script: ${rights}`);
 
-    must(ps("Test-Path 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang'") === 'False', 'no installer is noted any more');
+    must(ps(`Test-Path 'HKLM:\\SOFTWARE\\GateControl ${me} Notausgang'`) === 'False', 'no installer is noted any more');
 
     const first = mains();
     must(first.length === 1, `${first.length} runs`);
