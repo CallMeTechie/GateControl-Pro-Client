@@ -226,6 +226,7 @@ function refreshTexts() {
 	mediaPlayer?.relabel();
 	homeView?.relabel();
 	dnsView?.relabel();
+	dnsPages?.relabel();
 	notifyRoutesView?.render();
 }
 
@@ -278,6 +279,7 @@ let mediaView = null; // media-view.js instance (MEDIEN section below)
 let mediaPlayer = null; // media-player.js instance: the player over the window (MEDIEN section below)
 let mediaCastRemote = null; // media-cast-remote.js: the phone plays a title here and stays the remote (MEDIEN section below)
 let dnsView = null; // dns-view.js instance: the card "DNS-Schutz" on the start page (DNS-SCHUTZ section below)
+let dnsPages = null;
 let homeView = null; // home-view.js instance: pinned favourites and events on the start page (MAIL section below)
 let notifyRoutesView = null; // notify-routes.js in Settings › Benachrichtigungen
 let appVersion = '';
@@ -484,8 +486,8 @@ function navigateTo(page, opts = {}) {
 	// Start: the pinned favourites and events again (Mail 1.4.0)
 	if (page === 'status' && prev !== 'status') homeView?.show();
 	// Start: the card "DNS-Schutz" is asked more often while it is on screen
-	if (page === 'status' && prev !== 'status') dnsView?.show();
-	else if (prev === 'status' && page !== 'status') dnsView?.hide();
+	if (page === 'status' && prev !== 'status') { dnsView?.show(); dnsPages?.show(); }
+	else if (prev === 'status' && page !== 'status') { dnsView?.hide(); dnsPages?.hide(); }
 	// Mail: accounts, folders and the list load when shown
 	if (page === 'mail' && prev !== 'mail') mailView?.show();
 	else if (prev === 'mail' && page !== 'mail') mailView?.hide();
@@ -4521,6 +4523,10 @@ dnsView = dnsProtectApi && window.GCDnsView && $('#dns-protect') && $('#dns-prot
 		toast: (msg, type) => showToast(msg, type || 'info'),
 		isConnected: () => document.body.dataset.conn === 'connected',
 	})
+	: null;
+// "Eine Seite geht nicht?" under it (dns-pages-view.js)
+dnsPages = dnsProtectApi && window.GCDnsPages && $('#dns-pages')
+	? window.GCDnsPages.mount({ host: $('#dns-pages'), api: dnsProtectApi, t, state: window.GCDnsState, title: 'h-card', getLocale: () => window.gatecontrol.i18n.getLocale() })
 	: null;
 
 // the unread count also while the page is not shown (a new mail, read elsewhere)
