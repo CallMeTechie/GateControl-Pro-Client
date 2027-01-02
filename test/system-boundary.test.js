@@ -13,7 +13,6 @@ const SRC = path.join(__dirname, '..', 'src');
 
 // Start programs, but change nothing for the whole PC.
 const STARTS_PROGRAMS = [
-  'main/block-exit.js', // the way out of the kill switch needs nothing of the app: Windows' PowerShell and a script
   'main/drive-ondemand.js',
   'main/main.js',
   'services/rdp/rdp-host-session.js',

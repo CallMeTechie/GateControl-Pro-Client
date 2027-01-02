@@ -75,18 +75,22 @@ function shot(name) {
 
 const starts = () => { try { return fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
 const watchers = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' }).Count"));
-/** The app: writes down that it was started, starts the script as the app does, and ends with `code` when its file says so. */
-const MAIN = `
-const fs = require('fs');
-const args = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(LOG)}, (args.join(' ') || '-') + '\\n');
-const { startApart } = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'main', 'block-exit.js'))});
-startApart(${JSON.stringify(POWERSHELL)}, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ${JSON.stringify(SCRIPT)}, '-Watch'], process.env);
-const now = () => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(path.join(APP, 'do.json'))}, 'utf8')); } catch { return {}; } };
-setInterval(() => { const o = now(); const c = args.includes('--after-crash') ? o.second : o.first; if (c !== undefined) process.exit(c); }, 200);
+/** The app: writes down that it was started, starts the script beside itself, and ends with the code in its file. */
+const quoted = (t) => `@"${t.replace(/"/g, '""')}"`;
+const PROGRAM = `using System; using System.Diagnostics; using System.IO; using System.Threading;
+class App { static int Main(string[] args) {
+  File.AppendAllText(${quoted(LOG)}, (args.Length == 0 ? "-" : string.Join(" ", args)) + "\n");
+  Process.Start(new ProcessStartInfo(${quoted(POWERSHELL)}, ${quoted(`-NoProfile -ExecutionPolicy Bypass -File "${SCRIPT}" -Watch`)}) { UseShellExecute = false, CreateNoWindow = true });
+  string file = Path.Combine(${quoted(APP)}, args.Length == 0 ? "first" : "second");
+  while (true) { Thread.Sleep(200); if (File.Exists(file)) return int.Parse(File.ReadAllText(file)); }
+} }`;
+/** The same as a script for node.exe, started as the app does it (src/main/block-exit.js) */
+const MAIN = `require('fs').appendFileSync(${JSON.stringify(LOG)}, '-\\n');
+require(${JSON.stringify(path.join(__dirname, '..', 'src', 'main', 'block-exit.js'))}).startApart(${JSON.stringify(POWERSHELL)}, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ${JSON.stringify(SCRIPT)}, '-Watch'], process.env);
+setInterval(() => {}, 1000);
 `;
-const will = (o) => fs.writeFileSync(path.join(APP, 'do.json'), JSON.stringify(o));
-const app = (...args) => spawn(EXE, [path.join(APP, 'main.js'), ...args], { stdio: 'ignore' });
+const will = (when, code) => fs.writeFileSync(path.join(APP, when), String(code));
+const app = () => spawn(EXE, [], { stdio: 'ignore' });
 const gone = async () => { for (let i = 0; i < 120 && watchers() > 0; i++) await sleep(500); return watchers() === 0; };
 
 describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not set', concurrency: false }, () => {
@@ -94,7 +98,9 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
   before(() => {
     was = ps('(Get-NetFirewallProfile -PolicyStore PersistentStore -Name Public).DefaultOutboundAction');
     for (const d of [APP, DIR]) fs.mkdirSync(d, { recursive: true });
-    fs.copyFileSync(process.execPath, EXE);
+    fs.writeFileSync(path.join(APP, 'app.cs'), PROGRAM);
+    const made = spawnSync(path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'), ['/nologo', '/target:winexe', `/out:${EXE}`, path.join(APP, 'app.cs')], { encoding: 'utf8' });
+    assert.equal(made.status, 0, made.stdout);
     fs.writeFileSync(path.join(APP, 'main.js'), MAIN);
     fs.copyFileSync(SOURCE, SCRIPT);
   });
@@ -103,7 +109,7 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     spawnSync('taskkill', ['/f', '/im', 'gc-exit-app.exe']);
     ps("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
     clean(was);
-    for (const f of [LOG, path.join(APP, 'do.json'), path.join(DIR, 'freigegeben.txt')]) fs.rmSync(f, { force: true });
+    for (const f of [LOG, path.join(APP, 'first'), path.join(APP, 'second'), path.join(DIR, 'freigegeben.txt')]) fs.rmSync(f, { force: true });
   });
   after(() => { clean(was); for (const d of [APP, DIR]) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -123,7 +129,7 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
   it('it crashes again: no loop, the question; kept blocked it stays so', async () => {
     block();
     const before = shut();
-    will({ second: 7 });
+    will('second', 7);
     const a = app();
     await sleep(6000);
     spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
@@ -166,8 +172,9 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
 
   it('ended by the person, only the block is left: it asks, and does not start it again', async () => {
     block();
-    will({ first: 0 });
     app();
+    await sleep(6000);
+    will('first', 0);
     assert.ok(await window());
     assert.deepEqual(starts(), ['-']);
   });
@@ -186,7 +193,7 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
   it('an app that does not lie under „Program Files“ is not started by it', async () => {
     block();
     const copy = path.join(process.env.RUNNER_TEMP || process.env.TEMP, 'gc-exit-app.exe');
-    fs.copyFileSync(EXE, copy);
+    fs.copyFileSync(process.execPath, copy);
     try {
       const a = spawn(copy, [path.join(APP, 'main.js')], { stdio: 'ignore' });
       await sleep(6000);
