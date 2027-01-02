@@ -795,6 +795,17 @@ describe('notes-state: what is typed into a note reaches the server', () => {
     assert.equal(n, 1);
   });
 
+  it('cancelled while the next save already waits for the request under way: not saved', async () => {
+    const x = rig(async (n) => { if (n === 1) await tick(80); });
+    x.type('A');
+    await tick(35);
+    x.type('AB ungewollt');
+    await tick(35);
+    await x.saver.drop();
+    await tick(60);
+    assert.deepEqual([x.srv.body, x.n], ['A', 1]);
+  });
+
   it('"Fertig": until nothing typed is left', async () => {
     const x = rig(async (n) => { if (n === 1) { x.typed = { title: 'Eins', body: 'mehr' }; await tick(10); } });
     x.typed = { title: 'Eins', body: 'A' };

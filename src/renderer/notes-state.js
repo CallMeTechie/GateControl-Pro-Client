@@ -968,6 +968,7 @@
 			let r = null;
 			do {
 				await free();
+				if (left) break; // (cancelled or left while this one waited)
 				const v = o.read();
 				if (raw(v) === saved) break;
 				running = send(v).finally(() => { running = null; });
