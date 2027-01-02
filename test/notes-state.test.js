@@ -706,7 +706,7 @@ describe('notes-state: what is typed into a note reaches the server', () => {
           return { ok: true, note: { ...srv } };
         } finally { x.busy--; }
       },
-      look: async () => ({ ...srv }), said: (r) => x.said.push(r ? r.code : null), done: () => {},
+      look: async () => { if (x.blind) { x.blind = false; return null; } return { ...srv }; }, said: (r) => x.said.push(r ? r.code : null), done: () => {},
       setTimeout: (f, ms) => setTimeout(f, ms / 100), clearTimeout,
     });
     x.type = (body, title) => { x.typed = { title: title || x.typed.title, body }; x.saver.later(); };
@@ -720,6 +720,31 @@ describe('notes-state: what is typed into a note reaches the server', () => {
     x.type('AB');
     await tick(160);
     assert.deepEqual([x.srv.body, x.most, x.saver.dirty()], ['AB', 1, false]);
+  });
+
+  it('two wait for the same request: one after the other, the newest text stays', async () => {
+    const x = rig(async (n) => { if (n <= 2) await tick(40); });
+    x.type('A');
+    await tick(35);
+    x.typed.body = 'AB';
+    const a = x.saver.save(false);
+    const b = x.saver.save(true);
+    await tick(20);
+    x.typed.body = 'ABC';
+    await Promise.all([a, b]);
+    await tick(100);
+    assert.deepEqual([x.srv.body, x.most, x.saver.dirty()], ['ABC', 1, false]);
+  });
+
+  it('pinned again and again just then, or not to be looked at: no change of somebody else, saved in the end', async () => {
+    const x = rig(async (n) => { if (n <= 3) x.srv.rev++; });
+    x.type('A');
+    await tick(80);
+    assert.deepEqual([x.srv.body, x.n, x.said.includes('conflict')], ['A', 4, false]);
+    x.how = (n) => { if (n === 5) { x.srv.rev++; x.blind = true; } return null; };
+    x.type('B');
+    await tick(150);
+    assert.deepEqual([x.srv.body, x.said.includes('conflict'), x.said.includes('network'), x.saver.dirty()], ['B', false, true, false]);
   });
 
   it('failed: made again by itself; never answered: the next one goes out', async () => {
