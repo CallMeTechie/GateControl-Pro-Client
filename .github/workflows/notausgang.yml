@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - run: node probe.js
       - name: The way out of the kill switch
         shell: bash
         run: node --test --test-timeout=300000 test/notausgang.win.test.js
