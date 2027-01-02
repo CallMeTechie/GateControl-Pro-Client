@@ -140,6 +140,17 @@
 .nz-nc-s mark { background: var(--warn-bg); color: var(--text); border-radius: 3px; }
 .nz-nc-m { margin-top: auto; font-size: 11.5px; color: var(--faint); }
 .nz-banner { font-size: 13px; }
+.nz-refused { flex-wrap: wrap; margin-bottom: 14px; }
+.nz-refused > .grow { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nz-refused-hint { color: var(--muted); }
+.nz-refused-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.nz-refused-list { margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow: auto; }
+.nz-refused-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.nz-refused-row .btn { flex-shrink: 0; }
+.nz-refused-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; user-select: text; }
+.nz-refused-row:first-child { border-top: 0; }
+.nz-refused-sub { font-size: 13px; color: var(--muted); }
+.nz-refused-why { font-size: 13px; color: var(--warn); }
 
 /* ── Details (right) ─────────────────────────────────── */
 .nz-detail { width: 460px; flex-shrink: 0; display: flex; flex-direction: column; padding: 18px 18px 24px; background: var(--panel); border-left: 1px solid var(--line); }
