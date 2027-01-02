@@ -15,6 +15,7 @@
 //   4. an update after which Windows refuses to start the app → the last page is there again, and its button starts it
 //   5. the kill switch blocks and the app is ended from outside: it comes back once, the second time the question of Windows'
 //      PowerShell unblocks; then uninstalled while it blocks and nothing of it runs: nothing is left, and the internet is free
+//   6. with dist-other, the released other app: both block, and each lifts only its own block
 //
 // The window is driven through Chromium's own debugging port. Two things differ from a release, both only in the test builds: the public
 // key, and the fuse that lets NODE_EXTRA_CA_CERTS name the certificate of the test server.
@@ -108,11 +109,11 @@ async function needDesktop() {
 
 // ── The app, with its window ──
 const PORT = 9333;
-async function open() {
+async function open(exe = EXE, port = PORT) {
   const { chromium } = require('@playwright/test');
   await needDesktop();
-  asPerson(EXE, `--remote-debugging-port=${PORT}`);
-  const browser = await until('the window can be reached', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60000);
+  asPerson(exe, `--remote-debugging-port=${port}`);
+  const browser = await until('the window can be reached', () => chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null), 60000);
   const page = await until('the page of the app is there', async () => {
     for (const c of browser.contexts()) for (const p of c.pages()) if (await p.evaluate(() => !!globalThis.gatecontrol).catch(() => false)) return p;
     return null;
@@ -151,8 +152,8 @@ const installerOf = (dir) => only(dir, /Setup.*\.exe$/);
 const versionOf = (dir) => JSON.parse(fs.readFileSync(path.join(ROOT, dir, 'update-manifest.json'), 'utf8')).version;
 
 /** The released app, as the workflow has loaded it into dist-released: nothing is started before it is the signed file. */
-function released() {
-  const dir = path.join(ROOT, 'dist-released');
+function released(from = 'dist-released') {
+  const dir = path.join(ROOT, from);
   const [manifest, signature] = ['update-manifest.json', 'update-manifest.json.sig'].map((n) => fs.readFileSync(path.join(dir, n)));
   const pub = execFileSync('git', ['show', 'HEAD:build/update-signing.pub'], { cwd: ROOT, encoding: 'utf8' });
   const m = JSON.parse(manifest);
@@ -405,6 +406,54 @@ async function crash() {
       must(ps5(`@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq '${other.rule}').Count`) === '1', 'its rule is not touched');
       cleanOther();
     }
+
+    if (!fs.existsSync(path.join(ROOT, 'dist-other'))) return;
+    // ── 6. the real other app, as it is released, beside this one ──
+    const them = released('dist-other');
+    execFileSync(them.file, ['/S'], { timeout: 180000 });
+    execFileSync(installerOf('dist-b'), ['/S'], { timeout: 180000 });
+    await until('both are installed', () => version() === versionOf('dist-b') && installers().length === 0, 120000);
+    const theirExe = path.join(process.env.ProgramFiles, `GateControl ${they} Client`, `GateControl ${they} Client.exe`);
+    const theirRules = () => Number(ps5(`@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like 'GateControl_${they}_KS_*').Count`));
+    const theirExit = require('../support/exit-window')(ps5, `GateControl ${they}`);
+    const fromMenu = (dir) => require('node:child_process').spawn(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', path.join(dir, 'internet-freigeben.ps1')], { stdio: 'ignore' });
+    ({ page, browser } = await open());
+    await shuts();
+    await browser.close().catch(() => {});
+    // the other one trusts no test server (it is a release): it gets the same configuration as a file
+    const conf = (name) => path.join(process.env.APPDATA, name, 'wireguard', 'gatecontrol0.conf');
+    const theirConf = conf(they === 'Pro' ? 'gatecontrol-client-pro' : 'gatecontrol-client');
+    fs.mkdirSync(path.dirname(theirConf), { recursive: true });
+    fs.copyFileSync(conf(pkg.name), theirConf);
+    const their = await open(theirExe, PORT + 1);
+    await their.page.evaluate(() => window.gatecontrol.killSwitch.toggle(true));
+    await until('the other app blocks as well', () => theirRules() > 0 && rules() > 0 && blocked(), 90000);
+    await until('each has its own beside it', () => beside() === 2, 60000);
+    await their.browser.close().catch(() => {});
+    ps5("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
+    execFileSync('taskkill', ['/f', '/im', path.basename(theirExe)]);
+    for (const p of mains()) end(p);
+    must(blocked() && rules() > 0 && theirRules() > 0, `both have crashed, both block: this one and the released ${them.version}`);
+
+    fromMenu(folder);
+    await exit.window('', 60000);
+    exit.click(0);
+    const still = await exit.window(`GateControl ${they}`, 30000);
+    must(still?.buttons.length === 1, `unblocked here: ${still && still.text.join(' / ')}`);
+    exit.click(0);
+    must(blocked() && rules() === 0 && theirRules() > 0, 'the other app goes on blocking');
+
+    ({ page, browser } = await open());
+    await shuts();
+    await browser.close().catch(() => {});
+    must(theirRules() > 0, 'both block again');
+    await uninstalled();
+    must(blocked() && theirRules() > 0, 'uninstalled: the other app goes on blocking');
+
+    fromMenu(other.exit);
+    must(!!await theirExit.window('', 60000), 'the way out of the other app asks');
+    theirExit.click(0);
+    await until('the internet is free', () => !blocked() && theirRules() === 0, 60000);
   } finally {
     ps5("Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq 'gc-test keep' | Remove-NetFirewallRule");
     cleanOther();
@@ -429,7 +478,7 @@ function report() {
 }
 
 /** Says what there is to see, then the end – before the job is stopped from outside, which would say nothing. */
-const LIMIT_MS = 20 * 60000;
+const LIMIT_MS = 28 * 60000;
 function ended(err) {
   console.error(err);
   report();
