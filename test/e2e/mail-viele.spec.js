@@ -130,3 +130,28 @@ test('in the live search too: what is done leaves the hits and does not come bac
   await expect.poll(inTrash, { timeout: 15000 }).toBe(before);
   await expect(row(root, 3000)).toBeVisible({ timeout: 15000 });
 });
+
+test('the trash opened while mails go there shows them; the progress is there again after the note of something else', async ({ launchApp, mock }) => {
+  const { st, root, all, note, bar } = await open(launchApp, mock, { more: 200 });
+  const n = await all();
+  st.jobMs = 1500;
+  await bar.locator('[data-act="delete"]').click();
+  await expect.poll(async () => Number(await note.locator('.ml-run-bar').getAttribute('aria-valuenow')), { timeout: 20000 }).toBeGreaterThan(20);
+  await root.locator('.ml-side .ml-acc').nth(0).locator('.ml-it-acc').click();
+  await root.locator('.ml-side .ml-frow[data-folder="13"] .ml-it').click();
+  await expect(row(root, 204)).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  // another note comes and is closed: the progress goes on
+  await row(root, 204).click({ modifiers: ['Control'] });
+  await bar.locator('[data-act="flag"]').click();
+  await expect(row(root, 204).locator('.ml-row-flag')).toBeVisible();
+  await expect(note.locator('.ml-run-bar')).toBeVisible();
+  expect(st.messages.get(204).flagged).toBe(true);
+  const now = Number(await note.locator('.ml-run-bar').getAttribute('aria-valuenow'));
+  expect(now).toBeLessThan(n);
+  st.jobMs = 1;
+  await expect(note.locator('.ml-note-tx')).toHaveText(new RegExp(`^${n} `), { timeout: 30000 });
+  // at its end they are still there, and so is the tick made here
+  await expect(row(root, 204)).toBeVisible();
+  await expect(bar.locator('.ml-selbar-n')).toHaveText(/^1 /);
+});

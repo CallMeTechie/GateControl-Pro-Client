@@ -822,7 +822,10 @@
 		}
 
 		/** What the changes under way have done already: an answer from before may still have it. After „Rückgängig“ it counts again. */
-		const goneNow = () => new Set([...S.runs.values()].filter((x) => x.leaves).flatMap((x) => [...x.gone]));
+		const goneNow = () => new Set([...S.runs.values()].filter((x) => x.leaves && isHere(x.from)).flatMap((x) => [...x.gone]));
+		/** The list on show as a change remembers where it started: mails leave that one (and the hits of a search), not the folder they go to. */
+		const viewKey = () => JSON.stringify([S.view.kind, S.view.box, S.view.folderId]);
+		const isHere = (from) => S.view.kind === 'search' || from === viewKey();
 
 		async function loadList({ more = false, keep = false } = {}) {
 			const seq = ++S.listSeq;
@@ -1871,11 +1874,12 @@
 			const before = o.ids.map((id) => S.acting.get(id)).filter(Boolean);
 			const ids = o.ids.filter((id) => !S.acting.has(id));
 			if (!ids.length) {
-				if (before.some((k) => k !== kind)) toast(t('mail.bulk.still'), 'error');
+				if (before.some((x) => x.kind !== kind)) toast(t('mail.bulk.still'), 'error');
 				return false;
 			}
-			for (const id of ids) S.acting.set(id, kind);
-			try { return await change(kind, { ...o, ids, items: (o.items || []).filter((m) => ids.includes(m.id)) }); } finally { for (const id of ids) S.acting.delete(id); }
+			const mine = { kind };
+			for (const id of ids) S.acting.set(id, mine);
+			try { return await change(kind, { ...o, ids, items: (o.items || []).filter((m) => ids.includes(m.id)) }); } finally { for (const id of ids) if (S.acting.get(id) === mine) S.acting.delete(id); }
 		}
 
 		async function change(kind, { ids, items = [], flags = null, tab = null, folder = null }) {
@@ -1908,6 +1912,7 @@
 				return true;
 			}
 			const act = kind === 'toOther' || kind === 'toRelevant' ? 'tab' : kind;
+			const from = viewKey();
 			const send = (op) => api.act(act, ids, { folderId: folder ? folder.id : undefined, tab: tab || undefined, threads, purge, op });
 			const r = act === 'tab' ? await call(send()) : await running(act === 'delete' && purge.length === ids.length ? 'purge' : act, ids, send, act !== 'copy');
 			if (!r || !r.ok) { toast(errText(r), 'error'); return false; }
@@ -1917,7 +1922,8 @@
 				if (MS.isInbox(S.view, S.folders)) dropFromList(touched);
 				else for (const m of S.items) if (touched.includes(m.id)) m.tab = tab;
 			} else if (act !== 'copy') {
-				dropFromList(touched);
+				// another folder meanwhile, perhaps the one they went to: what came there shows
+				if (isHere(from)) dropFromList(touched); else if (S.view.kind === 'box') loadList({ keep: true });
 			}
 			renderList();
 			refill();
@@ -1926,7 +1932,7 @@
 			if (r.partial) toast(MB.plural(t, 'mail.bulk.partial', r.partial.ids.length), 'error');
 			const count = countOf(r, ids);
 			// nothing of it was done: what stayed is said already, or another change was faster (the list shows it)
-			if (!count) return { left: [...notDone] };
+			if (!count) return { left: [...notDone], here: isHere(from) };
 			if (act === 'tab') {
 				const back = MB.tabBack(before, tab);
 				if (ids.length === 1) toast(t(tab === 'relevant' ? 'mail.done.toRelevant' : 'mail.done.toOther'), 'success');
@@ -1940,7 +1946,7 @@
 			if (v.undo && r.undo) showNote(v.text, () => undoTokens(r.undo.tokens));
 			else if (r.undo || ids.length > 1 || (r.purged || []).length || act === 'copy') showNote(v.text, null);
 			else toast(act === 'move' ? t('mail.done.move', { folder: folder ? folder.name : '' }) : t(`mail.done.${act}`, { count }), 'success');
-			return { left: [...notDone] };
+			return { left: [...notDone], here: isHere(from) };
 		}
 
 		const countOf = (r, ids) => (typeof r.count === 'number' ? r.count : ids.length);
@@ -1960,10 +1966,10 @@
 		async function running(kind, ids, send, leaves = false) {
 			const op = `op-${++ops}`;
 			for (const id of ids) S.busy.add(id);
-			const run = { op, kind, total: ids.length, done: 0, leaves, gone: new Set() };
+			const run = { op, kind, total: ids.length, done: 0, leaves, gone: new Set(), from: viewKey(), due: false };
 			S.runs.set(op, run);
 			renderList();
-			const show = setTimeout(() => showRun(run), ids.length >= 50 ? 0 : 700);
+			const show = setTimeout(() => { run.due = true; showRun(run); }, ids.length >= 50 ? 0 : 700);
 			try { return await call(send(op)); } finally {
 				clearTimeout(show);
 				S.runs.delete(op);
@@ -2000,10 +2006,12 @@
 			run.total = Math.max(run.total, Number(p.total) || 0);
 			if (run.leaves) {
 				const gone = (p.ids || []).filter((id) => !run.gone.has(id));
-				for (const id of gone) run.gone.add(id);
-				if (gone.length) { dropFromList(gone); renderList(); refill(); }
+				// done: free for the next action, in the folder they went to
+				for (const id of gone) { run.gone.add(id); S.busy.delete(id); S.acting.delete(id); }
+				if (gone.length && isHere(run.from)) { dropFromList(gone); renderList(); refill(); }
 			}
-			if (S.note && S.note.run === run) showRun(run);
+			// also once the note of something else is gone
+			if (S.note ? S.note.run === run : run.due) showRun(run);
 		});
 
 
@@ -2094,7 +2102,7 @@
 
 		/** After an action on `ids` (`ok`: doAct's answer): they leave the selection, what did not work stays ticked. */
 		function leaveSel(ids, ok) {
-			if (!ok) return;
+			if (!ok || ok.here === false) return;
 			const left = new Set(ok.left || []);
 			S.sel = MB.without(S.sel, ids.filter((id) => !left.has(id)));
 			renderList();
@@ -2171,13 +2179,8 @@
 
 		/** A button of the bar (or of the selection's menu) on all ticked mails. */
 		async function runBar(id) {
-			// one action on the ticked mails at a time: a second one would name the same mails again
-			if (!S.sel || !S.sel.ids.size || S.barBusy) return;
-			S.barBusy = true;
-			try { await barAction(id); } finally { S.barBusy = false; }
-		}
-
-		async function barAction(id) {
+			// a mail of a change under way is left out (doAct); in another folder the next action can go meanwhile
+			if (!S.sel || !S.sel.ids.size) return;
 			const c = MB.barCall(id);
 			if (!c) return;
 			const ids = [...S.sel.ids];
