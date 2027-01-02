@@ -809,6 +809,7 @@ impl Engine {
         for g in gone {
             let path = self.cfg.root.join(&g.dir);
             self.info(&format!("Bereich {} nicht mehr verfügbar", g.id));
+            self.state.displaced(g.root_id);
             self.remove_local_tree(&path)?;
             self.state.remove(g.root_id);
             self.state.areas.retain(|a| a.id != g.id);
@@ -852,6 +853,7 @@ impl Engine {
                 ctime_ms: 0,
                 ent: None,
                 partial: false,
+                more: false,
             };
             let path = self.cfg.root.join(&dir);
             let here = self.fs.stat(&path).map_err(io_err)?;
@@ -880,20 +882,57 @@ impl Engine {
 
     // ───────────────────────── Server → lokal ─────────────────────────
 
-    fn list_all(&self, dir_id: u64) -> Result<Vec<Node>, ApiError> {
-        let mut out = Vec::new();
+    /// Was auf dem Server in `dir_id` liegt, und ob es dort noch mehr gibt (Tresor-Ordner).
+    fn list_all(&self, dir_id: u64) -> Result<(Vec<Node>, bool), ApiError> {
+        let (mut out, mut more) = (Vec::new(), false);
         let mut offset = 0;
         for _ in 0..100_000 {
             let page = self.remote.children(dir_id, offset)?;
             let n = page.items.len() as u64;
             // Drive 1.9: Tresor-Ordner (verschlüsselt) gibt es hier nicht
+            more |= page.items.iter().any(|x| x.encrypted);
             out.extend(page.items.into_iter().filter(|x| !x.encrypted));
             match page.next {
                 Some(next) if next > offset && n > 0 => offset = next,
                 _ => break,
             }
         }
-        Ok(out)
+        Ok((out, more))
+    }
+
+    /// Was hier in dem Ordner `id` liegt – nur, wenn er da und derselbe ist. Ein fehlender Ordner ist kein leerer.
+    fn list_known(&self, id: u64, dir: &Path) -> Result<Vec<LocalEntry>, ApiError> {
+        if !self.is_here(id, dir) {
+            return Err(ApiError::new(None, "local_io", "Der Ordner ist gerade nicht da"));
+        }
+        self.fs.list(dir).map_err(io_err)
+    }
+
+    fn is_here(&self, id: u64, path: &Path) -> bool {
+        self.fs.stat(path).ok().flatten().is_some_and(|l| l.identity().is_some_and(|i| i.node == id))
+    }
+
+    /// Namen, die Windows für gleich hält (der Server nicht: „Ärger“ und „ärger“): Hier bleibt, was schon da ist, sonst das erste.
+    /// Die anderen gibt es nur auf dem Server → ob es solche gibt.
+    fn drop_twins(&mut self, dir: &Path, remote: &mut Vec<Node>, local: &HashMap<String, LocalEntry>) -> bool {
+        let mut keep: HashMap<String, (u8, u64)> = HashMap::new();
+        for r in remote.iter() {
+            let key = names::key(&r.name);
+            let here = local.get(&key).and_then(|l| l.identity()).is_some_and(|i| i.node == r.id);
+            let known = self.state.get(r.id).is_some_and(|e| !e.partial && names::key(&e.name) == key);
+            let rank = if here { 2 } else { u8::from(known) };
+            if keep.get(&key).is_none_or(|(best, _)| rank > *best) {
+                keep.insert(key, (rank, r.id));
+            }
+        }
+        let twins: Vec<(u64, String)> = remote.iter().filter(|r| keep[&names::key(&r.name)].1 != r.id).map(|r| (r.id, r.name.clone())).collect();
+        for (id, name) in &twins {
+            self.error("name_unsupported", &format!("„{name}“: Unter Windows gibt es diesen Namen hier schon"), Some(&dir.join(name)));
+            self.state.displaced(*id);
+            self.state.remove(*id);
+        }
+        remote.retain(|r| keep[&names::key(&r.name)].1 == r.id);
+        !twins.is_empty()
     }
 
     fn populate(
@@ -907,10 +946,11 @@ impl Engine {
         while let Some(dir_id) = queue.pop_front() {
             self.check_stop()?;
             let Some(dir_path) = self.path_of(dir_id) else { continue };
-            let remote = self.list_all(dir_id)?;
+            let (mut remote, mut more) = self.list_all(dir_id)?;
             // gerade erst angelegt (neu, am Server umbenannt oder verschoben, hier verschwunden): was darin fehlt, hat niemand gelöscht
-            let had_state = had_state && self.state.get(dir_id).is_some_and(|e| !e.partial);
-            let here = match self.list(&dir_path) {
+            let fresh = self.state.get(dir_id).is_none_or(|e| e.partial);
+            let had_state = had_state && !fresh;
+            let here = match self.list_known(dir_id, &dir_path) {
                 Ok(v) => v,
                 Err(e) => {
                     // gerade nicht lesbar: beim nächsten Mal, und bis dahin gilt hier nichts als gelöscht
@@ -927,17 +967,19 @@ impl Engine {
                 if let Some(e) = self.state.get(id).cloned() {
                     stale_entries.insert(id, e);
                 }
+                self.state.displaced(id);
                 self.state.remove(id);
             }
+            more |= self.drop_twins(&dir_path, &mut remote, &local);
             for r in &remote {
                 if !names::is_valid_name(&r.name) {
                     self.error("name_unsupported", &format!("„{}“ ist unter Windows kein gültiger Name", r.name), Some(&dir_path));
-                    self.state.upsert(Self::arriving(r, None, None)); // liegt trotzdem in diesem Ordner
+                    self.state.upsert(Self::arriving(r, None, None, true)); // liegt trotzdem in diesem Ordner
                     continue;
                 }
                 let old = self.state.get(r.id).cloned();
                 let l = local.remove(&names::key(&r.name));
-                self.state.upsert(Self::arriving(r, old.as_ref(), l.as_ref()));
+                self.state.upsert(Self::arriving(r, old.as_ref(), l.as_ref(), fresh));
                 match self.reconcile(&dir_path, r, old.as_ref(), l, had_state) {
                     Ok(Outcome::Descend) => queue.push_back(r.id),
                     Ok(Outcome::OfflineDelete) => {
@@ -967,21 +1009,24 @@ impl Engine {
                 }
             }
             self.state.set_partial(dir_id, false);
+            self.state.set_more(dir_id, more);
         }
         Ok(())
     }
 
     /// Der Eintrag, bevor der Knoten hier angelegt oder geprüft ist: erst danach gilt er als da.
-    fn arriving(r: &Node, old: Option<&Entry>, local: Option<&LocalEntry>) -> Entry {
-        let here = r.is_dir && local.and_then(|l| l.identity()).is_some_and(|i| i.node == r.id) && old.is_some_and(|o| !o.partial);
+    /// Ein Ordner ist nur dann noch mit Inhalt da, wenn er am selben Platz liegt wie im Zustand und das auch für den Ordner
+    /// darüber gilt (`fresh`: der ist gerade erst angelegt) – sonst kann ein abgebrochener Abgleich ihn leer angelegt haben.
+    fn arriving(r: &Node, old: Option<&Entry>, local: Option<&LocalEntry>, fresh: bool) -> Entry {
+        let same = old.is_some_and(|o| !o.partial && o.name == r.name && Some(o.parent) == r.parent_id);
+        let here = r.is_dir && !fresh && same && local.and_then(|l| l.identity()).is_some_and(|i| i.node == r.id);
         Entry { partial: !here, ..Entry::from_node(r) }
     }
 
     /// Anlegen oder Ändern ging nicht. Liegt der Knoten schon hier (etwa gesperrt), bleibt er da; sonst bald noch einmal, danach
     /// mit jedem regelmäßigen Vollabgleich.
     fn not_placed(&mut self, id: u64, old: Option<&Entry>, path: &Path) {
-        let here = self.fs.stat(path).ok().flatten().is_some_and(|l| l.identity().is_some_and(|i| i.node == id));
-        if here {
+        if self.is_here(id, path) {
             self.state.set_partial(id, old.is_some_and(|o| o.partial && o.is_dir));
         } else if self.missed.insert(id) {
             self.needs_full_later = true;
@@ -994,23 +1039,35 @@ impl Engine {
         let mut todo: Vec<u64> = all.filter(|i| self.state.get(*i).is_some_and(|e| e.is_dir && e.partial)).collect();
         while let Some(dir) = todo.pop() {
             self.check_stop()?;
-            let nodes = match self.list_all(dir) {
+            let (nodes, mut more) = match self.list_all(dir) {
                 Ok(v) => v,
                 Err(e) if e.not_found() => continue,
-                Err(e) => return Err(e),
+                Err(e) if e.transient() || e.offline() => return Err(e),
+                // verweigert: Was darin liegt, ist nicht zu erfahren – also fragen, und alles andere geht weiter
+                Err(_) => (Vec::new(), true),
             };
             for n in nodes {
                 if self.state.get(n.id).is_some() {
                     continue;
                 }
-                self.state.upsert(Self::arriving(&n, None, None));
+                if self.state.child(dir, &n.name).is_some() {
+                    more = true; // gibt es hier unter diesem Namen schon
+                    continue;
+                }
+                self.state.upsert(Self::arriving(&n, None, None, true));
                 if n.is_dir {
                     todo.push(n.id);
                 }
             }
+            self.state.set_more(dir, more);
             self.needs_full_later = true; // bleibt der Ordner doch da, fehlt noch etwas
         }
         Ok(())
+    }
+
+    /// Liegt auf dem Server darin mehr, als hier bekannt ist? Dann nicht ohne Nachfrage löschen.
+    fn unsure(&self, id: u64) -> bool {
+        std::iter::once(id).chain(self.state.descendants(id)).any(|i| self.state.get(i).is_some_and(|e| e.more))
     }
 
     /// Ein Server-Knoten `r` gegen das, was lokal unter seinem Namen liegt.
@@ -1060,8 +1117,9 @@ impl Engine {
                 }
                 Ok(Outcome::Done)
             }
-            Some(_) => {
+            Some(other) => {
                 // Platzhalter eines anderen Knotens unter diesem Namen
+                self.state.displaced(other.node);
                 if l.in_sync() && l.is_dir && r.is_dir {
                     self.fs.update_placeholder(&path, &meta(&e), false).map_err(io_err)?;
                     return Ok(Outcome::Descend);
@@ -1070,8 +1128,11 @@ impl Engine {
                     if !self.drop_file(&path, &l)? {
                         self.keep_aside(&path, &l)?;
                     }
-                } else {
-                    self.set_aside(&path, &l)?;
+                } else if !(l.is_dir && l.in_sync() && self.remove_local_tree(&path)?) {
+                    // (ein Ordner, der am Server umgezogen ist: dort entsteht er neu, hier bleibt nur, was noch nicht oben ist)
+                    if let Some(l) = self.fs.stat(&path).map_err(io_err)? {
+                        self.set_aside(&path, &l)?;
+                    }
                 }
                 self.fs.create_placeholder(dir, &r.name, &meta(&e)).map_err(io_err)?;
                 Ok(if r.is_dir { Outcome::Descend } else { Outcome::Done })
@@ -1106,6 +1167,9 @@ impl Engine {
     /// Lokales Element unter einen Konfliktnamen legen und zum Hochladen vormerken.
     fn set_aside(&mut self, path: &Path, l: &LocalEntry) -> Result<PathBuf, ApiError> {
         let dir = path.parent().unwrap_or(&self.cfg.root).to_path_buf();
+        if let Some(i) = l.identity() {
+            self.state.displaced(i.node);
+        }
         if l.placeholder.as_ref().is_some_and(|p| p.hydrated || l.is_dir) {
             self.fs.revert_placeholder(path).map_err(io_err)?;
         }
@@ -1163,10 +1227,24 @@ impl Engine {
         }
         // was schon zur Übertragung ansteht, ist keine neue Löschung
         offline.retain(|(id, _)| !self.deletes.iter().any(|(d, _)| d == id));
+        // nur, was sicher hier lag und jetzt fehlt: Der Ordner darüber ist noch da und derselbe
+        let seen = offline.len();
+        offline.retain(|(id, path)| {
+            let parent = self.state.get(*id).map(|e| e.parent);
+            matches!(self.fs.stat(path), Ok(None)) && path.parent().zip(parent).is_some_and(|(dir, p)| self.is_here(p, dir))
+        });
+        self.needs_full_later |= offline.len() < seen;
         if offline.is_empty() {
             return Ok(());
         }
         self.learn(&offline)?;
+        let (unsure, offline): (Vec<_>, Vec<_>) = offline.into_iter().partition(|(id, _)| self.unsure(*id));
+        if !unsure.is_empty() {
+            self.hold(unsure, true);
+        }
+        if offline.is_empty() {
+            return Ok(());
+        }
         if !self.held.is_empty() || self.is_mass(self.count_files(&offline)) {
             self.hold(offline, true);
             return Ok(());
@@ -1196,6 +1274,7 @@ impl Engine {
         if let Some(path) = self.path_of(id) {
             if let Some(l) = self.fs.stat(&path).map_err(io_err)? {
                 if l.identity().is_some_and(|i| i.node == id) {
+                    self.state.displaced(id);
                     self.remove_local_tree(&path)?;
                 }
             }
@@ -1213,7 +1292,7 @@ impl Engine {
         if !names::is_valid_name(&n.name) {
             self.error("name_unsupported", &format!("„{}“ ist unter Windows kein gültiger Name", n.name), None);
             if self.state.get(n.id).is_none() {
-                self.state.upsert(Self::arriving(n, None, None));
+                self.state.upsert(Self::arriving(n, None, None, true));
             }
             return Ok(());
         }
@@ -1221,6 +1300,11 @@ impl Engine {
         let old_path = self.path_of(n.id);
         let Some(dir) = self.path_of(parent) else { return Ok(()) };
         let new_path = dir.join(&n.name);
+        // der Platz ist hier noch belegt (ein Name, den nur der Server unterscheidet, oder die andere Änderung kommt noch)
+        if self.state.child(parent, &n.name).is_some_and(|o| o.id != n.id && self.is_here(o.id, &new_path)) {
+            self.needs_full = true;
+            return Ok(());
+        }
         if let (Some(_), Some(op)) = (&old, &old_path) {
             if op != &new_path {
                 if let Some(l) = self.fs.stat(op).map_err(io_err)? {
@@ -1240,7 +1324,8 @@ impl Engine {
             }
         }
         let local = self.fs.stat(&new_path).map_err(io_err)?;
-        let e = Self::arriving(n, old.as_ref(), local.as_ref());
+        let fresh = self.state.get(parent).is_none_or(|p| p.partial);
+        let e = Self::arriving(n, old.as_ref(), local.as_ref(), fresh);
         let fill = e.partial;
         self.state.upsert(e);
         let done = self.reconcile(&dir, n, old.as_ref(), local, false);
@@ -1344,6 +1429,7 @@ impl Engine {
             let files = self.count_files(&deletes);
             self.recent_deletes.push_back((std::time::Instant::now(), files));
         }
+        let (unsure, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|(id, _)| self.unsure(*id));
         if !rest.is_empty() {
             let now = std::time::Instant::now();
             while self.recent_deletes.front().is_some_and(|(t, _)| now.duration_since(*t) > MASS_DELETE_WINDOW) {
@@ -1357,6 +1443,9 @@ impl Engine {
                 self.recent_deletes.push_back((now, files));
                 deletes.extend(rest);
             }
+        }
+        if !unsure.is_empty() {
+            self.hold(unsure, false);
         }
         for (i, (node, path)) in deletes.iter().enumerate() {
             if let Err(e) = self.process_delete(*node, path) {
@@ -1480,6 +1569,8 @@ impl Engine {
                     if self.fs.stat(&cur).map_err(io_err)?.is_none() {
                         self.fs.create_placeholder(dir, &e.name, &meta(&e)).map_err(io_err)?;
                     }
+                    let here = self.is_here(e.id, &cur);
+                    self.state.set_partial(e.id, !here);
                 }
                 Ok(())
             }
@@ -1649,7 +1740,7 @@ impl Engine {
                 .current
                 .clone()
                 .map(|b| *b)
-                .or_else(|| self.list_all(parent_id).ok().and_then(|v| v.into_iter().find(|n| names::same_name(&n.name, name))))
+                .or_else(|| self.list_all(parent_id).ok().and_then(|(v, _)| v.into_iter().find(|n| names::same_name(&n.name, name))))
             {
                 // nie in einen Tresor-Ordner (Drive 1.9) – dann wie eine Datei im Weg: lokal umbenennen
                 Some(c) if c.is_dir && !c.encrypted => c,
@@ -1786,6 +1877,11 @@ impl Engine {
         was_placeholder: bool,
     ) -> Result<(), ApiError> {
         let dir = path.parent().unwrap_or(&self.cfg.root).to_path_buf();
+        // die Fassung vom Server liegt hier erst wieder, wenn alles Folgende gelungen ist
+        for id in l.identity().map(|i| i.node).into_iter().chain(current.as_ref().map(|c| c.id)) {
+            self.state.displaced(id);
+        }
+        let later = std::mem::replace(&mut self.needs_full_later, true);
         if was_placeholder {
             self.fs.revert_placeholder(path).map_err(io_err)?;
         }
@@ -1807,10 +1903,13 @@ impl Engine {
         match current {
             Some(cur) if !cur.deleted => {
                 let e = Entry::from_node(&cur);
-                self.state.upsert(e.clone());
+                self.state.upsert(Entry { partial: true, ..e.clone() });
                 if self.fs.stat(path).map_err(io_err)?.is_none() {
                     self.fs.create_placeholder(&dir, &cur.name, &meta(&e)).map_err(io_err)?;
                 }
+                let here = self.is_here(e.id, &dir.join(&cur.name));
+                self.state.set_partial(e.id, !here);
+                self.needs_full_later = later || !here;
             }
             _ => self.needs_full = true,
         }
@@ -2198,7 +2297,7 @@ impl Engine {
             let path = self.cfg.root.join(&a.dir);
             self.detach(&path)?;
         }
-        self.state = State::new(&self.state.account);
+        self.state = self.state.emptied();
         self.publish_roles();
         Ok(())
     }

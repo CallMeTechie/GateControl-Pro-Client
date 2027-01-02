@@ -36,6 +36,9 @@ pub struct Entry {
     /// Vom Server bekannt, hier noch nicht angelegt (ein Ordner: noch nicht mit Inhalt). Fehlt es hier, hat es niemand gelöscht.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub partial: bool,
+    /// Ordner: Auf dem Server liegt darin mehr, als hier zu sehen ist (oder es ließ sich nicht nachsehen).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 impl Entry {
@@ -54,6 +57,7 @@ impl Entry {
             ctime_ms: n.created_ms(),
             ent: None,
             partial: false,
+            more: false,
         }
     }
 }
@@ -113,6 +117,9 @@ pub struct State {
     /// ein anderes Protokoll (`Feed`).
     #[serde(default)]
     pub marks: std::collections::BTreeMap<String, Mark>,
+    /// Neben der Zustandsdatei: was seit dem letzten Speichern hier weggenommen wurde (`displaced`).
+    #[serde(skip)]
+    journal: Option<PathBuf>,
     #[serde(skip)]
     by_id: HashMap<u64, Entry>,
     #[serde(skip)]
@@ -127,6 +134,28 @@ impl State {
     /// Lädt den Zustand; fehlt die Datei, ist sie kaputt oder gehört sie zu
     /// einem anderen Konto, beginnt ein leerer (dann folgt ein voller Abgleich).
     pub fn load(path: &Path, account: &str) -> State {
+        let journal = path.with_extension("open");
+        let open = std::fs::read_to_string(&journal).unwrap_or_default();
+        let mut s = Self::read(path, account);
+        for id in open.lines().filter_map(|l| l.trim().parse().ok()) {
+            s.set_partial(id, true);
+        }
+        s.journal = Some(journal);
+        s
+    }
+
+    /// Ein neuer Zustand, der unter `path` gespeichert werden wird.
+    pub fn kept_at(mut self, path: &Path) -> State {
+        self.journal = Some(path.with_extension("open"));
+        self
+    }
+
+    /// Derselbe Zugang, aber nichts bekannt.
+    pub fn emptied(&self) -> State {
+        State { journal: self.journal.clone(), ..State::new(&self.account) }
+    }
+
+    fn read(path: &Path, account: &str) -> State {
         let Ok(bytes) = std::fs::read(path) else { return State::new(account) };
         match serde_json::from_slice::<State>(&bytes) {
             Ok(mut s) if s.version == STATE_VERSION && s.account == account => {
@@ -165,7 +194,10 @@ impl State {
         }
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, data)?;
-        std::fs::rename(&tmp, path)
+        std::fs::rename(&tmp, path)?;
+        // steht jetzt alles im Zustand
+        let _ = std::fs::remove_file(path.with_extension("open"));
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -232,6 +264,28 @@ impl State {
     pub fn set_partial(&mut self, id: u64, partial: bool) {
         if let Some(e) = self.by_id.get_mut(&id) {
             e.partial = partial;
+        }
+    }
+
+    pub fn set_more(&mut self, id: u64, more: bool) {
+        if let Some(e) = self.by_id.get_mut(&id) {
+            e.more = more;
+        }
+    }
+
+    /// Der Abgleich nimmt `id` hier gleich selbst weg (beiseite, ersetzt, am Server gelöscht). Das steht vorher auf der Platte:
+    /// Endet das Programm mittendrin, gilt es beim nächsten Start nicht als hier gelöscht.
+    pub fn displaced(&mut self, id: u64) {
+        if !self.by_id.contains_key(&id) {
+            return;
+        }
+        self.set_partial(id, true);
+        if let Some(p) = &self.journal {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                let _ = writeln!(f, "{id}");
+                let _ = f.sync_data();
+            }
         }
     }
 
@@ -329,6 +383,7 @@ mod tests {
             ctime_ms: 0,
             ent: None,
             partial: false,
+            more: false,
         }
     }
 
