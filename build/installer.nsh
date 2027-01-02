@@ -387,7 +387,24 @@
 ; ======================================================================
 !define GC_DRIVE_SYNC_EXE "$INSTDIR\resources\drive-sync\gc-drive-sync.exe"
 
+; ======================================================================
+; Wer hier installiert oder deinstalliert: Die App wird dabei beendet. Was neben ihr laeuft, solange der Kill-Switch sperrt
+; (resources/notausgang/internet-freigeben.ps1), startet sie dann nicht neu, sondern wartet, bis dieser Prozess zu Ende ist.
+; ======================================================================
+!define GC_EXIT_KEY "Software\GateControl Pro Notausgang"
+!macro GC_NOTE_INSTALLER
+  Push $0
+  System::Call 'kernel32::GetCurrentProcessId() i.r0'
+  WriteRegDWORD HKLM "${GC_EXIT_KEY}" "Installer" $0
+  Pop $0
+!macroend
+
+!macro customInit
+  !insertmacro GC_NOTE_INSTALLER
+!macroend
+
 !macro customUnInit
+  !insertmacro GC_NOTE_INSTALLER
   ${IfNot} ${isUpdated}
     ${If} ${FileExists} "${GC_DRIVE_SYNC_EXE}"
       Push $0
@@ -556,6 +573,7 @@
     SetShellVarContext all
     Delete "$SMPROGRAMS\GateControl Pro - Internet freigeben.lnk"
     Delete "$SMPROGRAMS\GateControl Pro - Unblock internet.lnk"
+    DeleteRegKey HKLM "${GC_EXIT_KEY}"
 
     ; URL-Protokoll der Knoepfe in Windows-Benachrichtigungen. Die App
     ; registriert es selbst (setAsDefaultProtocolClient, HKCU); bei einem

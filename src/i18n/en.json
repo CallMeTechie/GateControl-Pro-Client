@@ -214,6 +214,7 @@
       "signInPage": "On a Wi-Fi with a sign-in page: cancel, sign in there, then connect."
     },
     "killswitch": {
+      "exit": "If GateControl crashes, the internet stays blocked. If you cannot get online any more: “GateControl Pro - Unblock internet” in the start menu.",
       "idle": "Kill switch on, not blocking now",
       "still": "Kill switch still blocking",
       "afterBoot": "If you shut down the PC while the kill switch and the VPN are on, the internet stays blocked afterwards until you open GateControl. “Start with Windows” prevents that.",

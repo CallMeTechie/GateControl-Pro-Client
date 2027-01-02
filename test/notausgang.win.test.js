@@ -43,35 +43,8 @@ function block({ only = RULES, policy = true } = {}) {
 const names = [...RULES, ...OTHERS, 'GateControl_KS_Allow_Loopback', 'gc-exit keep', 'gc-exit probe'].map((n) => `'${n}'`).join(',');
 const clean = (was) => ps(`Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { ${names} -contains $_.DisplayName } | Remove-NetFirewallRule; ${was ? `Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction ${was}` : ''}`);
 
-/** The windows of the script: their title and texts, and a click on one of the buttons (UI Automation) */
-const WINDOW = `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-  $root = [Windows.Automation.AutomationElement]::RootElement
-  $w = $root.FindFirst('Children', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'GateControl Pro')))`;
-function seen() {
-  const out = ps(`${WINDOW}
-    if ($w) { $all = $w.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and $_.Current.ClassName -in 'TextBlock','Button' }
-      ConvertTo-Json -Compress @{ off = $w.Current.IsOffscreen; text = @($all | Where-Object { $_.Current.ClassName -eq 'TextBlock' } | ForEach-Object { $_.Current.Name }); buttons = @($all | Where-Object { $_.Current.ClassName -eq 'Button' } | ForEach-Object { $_.Current.Name }) } }`);
-  return out ? JSON.parse(out) : null;
-}
-async function window(what = '', ms = 60000) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) { const w = seen(); if (w && w.text.join(' ').includes(what)) return w; }
-  return null;
-}
-function click(n) {
-  ps(`${WINDOW}
-    $b = @($w.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ClassNameProperty, 'Button'))))[${n}]
-    $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()`);
-}
-function shot(name) {
-  if (!SHOTS) return;
-  fs.mkdirSync(SHOTS, { recursive: true });
-  ps(`${WINDOW}
-    Add-Type -AssemblyName System.Drawing
-    $r = $w.Current.BoundingRectangle
-    $b = New-Object Drawing.Bitmap ([int]$r.Width), ([int]$r.Height)
-    [Drawing.Graphics]::FromImage($b).CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $b.Size)
-    $b.Save('${path.join(SHOTS, `${name}.png`)}')`);
-}
+const { seen, window, click, shot: picture } = require('./support/exit-window')(ps);
+const shot = (name) => picture(SHOTS, name);
 
 const starts = () => { try { return fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
 const watchers = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' }).Count"));
@@ -168,6 +141,22 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
     assert.equal(await gone(), true);
     assert.deepEqual([starts(), seen()], [['-'], null]);
+  });
+
+  it('an installer ends it: it is not started in between; what is left after that is asked', async () => {
+    block();
+    const installer = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1e6)'], { stdio: 'ignore' });
+    try {
+      ps(`New-Item -Force 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang' | Out-Null; Set-ItemProperty 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang' Installer ${installer.pid} -Type DWord`);
+      const a = app();
+      await sleep(6000);
+      spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
+      await sleep(20000);
+      assert.deepEqual([starts(), seen()], [['-'], null]);
+      installer.kill();
+      assert.ok(await window());
+      assert.deepEqual(starts(), ['-']);
+    } finally { installer.kill(); ps("Remove-Item 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang'"); }
   });
 
   it('ended by the person, only the block is left: it asks, and does not start it again', async () => {

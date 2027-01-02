@@ -214,6 +214,7 @@
       "signInPage": "Im WLAN mit Anmeldeseite: abbrechen, dort anmelden, dann verbinden."
     },
     "killswitch": {
+      "exit": "Stürzt GateControl ab, bleibt das Internet gesperrt. Kommst du nicht mehr hinein: im Startmenü „GateControl Pro - Internet freigeben“.",
       "idle": "Kill-Switch an, sperrt gerade nicht",
       "still": "Kill-Switch sperrt noch",
       "afterBoot": "Fährst du den PC mit Kill-Switch und VPN herunter, bleibt das Internet danach gesperrt, bis du GateControl öffnest. „Mit Windows starten“ verhindert das.",

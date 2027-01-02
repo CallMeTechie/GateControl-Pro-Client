@@ -7,7 +7,7 @@ on:
   pull_request:
     branches: [master]
   push:
-    branches: [master, feat/kill-switch-absturz]
+    branches: [master]
 
 permissions:
   contents: read

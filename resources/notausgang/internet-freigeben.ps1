@@ -132,14 +132,23 @@ $restarted = "$($parent.CommandLine)" -match '(^|\s)--after-crash(\s|$)'
 $programs = [Environment]::GetFolderPath('ProgramFiles').TrimEnd('\') + '\'
 function Test-Running { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $app.SessionId -and $_.Id -ne $app.Id }).Count -gt 0 }
 
+# Der Installer und die Deinstallation beenden die App auch, und sie schreiben vorher auf, wer sie sind (build/installer.nsh)
+function Test-Installer {
+  $n = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\GateControl Pro Notausgang', 'Installer', 0)
+  [bool]$n -and [bool](Get-Process -Id $n -ErrorAction SilentlyContinue)
+}
+
 $app.WaitForExit()
 $code = $app.ExitCode
 $soon = ([DateTime]::Now - $began).TotalMinutes -lt 10
 Start-Sleep -Seconds 4   # beim Abmelden und Herunterfahren endet hier auch dieses Programm
+$installed = Test-Installer
+for ($i = 0; $i -lt 450 -and (Test-Installer); $i++) { Start-Sleep -Seconds 2 }
+if ($installed) { Start-Sleep -Seconds 10 }   # er startet die App danach selbst
 if (-not (Test-Block)) { exit 0 }
 if (Test-Running) { exit 0 }
-# 0: Jemand hat sie beendet, sie konnte nur nicht freigeben. Dann kommt sie nicht ungefragt wieder.
-if ($code -ne 0 -and -not ($restarted -and $soon) -and $exe.StartsWith($programs, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $exe)) {
+# 0: Jemand hat sie beendet, sie konnte nur nicht freigeben. Dann kommt sie nicht ungefragt wieder, auch nicht nach einem Installer.
+if ($code -ne 0 -and -not $installed -and -not ($restarted -and $soon) -and $exe.StartsWith($programs, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $exe)) {
   try {
     $next = Start-Process -FilePath $exe -ArgumentList '--after-crash' -PassThru
     if (-not $next.WaitForExit(60000)) { exit 0 }
