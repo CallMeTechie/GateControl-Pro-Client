@@ -91,9 +91,15 @@ function Show-Window($head, $text, $buttons) {
 }
 
 function Ask($why) {
-  # Nur eine Frage zugleich, auch wenn zwei Personen angemeldet sind
-  $one = New-Object Threading.Mutex($false, 'Global\GateControlProNotausgang')
-  try { if (-not $one.WaitOne(0)) { return } } catch [Threading.AbandonedMutexException] { }
+  # Neben der App: je angemeldeter Person nur eine Frage zugleich. Wer selbst fragt (Startmenue), bekommt immer ein Fenster;
+  # zweimal aufheben schadet nicht.
+  $one = $null
+  if ($Watch) {
+    try {
+      $one = New-Object Threading.Mutex($false, 'Local\GateControlProNotausgang')
+      if (-not $one.WaitOne(0)) { return }
+    } catch { }   # verlassen oder nicht zu haben: dann wird gefragt
+  }
   try {
     $go = T 'Internet freigeben' 'Unblock internet'
     $close = T ('Schlie' + [char]0xDF + 'en') 'Close'
@@ -109,7 +115,7 @@ function Ask($why) {
     } catch {
       [void](Show-Window (T ('Die Sperre lie' + [char]0xDF + ' sich nicht aufheben') 'The block could not be lifted') ((T ('Starte den PC neu und versuch es noch einmal. Hilft das nicht, deinstalliere GateControl Pro: Auch das hebt die Sperre auf.') 'Restart the PC and try again. If that does not help, uninstall GateControl Pro: that lifts the block as well.') + "`n`n$($_.Exception.Message)") @($close))
     }
-  } finally { try { $one.ReleaseMutex() } catch { } }
+  } finally { if ($one) { try { $one.ReleaseMutex() } catch { } } }
 }
 
 function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
@@ -130,12 +136,21 @@ $exe = $app.MainModule.FileName
 $began = $app.StartTime
 $restarted = "$($parent.CommandLine)" -match '(^|\s)--after-crash(\s|$)'
 $programs = [Environment]::GetFolderPath('ProgramFiles').TrimEnd('\') + '\'
+# Laeuft sie (wieder)? Was von ihr nur noch zu Ende geht, zaehlt nicht.
 function Test-Running { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $app.SessionId -and $_.Id -ne $app.Id }).Count -gt 0 }
 
-# Der Installer und die Deinstallation beenden die App auch, und sie schreiben vorher auf, wer sie sind (build/installer.nsh)
+function Test-StillRunning {
+  for ($i = 0; $i -lt 10; $i++) { if (-not (Test-Running)) { return $false }; Start-Sleep -Seconds 2 }
+  $true
+}
+
+# Der Installer und die Deinstallation beenden die App auch, und sie schreiben vorher auf, wer sie sind: Nummer und Startzeit
+# (build/installer.nsh)
 function Test-Installer {
-  $n = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\GateControl Pro Notausgang', 'Installer', 0)
-  [bool]$n -and [bool](Get-Process -Id $n -ErrorAction SilentlyContinue)
+  $v = [string][Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\GateControl Pro Notausgang', 'Installer', '')
+  if ($v -notmatch '^(\d{1,9}) (\d{1,18})$') { return $false }
+  $id, $since = [int]$Matches[1], [long]$Matches[2]
+  try { (Get-Process -Id $id -ErrorAction Stop).StartTime.ToFileTimeUtc() -eq $since } catch { $false }
 }
 
 $app.WaitForExit()
@@ -146,14 +161,14 @@ $installed = Test-Installer
 for ($i = 0; $i -lt 450 -and (Test-Installer); $i++) { Start-Sleep -Seconds 2 }
 if ($installed) { Start-Sleep -Seconds 10 }   # er startet die App danach selbst
 if (-not (Test-Block)) { exit 0 }
-if (Test-Running) { exit 0 }
+if (Test-StillRunning) { exit 0 }
 # 0: Jemand hat sie beendet, sie konnte nur nicht freigeben. Dann kommt sie nicht ungefragt wieder, auch nicht nach einem Installer.
 if ($code -ne 0 -and -not $installed -and -not ($restarted -and $soon) -and $exe.StartsWith($programs, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $exe)) {
   try {
     $next = Start-Process -FilePath $exe -ArgumentList '--after-crash' -PassThru
     if (-not $next.WaitForExit(60000)) { exit 0 }
     Start-Sleep -Seconds 4
-    if ((Test-Running) -or -not (Test-Block)) { exit 0 }
+    if ((Test-StillRunning) -or -not (Test-Block)) { exit 0 }
   } catch { }
 }
 Ask (T ("GateControl Pro l" + [char]0xE4 + "uft nicht mehr.`n`n") "GateControl Pro is no longer running.`n`n")

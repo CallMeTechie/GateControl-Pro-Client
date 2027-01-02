@@ -390,13 +390,26 @@
 ; ======================================================================
 ; Wer hier installiert oder deinstalliert: Die App wird dabei beendet. Was neben ihr laeuft, solange der Kill-Switch sperrt
 ; (resources/notausgang/internet-freigeben.ps1), startet sie dann nicht neu, sondern wartet, bis dieser Prozess zu Ende ist.
+; Nummer und Startzeit, weil Windows die Nummer spaeter wieder vergibt. Am Ende der Installation geht der Wert weg.
 ; ======================================================================
 !define GC_EXIT_KEY "Software\GateControl Pro Notausgang"
 !macro GC_NOTE_INSTALLER
   Push $0
+  Push $1
   System::Call 'kernel32::GetCurrentProcessId() i.r0'
-  WriteRegDWORD HKLM "${GC_EXIT_KEY}" "Installer" $0
+  System::Call 'kernel32::GetProcessTimes(p -1, *l .r1, *l, *l, *l)'
+  WriteRegStr HKLM "${GC_EXIT_KEY}" "Installer" "$0 $1"
+  Pop $1
   Pop $0
+!macroend
+
+!macro customHeader
+  Function .onInstSuccess
+    DeleteRegKey HKLM "${GC_EXIT_KEY}"
+  FunctionEnd
+  Function .onGUIEnd
+    DeleteRegKey HKLM "${GC_EXIT_KEY}"
+  FunctionEnd
 !macroend
 
 !macro customInit
@@ -404,8 +417,9 @@
 !macroend
 
 !macro customUnInit
-  !insertmacro GC_NOTE_INSTALLER
+  ; Bei einem Update laeuft sie im Installer, und der steht dort schon
   ${IfNot} ${isUpdated}
+    !insertmacro GC_NOTE_INSTALLER
     ${If} ${FileExists} "${GC_DRIVE_SYNC_EXE}"
       Push $0
       Push $1
@@ -569,7 +583,7 @@
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_OPENED_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
 
     ; Erst jetzt, die Sperre ist schon aufgehoben: der Notausgang und sein Eintrag im Startmenue
-    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_EXIT_DIR}" "foreach ($$f in 'internet-freigeben.ps1','freigegeben.txt','fehler.txt') { [IO.File]::Delete($$d.FullName+'\'+$$f) }"
+    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_EXIT_DIR}" "foreach ($$f in 'internet-freigeben.ps1','freigegeben.txt','fehler.txt') { [IO.File]::Delete($$d.FullName+'\'+$$f) }; foreach ($$f in $$d.GetFiles('an-*.txt')) { $$f.Delete() }"
     SetShellVarContext all
     Delete "$SMPROGRAMS\GateControl Pro - Internet freigeben.lnk"
     Delete "$SMPROGRAMS\GateControl Pro - Unblock internet.lnk"

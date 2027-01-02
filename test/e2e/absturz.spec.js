@@ -82,7 +82,10 @@ test('kept blocked: the window does not ask again, and the VPN comes back', asyn
   await expect(dialog).toBeHidden();
   await app.evaluate(() => { globalThis.__gcE2E.tunnelWorks = true; });
   await expect.poll(() => app.evaluate(() => JSON.stringify(globalThis.__gcE2E.toasts || [])), { timeout: 40000 }).toMatch(/war abgestürzt|had crashed/);
+  // asked for in the moment in which the VPN came back: it stays as it is
+  expect(await page.evaluate(() => window.gatecontrol.freeInternet())).toEqual({ ok: false, late: true });
   expect(types()).not.toContain('killswitch.disable');
+  expect(await page.evaluate(() => window.gatecontrol.tunnel.getStatus())).toMatchObject({ connected: true, blocking: true });
   await expect(dialog).toBeHidden();
 });
 
@@ -99,5 +102,6 @@ for (const [what, prepare] of [
     expect(types()).not.toContain('wg.connect');
     expect(types()).not.toContain('killswitch.enable');
     await expect(page.locator('#crash-dialog')).toBeHidden();
+    expect(await page.evaluate(() => window.gatecontrol.freeInternet())).toEqual({ ok: false, late: true });
   });
 }

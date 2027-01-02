@@ -9,7 +9,9 @@
  *                               starts it once more (--after-crash), and when that does not work it asks.
  *   exit.watching               it is there: whoever ends because of an error need not see to the block
  *   exit.wanted(true | false)   the person has the kill switch on, or off: the script lies in a folder of its own below „Program
- *                               Files“ that only administrators can change, and in the start menu. Off: both are gone.
+ *                               Files“ that only administrators can change, and in the start menu. It is there for everybody on
+ *                               the PC: both go only when nobody has the kill switch on any more (a file per person, MARK) and
+ *                               it does not block. While it blocks, what is missing is put back.
  *   exit.freedAt()              → when somebody has lifted the block with it (ms), or null
  *
  *   crashed({ … })              → did the app end while it blocked, and nobody meant it?
@@ -20,12 +22,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
 const FOLDER = 'GateControl Pro Notausgang';
 const SCRIPT = 'internet-freigeben.ps1';
 const FREED = 'freigegeben.txt';
 const FAILED = 'fehler.txt';
+const MARK = /^an-[0-9a-f]{16}\.txt$/;
 // build/installer.nsh removes both
 const ENTRIES = { de: 'GateControl Pro - Internet freigeben.lnk', en: 'GateControl Pro - Unblock internet.lnk' };
 const AFTER_CRASH = '--after-crash';
@@ -77,11 +81,13 @@ function startApart(exe, args, env) {
 
 function parts() {
   const { adminDir } = require('@gatecontrol/client-core/src/utils/admin-dir');
-  const { systemExe, programData, powershellEnv } = require('@gatecontrol/client-core/src/utils/windows-paths');
+  const { systemExe, programData, programFolders, powershellEnv } = require('@gatecontrol/client-core/src/utils/windows-paths');
   const { app, shell } = require('electron');
   return {
     platform: process.platform,
     folder: () => adminDir(FOLDER),
+    made: () => fs.existsSync(path.join(programFolders()[0], FOLDER)),
+    person: () => app.getPath('userData'),
     menu: () => path.join(programData(), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
     source: () => path.join(app.isPackaged ? path.join(process.resourcesPath, 'resources') : path.join(__dirname, '..', '..', 'resources'), 'notausgang', SCRIPT),
     powershell: () => systemExe('powershell'),
@@ -102,6 +108,8 @@ function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
   let child = null;
   let shut = false;
   let timer = null;
+  let keep = null;
+  let off = false; // turned off while it still blocks: removed afterwards
 
   /** The script in its folder, as this version brings it → its path */
   function place() {
@@ -118,6 +126,25 @@ function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
     for (const name of Object.values(ENTRIES)) if (name !== wanted) fs.rmSync(path.join(os.menu(), name), { force: true });
     os.link(path.join(os.menu(), wanted), { target: os.powershell(), args: HIDDEN(`"${file}"`).join(' '), description: 'GateControl Pro', icon: os.icon?.(), iconIndex: 0 });
   }
+
+  const entries = () => Object.values(ENTRIES).map((name) => path.join(os.menu(), name));
+  const mark = () => path.join(os.folder(), `an-${crypto.createHash('sha256').update(os.person()).digest('hex').slice(0, 16)}.txt`);
+
+  /** As long as it blocks, the entry is there, whoever removes it */
+  function keepEntry() {
+    try { if (!entries().some((f) => fs.existsSync(f)) || !fs.existsSync(path.join(os.folder(), SCRIPT))) entry(place()); } catch (err) { log.error('Kill switch: the way out could not be made:', err.message); }
+  }
+
+  function remove() {
+    off = false;
+    if (!os.made()) return;
+    const dir = os.folder();
+    fs.rmSync(mark(), { force: true });
+    if (fs.readdirSync(dir).some((name) => MARK.test(name))) return;
+    for (const file of entries()) fs.rmSync(file, { force: true });
+    for (const name of [SCRIPT, FREED, FAILED]) fs.rmSync(path.join(dir, name), { force: true });
+  }
+  function tryRemove() { try { remove(); } catch (err) { log.error('Kill switch: the way out could not be removed:', err.message); } }
 
   function start() {
     clearTimeout(timer);
@@ -147,26 +174,33 @@ function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
     blocks(is) {
       if (!on || shut === is) return;
       shut = is;
-      if (is) { start(); return; }
+      if (is) {
+        keepEntry();
+        keep = setInterval(keepEntry, again);
+        keep.unref?.();
+        start();
+        return;
+      }
+      clearInterval(keep);
       clearTimeout(timer);
       timer = null;
       const c = child;
       child = null;
       if (c) try { c.kill(); } catch { /* it has just ended */ }
+      if (off) tryRemove();
     },
     wanted(is) {
       if (!on) return;
+      off = !is && shut;
+      if (off) return;
+      if (!is) { tryRemove(); return; }
       try {
-        if (is) entry(place());
-        else {
-          for (const name of Object.values(ENTRIES)) fs.rmSync(path.join(os.menu(), name), { force: true });
-          const dir = os.folder();
-          for (const name of [SCRIPT, FREED, FAILED]) fs.rmSync(path.join(dir, name), { force: true });
-        }
-      } catch (err) { log.error(`Kill switch: the way out could not be ${is ? 'made' : 'removed'}:`, err.message); }
+        entry(place());
+        fs.writeFileSync(mark(), '');
+      } catch (err) { log.error('Kill switch: the way out could not be made:', err.message); }
     },
     freedAt() {
-      if (!on) return null;
+      if (!on || !os.made()) return null;
       try { return Date.parse(fs.readFileSync(path.join(os.folder(), FREED), 'utf8').trim()) || null; } catch { return null; }
     },
   };
@@ -188,4 +222,4 @@ function crashed({ stateFile, wanted, withWindows, freedAt = null }) {
   } catch (err) { return err.code !== 'ENOENT'; } // not readable: it may block
 }
 
-module.exports = { createBlockExit, startApart, crashed, AFTER_CRASH, FOLDER, SCRIPT, FREED, ENTRIES };
+module.exports = { createBlockExit, startApart, crashed, AFTER_CRASH, FOLDER, SCRIPT, FREED, ENTRIES, MARK };

@@ -43,7 +43,7 @@ function block({ only = RULES, policy = true } = {}) {
 const names = [...RULES, ...OTHERS, 'GateControl_KS_Allow_Loopback', 'gc-exit keep', 'gc-exit probe'].map((n) => `'${n}'`).join(',');
 const clean = (was) => ps(`Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { ${names} -contains $_.DisplayName } | Remove-NetFirewallRule; ${was ? `Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction ${was}` : ''}`);
 
-const { seen, window, click, shot: picture } = require('./support/exit-window')(ps);
+const { seen, count, window, click, shot: picture } = require('./support/exit-window')(ps);
 const shot = (name) => picture(SHOTS, name);
 
 const starts = () => { try { return fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
@@ -63,6 +63,8 @@ require(${JSON.stringify(path.join(__dirname, '..', 'src', 'main', 'block-exit.j
 setInterval(() => {}, 1000);
 `;
 const will = (when, code) => fs.writeFileSync(path.join(APP, when), String(code));
+/** As build/installer.nsh notes it: which process, and when it began (moved by some seconds) */
+const noted = (pid, seconds = 0) => ps(`New-Item -Force 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang' | Out-Null; Set-ItemProperty 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang' Installer ('{0} {1}' -f ${pid}, (Get-Process -Id ${pid}).StartTime.AddSeconds(${seconds}).ToFileTimeUtc())`);
 const app = () => spawn(EXE, [], { stdio: 'ignore' });
 const gone = async () => { for (let i = 0; i < 120 && watchers() > 0; i++) await sleep(500); return watchers() === 0; };
 
@@ -147,7 +149,7 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     block();
     const installer = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1e6)'], { stdio: 'ignore' });
     try {
-      ps(`New-Item -Force 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang' | Out-Null; Set-ItemProperty 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang' Installer ${installer.pid} -Type DWord`);
+      noted(installer.pid);
       const a = app();
       await sleep(6000);
       spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
@@ -159,13 +161,29 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     } finally { installer.kill(); ps("Remove-Item 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang'"); }
   });
 
-  it('ended by the person, only the block is left: it asks, and does not start it again', async () => {
+  it('the number of an installer that is long gone belongs to somebody else now: as ever', async () => {
+    block();
+    try {
+      noted(process.pid, -600);
+      const a = app();
+      await sleep(6000);
+      spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
+      for (let i = 0; i < 40 && starts().length < 2; i++) await sleep(500);
+      assert.deepEqual(starts(), ['-', '--after-crash']);
+    } finally { ps("Remove-Item 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang'"); }
+  });
+
+  it('ended by the person, only the block is left: it asks, and does not start it again; the start menu asks as well', async () => {
     block();
     app();
     await sleep(6000);
     will('first', 0);
     assert.ok(await window());
     assert.deepEqual(starts(), ['-']);
+    assert.equal(count(), 1);
+    spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
+    for (let i = 0; i < 40 && count() < 2; i++) await sleep(500);
+    assert.equal(count(), 2);
   });
 
   it('a block of somebody else is none of its business', async () => {

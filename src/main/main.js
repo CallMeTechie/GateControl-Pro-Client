@@ -1233,6 +1233,8 @@ function noVpnAfterCrash() {
 }
 
 async function freeInternet() {
+  // only what the window asks after a crash; the VPN may just have come back
+  if (!crashBack?.failed || flow.up) { broadcastState(tunnelStatus()); return { ok: false, late: true }; }
   store.set('tunnel.killSwitchPaused', true);
   rememberFreed(Date.now());
   crashBack = null;
@@ -2354,9 +2356,12 @@ function startApp() {
   const stayedBlocked = killSwitchRequired() && beforeUpdate?.blocking === true;
   const freedAt = blockExit.freedAt();
   if (freedAt && freedAt > (store.get('killSwitchFreedAt') || 0)) {
+    const mine = blockedBefore(); // it was the block of this person, not one of somebody else on this PC
     store.set('killSwitchFreedAt', freedAt);
-    store.set('tunnel.killSwitchPaused', true);
-    rememberFreed(freedAt);
+    if (mine) {
+      store.set('tunnel.killSwitchPaused', true);
+      rememberFreed(freedAt);
+    }
   }
   const withWindows = store.get('endedWithWindows') === true;
   store.delete('endedWithWindows');
@@ -2409,7 +2414,7 @@ function startApp() {
   windowLoaded.then(() => {
     startIsOver();
     afterUpdate.forget(store);
-    if (store.get('tunnel.killSwitch', false)) blockExit.wanted(true);
+    blockExit.wanted(store.get('tunnel.killSwitch', false) === true);
   });
   createTray();
 

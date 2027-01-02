@@ -21,6 +21,9 @@ module.exports = (ps) => {
   }
   return {
     seen,
+    /** How many of them there are */
+    count: () => Number(ps(`${WINDOW.replace(' | Select-Object -First 1', '')}
+      @($w).Count`)),
     async window(what = '', ms = 60000) {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) { const w = seen(); if (w && w.text.join(' ').includes(what)) return w; }
       return null;

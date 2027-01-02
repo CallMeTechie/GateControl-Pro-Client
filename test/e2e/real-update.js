@@ -309,6 +309,8 @@ async function crash() {
     const rights = ps('(Get-Acl -LiteralPath $env:GC_FILE).Sddl', { GC_FILE: path.join(folder, 'internet-freigeben.ps1') });
     must(!/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(rights), `only administrators can change the script: ${rights}`);
 
+    must(ps("Test-Path 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang'") === 'False', 'no installer is noted any more');
+
     const first = mains();
     must(first.length === 1, `${first.length} runs`);
     await browser.close().catch(() => {});
