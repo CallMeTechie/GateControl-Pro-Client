@@ -79,7 +79,7 @@ const watchers = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name
 const quoted = (t) => `@"${t.replace(/"/g, '""')}"`;
 const PROGRAM = `using System; using System.Diagnostics; using System.IO; using System.Threading;
 class App { static int Main(string[] args) {
-  File.AppendAllText(${quoted(LOG)}, (args.Length == 0 ? "-" : string.Join(" ", args)) + "\n");
+  File.AppendAllText(${quoted(LOG)}, (args.Length == 0 ? "-" : string.Join(" ", args)) + "\\n");
   Process.Start(new ProcessStartInfo(${quoted(POWERSHELL)}, ${quoted(`-NoProfile -ExecutionPolicy Bypass -File "${SCRIPT}" -Watch`)}) { UseShellExecute = false, CreateNoWindow = true });
   string file = Path.Combine(${quoted(APP)}, args.Length == 0 ? "first" : "second");
   while (true) { Thread.Sleep(200); if (File.Exists(file)) return int.Parse(File.ReadAllText(file)); }
