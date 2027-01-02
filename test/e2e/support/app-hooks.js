@@ -127,7 +127,8 @@ function install({ app, env }) {
       this.enabled = on;
       const file = path.join(dir, 'userData', 'killswitch-state.json');
       if (kept) return;
-      if (on) fs.writeFileSync(file, JSON.stringify({ blocking: true, updatedAt: new Date().toISOString() })); else fs.rmSync(file, { force: true });
+      fs.rmSync(file, { force: true });
+      if (on) fs.writeFileSync(file, JSON.stringify({ blocking: true, updatedAt: new Date().toISOString() }), { flag: 'wx', mode: 0o600 });
     }
     // one order after the other, as the real one
     serial(fn) { const run = this.queue.then(fn); this.queue = run.catch(() => {}); return run; }

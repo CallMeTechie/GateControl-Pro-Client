@@ -29,7 +29,8 @@ async function setUp(launchApp, mock, config = {}) {
   await first.page.evaluate((c) => Promise.all(Object.entries({ 'tunnel.killSwitch': true, ...c }).map(([k, v]) => window.gatecontrol.config.set(k, v))), config);
   fs.mkdirSync(path.join(first.dir, 'userData', 'wireguard'), { recursive: true });
   const conf = path.join(first.dir, 'userData', 'wireguard', 'gatecontrol0.conf');
-  if (!fs.existsSync(conf)) fs.writeFileSync(conf, mock.config || '[Interface]\n');
+  // the app may have written it already
+  try { fs.writeFileSync(conf, mock.config || '[Interface]\n', { flag: 'wx', mode: 0o600 }); } catch (err) { if (err.code !== 'EEXIST') throw err; }
   await first.app.close();
   return first.dir;
 }
