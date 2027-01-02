@@ -293,6 +293,8 @@
 						<!-- DNS-Schutz: the DNS filter of the VPN devices (plugin gatecontrol-dns, dns-view.js); hidden unless the server reports it -->
 						<section class="card dnsp" id="dns-protect" aria-label="DNS-Schutz" data-i18n-aria-label="dnsProtect.title" hidden></section>
 						<section class="card dnsp-top" id="dns-protect-top" aria-label="Top gesperrte Domains" data-i18n-aria-label="dnsProtect.top.title" hidden></section>
+						<!-- one blocked page opened for a while (dns-pages-view.js); hidden unless the server offers it -->
+						<div class="dnsq-wrap" id="dns-pages" hidden></div>
 
 						<!-- Medien: "Weiterschauen" from Jellyfin (media-view.js); hidden without a source, without titles or when switched off in Medien › Quellen -->
 						<section class="card md-home" id="media-home" aria-label="Weiterschauen" data-i18n-aria-label="media.home.title" hidden></section>
@@ -1074,6 +1076,7 @@
 	<script src="home-view.js"></script>
 	<script src="dns-state.js"></script>
 	<script src="dns-view.js"></script>
+	<script src="dns-pages-view.js"></script>
 	<script src="camera-state.js"></script>
 	<script src="camera-view.js"></script>
 	<script src="media-state.js"></script>
