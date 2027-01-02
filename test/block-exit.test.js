@@ -157,6 +157,10 @@ describe('the way out of a block', () => {
     assert.ok(raw.every((b) => b < 128), 'plain ASCII: PowerShell 5.1 reads it the same everywhere');
     const text = raw.toString().replace(/^\s*#.*$/gm, '');
     assert.match(text, /^\s*param\(\[switch\]\$Watch\)/);
+    // PowerShell takes $old and $OLD for the same variable
+    const names = {};
+    for (const [, name] of text.matchAll(/\$(?:script:)?([A-Za-z_]\w*)/g)) (names[name.toLowerCase()] ||= new Set()).add(name);
+    assert.deepEqual(Object.values(names).filter((n) => n.size > 1).map((n) => [...n]), []);
     assert.doesNotMatch(text, /\$args\b(?!\s*})|\$input|\$env:(?!PSModulePath\b)|Invoke-Expression|\biex\b|DownloadString|EncodedCommand/);
   });
 });

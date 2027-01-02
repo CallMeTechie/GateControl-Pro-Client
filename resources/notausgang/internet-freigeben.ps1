@@ -23,7 +23,8 @@ function T($de, $en) { if ($german) { $de } else { $en } }
 
 $OURS = '^GateControl_Pro_KS_[A-Za-z0-9_]+$'
 $THEIRS = '^GateControl_Community_KS_[A-Za-z0-9_]+$'
-$OLD = '^GateControl_KS_[A-Za-z0-9_]+$'   # aeltere Fassungen beider Apps
+$OLD_RULES = '^GateControl_KS_[A-Za-z0-9_]+$'   # aeltere Fassungen beider Apps
+$FIXED = 'Allow_Loopback', 'Allow_WG_Endpoint', 'Allow_VPN_Out'   # immer da, fuer netsh
 $PROFILES = 'Domain', 'Private', 'Public'
 
 # Ist GateControl Community da (installiert oder gestartet)? Ihre Regeln allein sagen es nicht: Sie koennen uebrig sein.
@@ -36,8 +37,10 @@ function Test-OtherApp {
 function Test-OtherExit { Test-Path -LiteralPath "$programFiles\GateControl Community Notausgang\internet-freigeben.ps1" }
 
 function Get-OurRules {
-  $old = -not (Test-OtherApp)   # sonst koennen die alten ihr gehoeren
-  @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -match $OURS -or ($old -and $_.DisplayName -match $OLD) })
+  $all = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -match $OURS -or $_.DisplayName -match $THEIRS -or $_.DisplayName -match $OLD_RULES })
+  # Die alten koennen auch GateControl Community gehoeren. Hat sie keine neuen Regeln oder ist sie nicht da, zaehlen sie zu uns: Sonst saehe sich keine zustaendig.
+  $withOld = @($all | Where-Object { $_.DisplayName -match $THEIRS }).Count -eq 0 -or -not (Test-OtherApp)
+  @($all | Where-Object { $_.DisplayName -match $OURS -or ($withOld -and $_.DisplayName -match $OLD_RULES) })
 }
 function Get-Shut { @($PROFILES | Where-Object { (Get-NetFirewallProfile -PolicyStore PersistentStore -Name $_).DefaultOutboundAction -eq 'Block' }) }
 
@@ -47,7 +50,7 @@ function Get-NetshPolicy($name) {
   if ($out -match '\b(BlockInboundAlways|BlockInbound|AllowInbound|NotConfigured)\s*,\s*(AllowOutbound|BlockOutbound|NotConfigured)\b') { return $Matches[1], $Matches[2] }
   throw "netsh: $name"
 }
-function Test-NetshRule($app) { foreach ($n in 'Allow_Loopback', 'Allow_WG_Endpoint', 'Allow_VPN_Out') { & $netsh advfirewall firewall show rule "name=GateControl_$($app)_KS_$n" | Out-Null; if ($LASTEXITCODE -eq 0) { return $true } }; $false }
+function Test-NetshRule($app) { foreach ($n in $FIXED) { & $netsh advfirewall firewall show rule "name=GateControl_$($app)_KS_$n" | Out-Null; if ($LASTEXITCODE -eq 0) { return $true } }; $false }
 
 # Sperrt auch GateControl Community? Die Grundeinstellung gehoert dann beiden.
 function Test-Other {
@@ -84,7 +87,11 @@ function Open-Policy {
 # Zuerst die Grundeinstellung, dann die Regeln: Bricht es dazwischen ab, ist das Internet schon frei.
 # Sperrt auch GateControl Community, bleibt die Grundeinstellung, und nur unsere Regeln gehen.
 function Clear-Block {
-  if (Test-Other) { Get-OurRules | Remove-NetFirewallRule; Write-Freed; return }
+  if (Test-Other) {
+    try { Get-OurRules | Remove-NetFirewallRule } catch { foreach ($n in $FIXED) { & $netsh advfirewall firewall delete rule "name=GateControl_Pro_KS_$n" | Out-Null } }
+    Write-Freed
+    return
+  }
   Open-Policy
   try { Get-OurRules | Remove-NetFirewallRule } catch { }   # was bleibt, erlaubt nur etwas; die App raeumt es weg
   Write-Freed

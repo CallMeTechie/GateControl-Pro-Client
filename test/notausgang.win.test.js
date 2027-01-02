@@ -31,7 +31,7 @@ function ps(script) {
 }
 const RULES = ['GateControl_Pro_KS_Allow_Loopback', 'GateControl_Pro_KS_Allow_VPN_Out'];
 const THEIRS = 'GateControl_Community_KS_Allow_Loopback';
-const OTHERS = ['GateControl_CommunityKS_Allow_Loopback', 'GateControl Pro WireGuard gc-exit', 'My GateControl_Pro_KS_ rule'];
+const OTHERS = ['GateControl_CommunityKS_Allow_Loopback', 'GateControl Pro WireGuard gc-exit', 'gc-exit True Image', 'My GateControl_Pro_KS_ rule'];
 const shut = () => ps("(Get-NetFirewallProfile -PolicyStore PersistentStore | Sort-Object Name | ForEach-Object { '{0} {1}' -f $_.DefaultOutboundAction, $_.DefaultInboundAction }) -join ','");
 const rules = () => ps("(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like '*GateControl*' | ForEach-Object DisplayName | Sort-Object -Unique) -join ','").split(',');
 /** As the kill switch does it: rules first, then the default. The runner keeps its way to GitHub. */
@@ -202,6 +202,22 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
   };
   const noOther = () => { ps(`Remove-Item '${other.key}' -ErrorAction SilentlyContinue`); fs.rmSync(other.exit, { recursive: true, force: true }); };
   const left = () => [rules().filter((r) => RULES.includes(r)), rules().includes(THEIRS)];
+
+  for (const installed of [false, true]) it(`only rules of an old version are left, the other app is ${installed ? 'there as well' : 'not there'}: it unblocks`, async () => {
+    try {
+      if (installed) ps(`New-Item -Force '${other.key}' | Out-Null; Set-ItemProperty '${other.key}' InstallLocation 'C:\\gc-test'`);
+      block({ only: ['GateControl_KS_Allow_Loopback'] });
+      const before = shut();
+      spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
+      const w = await window();
+      assert.equal(w?.buttons.length, 2, JSON.stringify(w));
+      click(0);
+      assert.ok(await window('free again') || await window('wieder frei', 1000));
+      click(0);
+      assert.equal(shut(), before.replace(/Block (\w+)/g, 'Allow $1'));
+      assert.equal(rules().includes('GateControl_KS_Allow_Loopback'), false);
+    } finally { noOther(); }
+  });
 
   it('GateControl Community blocks as well: its block stays, and the window says where it is lifted', async () => {
     try {
