@@ -111,6 +111,19 @@
 		return { cls: 'is-unknown', text: t('media.link.checking') };
 	}
 
+	/**
+	 * A status asked for before the line was measured can come after the measurement (the event `link`): what was measured stays,
+	 * as long as the way is the same. `links`: source id → the link of its last event.
+	 */
+	function keepMeasured(status, links) {
+		for (const s of (status && status.sources) || []) {
+			const l = s && s.link;
+			const e = links.get(s && s.id);
+			if (l && e && e.bps && e.atHome === l.atHome && e.via === l.via && !(l.measuredAt >= e.measuredAt)) s.link = { ...l, bps: e.bps, measuredAt: e.measuredAt };
+		}
+		return status;
+	}
+
 	/** The status bar: "Medien: Zuhause, direkt im LAN" / "Medien: Unterwegs, über den Tunnel · 18 Mbit/s"; null when unknown. */
 	function statusLine(link, t, lang) {
 		const way = wayOf(link);
@@ -1042,6 +1055,7 @@
 		resolution,
 		wayOf,
 		linkLabel,
+		keepMeasured,
 		statusLine,
 		sourcePill,
 		awayRule,

@@ -119,6 +119,7 @@
 
 		const S = {
 			status: null,
+			links: new Map(),       // source id → the link of its last event (MS.keepMeasured)
 			statusError: null,
 			shown: false,
 			view: 'library',        // library | sources
@@ -220,7 +221,7 @@
 		async function loadStatus() {
 			let st;
 			try { st = await api.status(); } catch (err) { st = fail(err); }
-			if (st && st.ok) { S.status = st; S.statusError = null; } else S.statusError = st;
+			if (st && st.ok) { S.status = MS.keepMeasured(st, S.links); S.statusError = null; } else S.statusError = st;
 			afterStatus();
 			return st;
 		}
@@ -274,7 +275,9 @@
 		function source(id) { return MS.sourcesOf(S.status).all.find((s) => s.id === id) || null; }
 
 		function onLink(ev) {
-			if (!ev || !S.status) return;
+			if (!ev) return;
+			S.links.set(ev.sourceId, ev.link || {});
+			if (!S.status) return;
 			const s = (S.status.sources || []).find((x) => x.id === ev.sourceId);
 			if (s) s.link = ev.link;
 			renderWay();
@@ -1955,7 +1958,7 @@
 
 		// ── Events ───────────────────────────────────────────
 
-		if (typeof api.onState === 'function') api.onState((st) => { if (st && st.ok) { S.status = st; S.statusError = null; afterStatus(); } });
+		if (typeof api.onState === 'function') api.onState((st) => { if (st && st.ok) { S.status = MS.keepMeasured(st, S.links); S.statusError = null; afterStatus(); } });
 		if (typeof api.onLink === 'function') api.onLink((ev) => onLink(ev));
 		if (typeof api.onVpn === 'function') api.onVpn((ev) => onVpn(ev));
 		if (api.sources && typeof api.sources.onState === 'function') {
