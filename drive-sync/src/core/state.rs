@@ -242,7 +242,8 @@ impl State {
     /// Eintrag setzen oder ändern (Name/Elternteil ändern den Index mit).
     pub fn upsert(&mut self, mut e: Entry) {
         if let Some(old) = self.by_id.get(&e.id) {
-            // dieselbe Fassung: die gemerkte Entropie bleibt
+            e.more |= old.more; // bis der Ordner wieder gelesen ist (`set_more`)
+                                // dieselbe Fassung: die gemerkte Entropie bleibt
             if e.ent.is_none() && old.media == e.media {
                 e.ent = old.ent;
             }

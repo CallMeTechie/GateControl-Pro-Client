@@ -2038,3 +2038,81 @@ fn only_what_was_deleted_here_is_deleted_there() {
     }
     assert!(ended > 300 && away > 300, "{ended} {away}");
 }
+
+/// Was von einem Ordner bekannt ist (am Server liegt mehr darin, hier ist er noch nicht ganz da), bleibt beim Umbenennen bekannt.
+#[test]
+fn a_folder_keeps_what_is_known_of_it() {
+    for how in ["nichts", "hier umbenannt", "am Server berührt", "am Server umbenannt"] {
+        for half in [false, true] {
+            let mut t = setup();
+            for i in 0..40 {
+                t.d.add_file(t.mine, &format!("andere {i}"), b"x");
+            }
+            let f = t.d.add_dir(t.mine, "Papiere");
+            if half {
+                for i in 0..20 {
+                    t.d.add_file(f.id, &format!("b{i}"), b"x");
+                }
+            } else {
+                t.d.add_file(f.id, "a.txt", b"x");
+                let v = t.d.add_dir(f.id, "Tresor");
+                t.d.make_vault(v.id);
+            }
+            t.e.sync().unwrap();
+            let (p, q) = (t.path(&["Meine Dateien", "Papiere"]), t.path(&["Meine Dateien", "Papiere 2"]));
+            if half {
+                // wie nach einem Abbruch der Verbindung: der Ordner ist da, sein Inhalt noch nicht
+                for n in t.d.live_children(f.id) {
+                    t.e.state.remove(n.id);
+                    t.fs.user_delete(&p.join(&n.name));
+                }
+                t.e.state.set_partial(f.id, true);
+            }
+            let at = match how {
+                "hier umbenannt" => {
+                    t.fs.user_rename(&p, &q);
+                    t.e.queue_local(q.clone());
+                    t.e.process_local().unwrap();
+                    q
+                }
+                "am Server berührt" => {
+                    t.d.update_node(f.id, Some("Papiere"), None).unwrap();
+                    t.e.sync().unwrap();
+                    p
+                }
+                "am Server umbenannt" => {
+                    t.d.update_node(f.id, Some("Papiere 2"), None).unwrap();
+                    t.e.sync().unwrap();
+                    q
+                }
+                _ => p,
+            };
+            t.fs.user_delete(&at);
+            t.e.note_deleted(f.id, at);
+            t.e.process_local().unwrap();
+            assert!(!t.d.get(f.id).unwrap().deleted, "{how} {half}: erst fragen");
+            let held = t.e.shared.held.read().unwrap().as_ref().map(|h| h.files);
+            assert_eq!(held, Some(if half { 20 } else { 1 }), "{how} {half}");
+        }
+    }
+}
+
+/// Ein neuer Ordner hier, den es am Server schon gibt: Sein Inhalt kommt, und bis dahin zählt er beim Löschen mit.
+#[test]
+fn a_new_folder_that_is_there_already_counts_its_files() {
+    let mut t = setup();
+    t.e.sync().unwrap();
+    let f = t.d.add_dir(t.mine, "Fotos");
+    for i in 0..15 {
+        t.d.add_file(f.id, &format!("Bild {i}"), b"x");
+    }
+    let p = t.path(&["Meine Dateien", "Fotos"]);
+    t.fs.create_dir(&p).unwrap();
+    t.e.queue_local(p.clone());
+    t.e.process_local().unwrap();
+    t.fs.user_delete(&p);
+    t.e.note_deleted(f.id, p);
+    t.e.process_local().unwrap();
+    assert!(!t.d.get(f.id).unwrap().deleted);
+    assert_eq!(t.e.shared.held.read().unwrap().as_ref().expect("Nachfrage").files, 15);
+}
