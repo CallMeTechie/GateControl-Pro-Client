@@ -677,7 +677,7 @@ $('#crash-free').addEventListener('click', async () => {
 	b.disabled = false;
 	crashAnswered = true;
 	$('#crash-dialog').hidden = true;
-	if (!r?.late) showToast(t(r?.ok ? 'ui.crash.freed' : 'ui.crash.failed'), r?.ok ? 'success' : 'error', 8000);
+	if (!r?.late && !r?.other) showToast(t(r?.ok ? 'ui.crash.freed' : 'ui.crash.failed'), r?.ok ? 'success' : 'error', 8000);
 });
 
 // Tick the "connected since" counters once per second

@@ -59,6 +59,19 @@ test.describe('kill switch', () => {
     });
   }
 
+  test('off, and GateControl Community goes on blocking: a notification says so and how to unblock it there', async ({ launchApp, mock }) => {
+    const { app, page } = await launchApp();
+    await setupWithApiKey(page, mock);
+    await openSettingsTab(page, 'sec');
+    const sw = page.locator('#killswitch-toggle');
+    await sw.click();
+    await isOn(sw, true);
+    await app.evaluate(() => { globalThis.__gcE2E.otherBlocks = true; });
+    await sw.click();
+    await isOn(sw, false);
+    await expect.poll(() => app.evaluate(() => JSON.stringify(globalThis.__gcE2E.toasts || []))).toMatch(/GateControl Community (sperrt das Internet weiter|goes on blocking)/);
+  });
+
   // on Windows a virus scanner can hold the settings file: here a folder stands in its place, nothing can be written over it
   test('the settings file is held: the app goes on, „on“ does not count, other settings are written later', async ({ launchApp, mock }) => {
     const { app, page, dir } = await launchApp();
