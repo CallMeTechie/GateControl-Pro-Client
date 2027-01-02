@@ -519,12 +519,22 @@
       "helloInvalid": "The Windows Hello key is no longer valid (e.g. because Windows Hello was set up again). Windows Hello is now off – unlock with your master password.",
       "helloUnavailable": "Windows Hello is not available right now. Unlock with your master password.",
       "helloOff": "Windows Hello is not turned on.",
-      "helloOn": "“Stay signed in” does not work together with Windows Hello."
+      "helloOn": "“Stay signed in” does not work together with Windows Hello.",
+      "safety": "The safety number has changed in the meantime. Close this window and compare it again.",
+      "keyCheck": "This vault has a new key. Check it first.",
+      "passwordChanged": "Your master password was changed on another device. Enter the new one.",
+      "accountGone": "Your Vault account is missing on the server. Look at the note above first.",
+      "accountBack": "Your Vault account is on the server again. The copy on this PC stays.",
+      "importPassword": "This file is encrypted. Enter the password."
     },
     "notice": {
       "conflict": "Changed on two devices at once – both versions are kept (the copy is marked “conflict”).",
-      "limit": "The vault is full – a change was not kept.",
-      "refused": "A change was refused (no right, or the vault is gone).",
+      "limit": "The vault is full – a change is waiting on this PC.",
+      "refused": "A change was not accepted and is waiting on this PC.",
+      "kept_read_only": "You may not write in “{{from}}” any more. Your change is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "kept_moved": "Your change of an entry from a vault you may only read now is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "kept_deleted": "An entry was deleted for good on another device while your change was waiting. It is kept as a copy “(conflict)” in the vault “{{into}}”.",
+      "otherVault": "another vault",
       "dismiss": "Dismiss"
     },
     "unreadable": {
@@ -2047,7 +2057,8 @@
       "localOnly": "This folder is only on “{{device}}” – nothing can go in here.",
       "localMoving": "This folder is being moved to “{{device}}” – changes only afterwards.",
       "localNested": "A folder below is already only on “{{device}}”.",
-      "vaultDelete": "Delete the vault itself with “Delete vault …”."
+      "vaultDelete": "Delete the vault itself with “Delete vault …”.",
+      "vaultKeyCheck": "This vault has a new key. Check it first."
     },
     "sync": {
       "quoted": "“{{name}}”",
@@ -4053,7 +4064,104 @@
       "title": "Search",
       "placeholder": "Search mails",
       "none": "Nothing found",
-      "remote": "Older mails were searched at the provider too."
+      "remote": "Older mails were searched at the provider too.",
+      "hits": "Results: {{count}}",
+      "going": "Searching …",
+      "goingLong": "Nothing found yet, still searching …",
+      "noneLive": "Nothing found. Try fewer words.",
+      "text": "Still searching the texts of the mails",
+      "far": "Still asking the mail provider for older mail",
+      "partial": "Not every mail provider answered. Older mail may be missing.",
+      "farLimited": "Older mail at the mail provider can be searched again in a few minutes.",
+      "slow": "The connection is slow, still searching.",
+      "offline": "No connection. Searching needs a connection.",
+      "limited": "Too many requests in a short time. Wait a moment.",
+      "failed": "The search did not work.",
+      "partText": "In the text of the mail",
+      "farDone": "Also searched at the mail provider",
+      "ki": {
+        "go": "With AI",
+        "goHint": "The AI turns your sentence into search filters (Ctrl+Enter)",
+        "working": "The AI is reading your sentence …",
+        "title": "Understood as",
+        "reset": "Reset",
+        "words": "Words",
+        "from": "From",
+        "time": "Time",
+        "timeBoth": "{{after}} to {{before}}",
+        "timeAfter": "from {{day}}",
+        "timeBefore": "until {{day}}",
+        "first": "First day",
+        "last": "Last day",
+        "add": "+ Filter",
+        "change": "Change",
+        "remove": "Remove {{what}}",
+        "take": "Apply",
+        "wordsHint": "Several with commas, one of them is enough",
+        "relaxed": "Nothing from “{{from}}”. Searching without a sender.",
+        "only": "Only your sentence went to the AI, no mail.",
+        "onlyNamed": "Only your sentence went to {{who}}, no mail.",
+        "onlyHome": "The AI runs in your home. It got only your sentence, no mail.",
+        "home": "the AI in your home",
+        "other": "another AI provider",
+        "or": " or ",
+        "budget": "The AI search is paused: the monthly limit is reached. The normal search works as usual.",
+        "hour": "Enough AI searches for now. It goes on within the hour, the normal search works as usual.",
+        "nothing": "The AI could not make filters from this. The normal search works as usual.",
+        "down": "The AI cannot be reached right now. The normal search works as usual."
+      },
+      "ask": {
+        "open": "Answer from the results",
+        "back": "Back to the answer",
+        "close": "Back",
+        "placeholder": "For example: when does my contract end?",
+        "question": "Your question about these mails",
+        "which": "These mails go to the AI",
+        "whichHome": "The AI reads these mails",
+        "excluded": "This account is excluded from AI",
+        "warn": "Sender, subject, date and text of these mails go to the AI provider set up in GateControl. Attachments stay here and are not read.",
+        "warnNamed": "Sender, subject, date and text of these mails go to {{who}}. Attachments stay here and are not read.",
+        "warnHome": "The AI runs in your home, the mails stay there. Attachments are not read.",
+        "go": {
+          "one": "Send {{count}} mail and ask",
+          "other": "Send {{count}} mails and ask"
+        },
+        "goHome": {
+          "one": "Ask about {{count}} mail",
+          "other": "Ask about {{count}} mails"
+        },
+        "goNone": "Choose at least one mail",
+        "working": {
+          "one": "The AI is reading {{count}} mail …",
+          "other": "The AI is reading {{count}} mails …"
+        },
+        "again": "Ask again",
+        "answer": "Answer of the AI",
+        "none": "These mails do not say.",
+        "noneHint": "It may be in an attachment or in another mail. The AI does not read attachments.",
+        "careful": "The AI can be wrong. Compare the sentences with the quotes and check what matters in the mails.",
+        "dropped": "Part of the answer could not be found in the mails and was left out.",
+        "openMail": "Open the mail",
+        "by": "{{name}}, {{date}}",
+        "sent": {
+          "one": "{{count}} mail went to the AI.",
+          "other": "{{count}} mails went to the AI."
+        },
+        "sentHome": {
+          "one": "The AI in your home read {{count}} mail.",
+          "other": "The AI in your home read {{count}} mails."
+        },
+        "used": "The answer rests on {{count}}.",
+        "changed": "The AI provider has just changed. Nothing was sent. Check who the mails go to now.",
+        "budget": "The monthly limit for AI is reached. The search itself goes on.",
+        "hour": "Enough questions for now. It goes on within the hour.",
+        "busy": "The AI is still working on your last request.",
+        "off": "AI is switched off for one of these mails or altogether. Nothing was sent.",
+        "gone": "One of these mails is gone. Search again.",
+        "noText": "The text of one of these mails could not be loaded. Untick it or try later.",
+        "down": "The AI cannot be reached right now."
+      },
+      "partFar": "Found at the mail provider"
     },
     "role": {
       "inbox": "Inbox",
@@ -4345,6 +4453,8 @@
       "confirmDeleteHint": "For the quick actions and for several mails. Off: you can click “Undo” for a moment. Mails in the trash always ask."
     },
     "err": {
+      "server_changed": "Another access was set up meanwhile.",
+      "server_changed_done": "This was still carried out before another access was set up.",
       "attachment_gone": "The attachment “{{name}}” is no longer there because its mail was deleted. Remove it and send again.",
       "attachment_gone_one": "An attachment is no longer there because its mail was deleted. Remove it and send again.",
       "disk_full": "There is no free space left on this PC.",
@@ -5138,6 +5248,20 @@
           "other": "{{count}} mails moved to Relevant"
         }
       },
+      "run": {
+        "label": "Progress",
+        "delete": "{{done}} of {{total}} deleted …",
+        "purge": "{{done}} of {{total}} deleted for good …",
+        "move": "{{done}} of {{total}} moved …",
+        "copy": "{{done}} of {{total}} copied …",
+        "archive": "{{done}} of {{total}} archived …",
+        "junk": "{{done}} of {{total}} moved to spam …",
+        "read": "{{done}} of {{total}} marked as read …",
+        "unread": "{{done}} of {{total}} marked as unread …",
+        "flag": "{{done}} of {{total}} flagged …",
+        "unflag": "Flag removed from {{done}} of {{total}} …",
+        "undo": "{{done}} of {{total}} brought back …"
+      },
       "still": "One moment: these mails are being changed.",
       "partial": {
         "one": "{{count}} mail was not changed – please try again.",
@@ -5300,6 +5424,58 @@
     }
   },
   "notes": {
+    "discardTitle": "Discard your text?",
+    "discardText": "It is not saved yet and will be lost.",
+    "discardNo": "Keep writing",
+    "discardYes": "Discard",
+    "stateSaving": "saving …",
+    "stateUnsaved": "not saved",
+    "noteDraft": "The note was not saved: {{ why }} Open it again, your text is still there.",
+    "noteLost": "The last change to the note was not saved: {{ why }}",
+    "refused": {
+      "one": "1 change was not accepted",
+      "many": "{{n}} changes were not accepted",
+      "hint": "They are saved on this PC.",
+      "view": "View",
+      "title": "Not accepted",
+      "text": "You entered this without a connection, and the server did not accept it later. It is still on this PC.",
+      "retry": "Send again",
+      "drop": "Discard",
+      "dropAll": "Discard all",
+      "dropThis": "Discard “{{title}}”",
+      "askThis": "“{{title}}” is deleted from this PC and not sent any more.",
+      "done": "Everything sent",
+      "still": "Still not accepted: {{n}}",
+      "askTitle": "Really discard?",
+      "askOne": "The change is deleted from this PC and not sent any more.",
+      "ask": "{{n}} changes are deleted from this PC and not sent any more.",
+      "keep": "Keep",
+      "event": "Event · {{when}}",
+      "task": "Task · {{when}}",
+      "taskPlain": "Task",
+      "inList": "{{what}} · list “{{list}}”",
+      "gone": "Entry of a shopping list",
+      "op": {
+        "item_add": "Add",
+        "item_check": "Tick",
+        "item_uncheck": "Untick",
+        "item_edit": "Change",
+        "item_delete": "Delete",
+        "list_add": "New list",
+        "list_rename": "Rename list",
+        "list_delete": "Delete list",
+        "clear_checked": "Remove ticked ones",
+        "other": "Change"
+      },
+      "why": {
+        "denied": "You may not change this there.",
+        "gone": "This is not on the server any more.",
+        "invalid": "The server could not make sense of this.",
+        "blocked": "Something between this PC and the server does not let it through, a firewall for example.",
+        "other": "The server refused it."
+      },
+      "hintOne": "It is saved on this PC."
+    },
     "tresorCopy": "This copy is only for viewing, changes in it are lost. To edit it, use “Save as”.",
     "oldCopiesTitle": "Older copies of attachments",
     "oldCopiesOther": "Opened attachments of Notes from earlier versions ({{n}}) are still here: {{dir}}. The folder belongs to the Windows account GateControl runs as. Some may come from a vault. Look at each file before you delete it.",
@@ -5764,7 +5940,8 @@
       "module_off": "The place search on the internet is switched off.",
       "parents_only": "Only the parents can change this.",
       "family_list": "The family's list is managed by the Family plugin.",
-      "stars_family": "Stars exist only in the family's list."
+      "stars_family": "Stars exist only in the family's list.",
+      "vault_key_check": "This vault has a new key. Check it first."
     },
     "place": {
       "field": "Place",
@@ -6988,5 +7165,154 @@
         "text": "The connection to the remote PC was closed unexpectedly."
       }
     }
+  },
+  "vaultKey": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "later": "Later",
+    "bar": {
+      "key": "The vault “{{ name }}” has a new key. Please check it briefly.",
+      "check": "Check",
+      "denied": "The vault “{{ name }}” has a key that none of you changed. Do not enter anything new for now and tell the administrator.",
+      "show": "View",
+      "members": "The vault “{{ name }}” needs a new key. Compare the safety numbers first.",
+      "compare": "Compare"
+    },
+    "question": {
+      "title": "New key for “{{ name }}”",
+      "sub": "This app cannot tell who it comes from. That happens when someone still uses an older app.",
+      "askTitle": "Ask everyone in the vault who it was",
+      "askText": "Ask in person or by phone, not through GateControl. Until you agree, everything so far stays readable. Your changes wait on this PC.",
+      "askTextFiles": "Ask in person or by phone, not through GateControl. Until you agree, everything so far stays readable. You cannot save anything new on this PC until then.",
+      "sure": "I have asked and know who changed the key",
+      "nobody": "It was nobody",
+      "ok": "Accept key",
+      "changed": "The key has changed once more in the meantime. Close this window and check it again."
+    },
+    "members": {
+      "title": "Change the key of “{{ name }}”",
+      "sub": "Someone has left the vault. Only these people get the new key.",
+      "numberOf": "Safety number of {{ name }}",
+      "same": "Matches the number on {{ name }}'s device",
+      "hint": "On the other device the number is under Vault › Settings. The app asks this only once per person.",
+      "ok": "Change key"
+    },
+    "devices": {
+      "title": "Create a new key",
+      "sub": "New files in the vault “{{ name }}” get it. You have not confirmed these devices here yet.",
+      "subNone": "New files in the vault “{{ name }}” get it.",
+      "unnamed": "Device without a name",
+      "same": "The numbers on both devices are the same",
+      "recovery": "Recovery key",
+      "recoveryHint": "Enter it once so that it stays valid. No longer have it?",
+      "fresh": "Create a new recovery key",
+      "freshHint": "You will get a new recovery key right away. The current one will then no longer work.",
+      "keep": "Enter the current one after all",
+      "ok": "Create",
+      "subNotes": "New notes in “{{ name }}” get it. You have not confirmed these devices here yet.",
+      "subNotesNone": "New notes in “{{ name }}” get it.",
+      "where": {
+        "drive": "On the other device the number is in the Drive settings at “Safety number”.",
+        "windows": "On the other PC: in the open vault at the gear “Vault lock”.",
+        "web": "In the browser: in the open vault under “Edit notebook”.",
+        "androidNotYet": "The phone app does not show its number for notes yet. That comes with an update. Change the key only after that."
+      }
+    }
+  },
+  "vaultLost": {
+    "bar": {
+      "missing": "The vault “{{ name }}” is missing on the server. Your copy on this PC is still there.",
+      "ended": "The vault “{{ name }}” no longer exists for you. Changes of yours were never sent.",
+      "taking": "“{{ name }}” is being taken over into a new vault. Some of it is still missing.",
+      "show": "View",
+      "go": "Continue"
+    },
+    "missing": {
+      "title": "“{{ name }}” is missing on the server",
+      "sub": "That happens when GateControl was put back to an older backup or the vault was deleted.",
+      "count": {
+        "one": "1 entry is still on this PC",
+        "other": "{{ count }} entries are still on this PC"
+      },
+      "text": "You can still read the copy, but not change it.",
+      "unsent": {
+        "one": "The server had not received 1 change yet, it is still there too.",
+        "other": "The server had not received {{ count }} changes yet, they are still there too."
+      },
+      "takeTitle": "Take over into a new vault",
+      "takeText": "At first the new vault belongs only to you. Then you add the others again. Agree with them: it is enough if one person does this."
+    },
+    "ended": {
+      "title": "Unsent changes from “{{ name }}”",
+      "sub": "The vault was deleted, or you are no longer a member.",
+      "count": {
+        "one": "The server never received 1 change of yours",
+        "other": "The server never received {{ count }} changes of yours"
+      },
+      "text": "Only these are still on this PC. Everything else from the vault is gone.",
+      "takeText": "The new vault belongs only to you."
+    },
+    "later": "Later",
+    "take": "Take over",
+    "taken": "Taken over into the new vault “{{ name }}”",
+    "remove": "Remove copy",
+    "cancel": "Cancel",
+    "confirm": {
+      "title": "Remove the copy of “{{ name }}”?",
+      "sub": {
+        "one": "1 entry disappears from this PC. It does not exist on the server.",
+        "other": "{{ count }} entries disappear from this PC. They do not exist on the server."
+      },
+      "sure": "I no longer need the entries or have them in another vault"
+    }
+  },
+  "vaultAccount": {
+    "bar": {
+      "none": "Your Vault account is missing on the server. Your copy on this PC is still there.",
+      "other": "The server has another Vault account for you. The entries here belong to the previous one.",
+      "show": "View"
+    },
+    "none": {
+      "title": "Your Vault account is missing on the server",
+      "sub": "That happens when GateControl was put back to an older backup or the account was deleted.",
+      "takeTitle": "Set up again",
+      "takeText": "Your personal vault goes back to the server with all its entries. Master password and recovery key stay the same. Set up emergency access again afterwards."
+    },
+    "other": {
+      "title": "The server has another Vault account",
+      "sub": "That happens when you set up Vault anew on another device.",
+      "takeTitle": "Switch to the new account",
+      "takeText": "First save your entries encrypted. Then remove the copy on this PC, unlock with the new master password and read the file under “Import”."
+    },
+    "count": {
+      "one": "1 entry is still on this PC",
+      "other": "{{ count }} entries are still on this PC"
+    },
+    "text": "You can still open and read the copy with your previous master password.",
+    "restore": "Set up again",
+    "restored": "Your Vault account is set up again",
+    "confirm": {
+      "title": "Remove the copy on this PC?",
+      "sub": {
+        "one": "1 entry disappears from this PC. This cannot be undone.",
+        "other": "{{ count }} entries disappear from this PC. This cannot be undone."
+      },
+      "sure": "I no longer need these entries"
+    },
+    "password": "Master password"
+  },
+  "vaultExport": {
+    "title": "Save entries encrypted",
+    "text": "This creates a file with all entries from this PC. It only opens with your previous master password. You can read it in this app under Vault › Import.",
+    "password": "Previous master password",
+    "go": "Save file",
+    "button": "Save encrypted …",
+    "done": {
+      "one": "1 entry saved",
+      "other": "{{ count }} entries saved"
+    },
+    "importTitle": "This file is encrypted",
+    "importText": "Enter the master password it was saved with.",
+    "importGo": "Open"
   }
 }

@@ -182,4 +182,12 @@ describe('mail-bulk-state', () => {
     // no server text into innerHTML
     assert.ok(!/innerHTML\s*=/.test(view));
   });
+
+	it('"Alle": what is left after an action stays ticked though it is not loaded', () => {
+		const sel = MB.selectAll({ ids: [1, 2, 3, 4], total: 4 }, [{ id: 1 }, { id: 2 }]);
+		const rest = MB.without(sel, [1, 2]);
+		assert.deepEqual([[...rest.ids], rest.all], [[3, 4], null]);
+		assert.deepEqual([...MB.prune(rest, [{ id: 3 }]).ids], [3, 4]);
+		assert.deepEqual([...MB.without(MB.prune(rest, []), [3]).ids], [4]);
+	});
 });

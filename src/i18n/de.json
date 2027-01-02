@@ -519,12 +519,22 @@
       "helloInvalid": "Der Windows-Hello-Schlüssel gilt nicht mehr (z. B. weil Windows Hello neu eingerichtet wurde). Windows Hello ist jetzt aus – entsperre mit deinem Hauptpasswort.",
       "helloUnavailable": "Windows Hello ist gerade nicht verfügbar. Entsperre mit deinem Hauptpasswort.",
       "helloOff": "Windows Hello ist nicht eingeschaltet.",
-      "helloOn": "„Angemeldet bleiben“ geht nicht zusammen mit Windows Hello."
+      "helloOn": "„Angemeldet bleiben“ geht nicht zusammen mit Windows Hello.",
+      "safety": "Die Sicherheitsnummer hat sich inzwischen geändert. Schließe das Fenster und vergleiche sie noch einmal.",
+      "keyCheck": "Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst.",
+      "passwordChanged": "Dein Hauptpasswort wurde auf einem anderen Gerät geändert. Gib das neue ein.",
+      "accountGone": "Auf dem Server fehlt dein Vault-Konto. Sieh dir zuerst den Hinweis oben an.",
+      "accountBack": "Dein Vault-Konto ist wieder auf dem Server. Die Kopie auf diesem PC bleibt.",
+      "importPassword": "Diese Datei ist verschlüsselt. Gib das Passwort ein."
     },
     "notice": {
       "conflict": "Auf zwei Geräten gleichzeitig geändert – beide Fassungen bleiben erhalten (die Kopie ist als „Konflikt“ markiert).",
-      "limit": "Der Tresor ist voll – eine Änderung wurde nicht gespeichert.",
-      "refused": "Eine Änderung wurde abgelehnt (keine Berechtigung oder der Tresor ist nicht mehr da).",
+      "limit": "Der Tresor ist voll – eine Änderung wartet auf diesem PC.",
+      "refused": "Eine Änderung wurde nicht angenommen und wartet auf diesem PC.",
+      "kept_read_only": "In „{{from}}“ darfst du nicht mehr schreiben. Deine Änderung liegt als Kopie „(Konflikt)“ im Tresor „{{into}}“.",
+      "kept_moved": "Deine Änderung an einem Eintrag aus einem Tresor, in dem du nur noch lesen darfst, liegt als Kopie „(Konflikt)“ im Tresor „{{into}}“.",
+      "kept_deleted": "Ein Eintrag wurde auf einem anderen Gerät endgültig gelöscht, während deine Änderung wartete. Sie liegt als Kopie „(Konflikt)“ im Tresor „{{into}}“.",
+      "otherVault": "anderer Tresor",
       "dismiss": "Ausblenden"
     },
     "unreadable": {
@@ -2047,7 +2057,8 @@
       "localOnly": "Dieser Ordner liegt nur auf „{{device}}“ – hier kann nichts hinein.",
       "localMoving": "Dieser Ordner wird gerade auf „{{device}}“ verschoben – Änderungen erst danach.",
       "localNested": "Darunter liegt schon ein Ordner nur auf „{{device}}“.",
-      "vaultDelete": "Den Tresor selbst löschst du über „Tresor löschen …“."
+      "vaultDelete": "Den Tresor selbst löschst du über „Tresor löschen …“.",
+      "vaultKeyCheck": "Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst."
     },
     "sync": {
       "quoted": "„{{name}}“",
@@ -4053,7 +4064,104 @@
       "title": "Suche",
       "placeholder": "Mails durchsuchen",
       "none": "Nichts gefunden",
-      "remote": "Ältere Mails wurden auch beim Anbieter gesucht."
+      "remote": "Ältere Mails wurden auch beim Mailanbieter gesucht.",
+      "hits": "Treffer: {{count}}",
+      "going": "Sucht …",
+      "goingLong": "Noch nichts gefunden, die Suche läuft …",
+      "noneLive": "Nichts gefunden. Versuch es mit weniger Wörtern.",
+      "text": "Sucht noch in den Texten der Mails",
+      "far": "Sucht noch beim Mailanbieter nach älteren Mails",
+      "partial": "Nicht alle Mailanbieter haben geantwortet. Ältere Mails können fehlen.",
+      "farLimited": "Ältere Mails beim Mailanbieter werden in ein paar Minuten wieder gesucht.",
+      "slow": "Die Verbindung ist langsam, die Suche läuft noch.",
+      "offline": "Keine Verbindung. Ohne Verbindung kann nicht gesucht werden.",
+      "limited": "Zu viele Anfragen in kurzer Zeit. Warte einen Moment.",
+      "failed": "Die Suche hat nicht geklappt.",
+      "partText": "Im Text der Mail",
+      "farDone": "Auch beim Mailanbieter gesucht",
+      "ki": {
+        "go": "Mit KI",
+        "goHint": "Die KI macht aus deinem Satz Suchfilter (Strg+Enter)",
+        "working": "Die KI liest deinen Satz …",
+        "title": "So verstanden",
+        "reset": "Zurücksetzen",
+        "words": "Wörter",
+        "from": "Von",
+        "time": "Zeit",
+        "timeBoth": "{{after}} bis {{before}}",
+        "timeAfter": "ab {{day}}",
+        "timeBefore": "bis {{day}}",
+        "first": "Erster Tag",
+        "last": "Letzter Tag",
+        "add": "+ Filter",
+        "change": "Ändern",
+        "remove": "{{what}} entfernen",
+        "take": "Übernehmen",
+        "wordsHint": "Mehrere mit Komma, eines davon genügt",
+        "relaxed": "Von „{{from}}“ gab es nichts. Gesucht wird ohne Absender.",
+        "only": "An die KI ging nur dein Satz, keine Mail.",
+        "onlyNamed": "An {{who}} ging nur dein Satz, keine Mail.",
+        "onlyHome": "Die KI läuft bei dir zu Hause. Sie bekam nur deinen Satz, keine Mail.",
+        "home": "die KI bei dir zu Hause",
+        "other": "einen weiteren KI-Anbieter",
+        "or": " oder ",
+        "budget": "Die KI-Suche macht Pause: Das Monatslimit ist erreicht. Die normale Suche geht wie gewohnt.",
+        "hour": "Genug KI-Suchen für den Moment. In spätestens einer Stunde geht es weiter, die normale Suche geht wie gewohnt.",
+        "nothing": "Daraus konnte die KI keine Filter machen. Die normale Suche geht wie gewohnt.",
+        "down": "Die KI ist gerade nicht erreichbar. Die normale Suche geht wie gewohnt."
+      },
+      "ask": {
+        "open": "Antwort aus den Treffern",
+        "back": "Zur Antwort",
+        "close": "Zurück",
+        "placeholder": "Zum Beispiel: Wann läuft mein Vertrag aus?",
+        "question": "Deine Frage zu diesen Mails",
+        "which": "Diese Mails gehen an die KI",
+        "whichHome": "Diese Mails liest die KI",
+        "excluded": "Dieses Konto ist von der KI ausgenommen",
+        "warn": "Absender, Betreff, Datum und Text dieser Mails gehen an den KI-Anbieter, der in GateControl eingestellt ist. Anhänge bleiben hier und werden nicht gelesen.",
+        "warnNamed": "Absender, Betreff, Datum und Text dieser Mails gehen an {{who}}. Anhänge bleiben hier und werden nicht gelesen.",
+        "warnHome": "Die KI läuft bei dir zu Hause, die Mails bleiben im Haus. Anhänge werden nicht gelesen.",
+        "go": {
+          "one": "{{count}} Mail senden und fragen",
+          "other": "{{count}} Mails senden und fragen"
+        },
+        "goHome": {
+          "one": "Zu {{count}} Mail fragen",
+          "other": "Zu {{count}} Mails fragen"
+        },
+        "goNone": "Wähle mindestens eine Mail",
+        "working": {
+          "one": "Die KI liest {{count}} Mail …",
+          "other": "Die KI liest {{count}} Mails …"
+        },
+        "again": "Neu fragen",
+        "answer": "Antwort der KI",
+        "none": "Das steht nicht in diesen Mails.",
+        "noneHint": "Vielleicht steht es in einem Anhang oder in einer anderen Mail. Anhänge liest die KI nicht.",
+        "careful": "Die KI kann sich irren. Vergleiche die Sätze mit den Zitaten und prüfe wichtige Angaben in den Mails.",
+        "dropped": "Ein Teil der Antwort ließ sich in den Mails nicht belegen und fehlt deshalb.",
+        "openMail": "Mail öffnen",
+        "by": "{{name}}, {{date}}",
+        "sent": {
+          "one": "{{count}} Mail ging an die KI.",
+          "other": "{{count}} Mails gingen an die KI."
+        },
+        "sentHome": {
+          "one": "Die KI zu Hause hat {{count}} Mail gelesen.",
+          "other": "Die KI zu Hause hat {{count}} Mails gelesen."
+        },
+        "used": "Die Antwort stützt sich auf {{count}}.",
+        "changed": "Der KI-Anbieter hat sich gerade geändert. Es wurde nichts gesendet. Sieh nach, an wen die Mails jetzt gehen.",
+        "budget": "Das Monatslimit für die KI ist erreicht. Die Suche selbst geht weiter.",
+        "hour": "Genug Fragen für den Moment. In spätestens einer Stunde geht es weiter.",
+        "busy": "Die KI arbeitet noch an deiner letzten Anfrage.",
+        "off": "Die KI ist für eine dieser Mails oder ganz ausgeschaltet. Es wurde nichts gesendet.",
+        "gone": "Eine dieser Mails gibt es nicht mehr. Such noch einmal.",
+        "noText": "Der Text einer dieser Mails ließ sich nicht laden. Wähle sie ab oder versuch es später.",
+        "down": "Die KI ist gerade nicht erreichbar."
+      },
+      "partFar": "Beim Mailanbieter gefunden"
     },
     "role": {
       "inbox": "Posteingang",
@@ -4345,6 +4453,8 @@
       "confirmDeleteHint": "Gilt für die Schnellaktionen und für mehrere Mails. Aus: Du kannst kurz „Rückgängig“ klicken. Mails im Papierkorb fragen immer."
     },
     "err": {
+      "server_changed": "Inzwischen ist ein anderer Zugang eingerichtet.",
+      "server_changed_done": "Das wurde noch ausgeführt, bevor ein anderer Zugang eingerichtet war.",
       "attachment_gone": "Der Anhang „{{name}}“ ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.",
       "attachment_gone_one": "Ein Anhang ist nicht mehr da, weil die Mail dazu gelöscht wurde. Entferne ihn und sende neu.",
       "disk_full": "Auf diesem PC ist kein Speicherplatz mehr frei.",
@@ -5138,6 +5248,20 @@
           "other": "{{count}} Mails nach Relevant verschoben"
         }
       },
+      "run": {
+        "label": "Fortschritt",
+        "delete": "{{done}} von {{total}} gelöscht …",
+        "purge": "{{done}} von {{total}} endgültig gelöscht …",
+        "move": "{{done}} von {{total}} verschoben …",
+        "copy": "{{done}} von {{total}} kopiert …",
+        "archive": "{{done}} von {{total}} archiviert …",
+        "junk": "{{done}} von {{total}} in Spam verschoben …",
+        "read": "{{done}} von {{total}} als gelesen markiert …",
+        "unread": "{{done}} von {{total}} als ungelesen markiert …",
+        "flag": "{{done}} von {{total}} markiert …",
+        "unflag": "Markierung bei {{done}} von {{total}} entfernt …",
+        "undo": "{{done}} von {{total}} zurückgeholt …"
+      },
       "still": "Einen Moment: Diese Mails werden gerade geändert.",
       "partial": {
         "one": "{{count}} Mail wurde nicht geändert – bitte noch einmal versuchen.",
@@ -5300,6 +5424,58 @@
     }
   },
   "notes": {
+    "discardTitle": "Deinen Text verwerfen?",
+    "discardText": "Er ist noch nicht gespeichert und geht verloren.",
+    "discardNo": "Weiterschreiben",
+    "discardYes": "Verwerfen",
+    "stateSaving": "wird gespeichert …",
+    "stateUnsaved": "nicht gespeichert",
+    "noteDraft": "Die Notiz wurde nicht gespeichert: {{ why }} Öffne sie noch einmal, dein Text ist noch da.",
+    "noteLost": "Die letzte Änderung an der Notiz wurde nicht gespeichert: {{ why }}",
+    "refused": {
+      "one": "1 Änderung wurde nicht angenommen",
+      "many": "{{n}} Änderungen wurden nicht angenommen",
+      "hint": "Sie sind auf diesem PC gespeichert.",
+      "view": "Ansehen",
+      "title": "Nicht angenommen",
+      "text": "Das hast du ohne Verbindung eingegeben, und der Server hat es später nicht angenommen. Auf diesem PC ist es noch da.",
+      "retry": "Erneut senden",
+      "drop": "Verwerfen",
+      "dropAll": "Alle verwerfen",
+      "dropThis": "„{{title}}“ verwerfen",
+      "askThis": "„{{title}}“ wird von diesem PC gelöscht und nicht mehr gesendet.",
+      "done": "Alles gesendet",
+      "still": "Noch nicht angenommen: {{n}}",
+      "askTitle": "Wirklich verwerfen?",
+      "askOne": "Die Änderung wird von diesem PC gelöscht und nicht mehr gesendet.",
+      "ask": "{{n}} Änderungen werden von diesem PC gelöscht und nicht mehr gesendet.",
+      "keep": "Behalten",
+      "event": "Termin · {{when}}",
+      "task": "Aufgabe · {{when}}",
+      "taskPlain": "Aufgabe",
+      "inList": "{{what}} · Liste „{{list}}“",
+      "gone": "Eintrag einer Einkaufsliste",
+      "op": {
+        "item_add": "Hinzufügen",
+        "item_check": "Abhaken",
+        "item_uncheck": "Haken entfernen",
+        "item_edit": "Ändern",
+        "item_delete": "Löschen",
+        "list_add": "Neue Liste",
+        "list_rename": "Liste umbenennen",
+        "list_delete": "Liste löschen",
+        "clear_checked": "Abgehakte entfernen",
+        "other": "Änderung"
+      },
+      "why": {
+        "denied": "Du darfst das dort nicht ändern.",
+        "gone": "Das gibt es auf dem Server nicht mehr.",
+        "invalid": "Der Server konnte mit dieser Angabe nichts anfangen.",
+        "blocked": "Etwas zwischen diesem PC und dem Server lässt es nicht durch, zum Beispiel eine Firewall.",
+        "other": "Der Server hat es abgelehnt."
+      },
+      "hintOne": "Sie ist auf diesem PC gespeichert."
+    },
     "tresorCopy": "Diese Kopie ist nur zum Ansehen, Änderungen darin gehen verloren. Zum Bearbeiten nimm „Speichern unter“.",
     "oldCopiesTitle": "Ältere Kopien von Anhängen",
     "oldCopiesOther": "Aus früheren Versionen liegen hier noch geöffnete Anhänge aus Notizen ({{n}}): {{dir}}. Der Ordner gehört dem Windows-Konto, unter dem GateControl läuft. Manche können aus einem Tresor stammen. Sieh dir jede Datei an, bevor du sie löschst.",
@@ -5764,7 +5940,8 @@
       "module_off": "Die Ortssuche im Internet ist ausgeschaltet.",
       "parents_only": "Das können nur die Eltern ändern.",
       "family_list": "Die Liste der Familie verwaltet das Familien-Plugin.",
-      "stars_family": "Sterne gibt es nur in der Liste der Familie."
+      "stars_family": "Sterne gibt es nur in der Liste der Familie.",
+      "vault_key_check": "Dieser Tresor hat einen neuen Schlüssel. Prüfe ihn zuerst."
     },
     "place": {
       "field": "Ort",
@@ -6988,5 +7165,154 @@
         "text": "Die Verbindung zum Remote-PC wurde unerwartet getrennt."
       }
     }
+  },
+  "vaultKey": {
+    "close": "Schließen",
+    "cancel": "Abbrechen",
+    "later": "Später",
+    "bar": {
+      "key": "Der Tresor „{{ name }}“ hat einen neuen Schlüssel. Bitte kurz prüfen.",
+      "check": "Prüfen",
+      "denied": "Der Tresor „{{ name }}“ hat einen Schlüssel, den niemand von euch gewechselt hat. Gib vorerst nichts Neues ein und sag dem Administrator Bescheid.",
+      "show": "Ansehen",
+      "members": "Der Tresor „{{ name }}“ braucht einen neuen Schlüssel. Vergleiche vorher die Sicherheitsnummern.",
+      "compare": "Vergleichen"
+    },
+    "question": {
+      "title": "Neuer Schlüssel für „{{ name }}“",
+      "sub": "Diese App kann nicht erkennen, von wem er stammt. Das kommt vor, wenn jemand noch eine ältere App nutzt.",
+      "askTitle": "Frag alle im Tresor, wer es war",
+      "askText": "Frag persönlich oder am Telefon, nicht über GateControl. Bis du zustimmst, bleibt alles Bisherige lesbar. Deine Änderungen warten auf diesem PC.",
+      "askTextFiles": "Frag persönlich oder am Telefon, nicht über GateControl. Bis du zustimmst, bleibt alles Bisherige lesbar. Neues kannst du auf diesem PC so lange nicht speichern.",
+      "sure": "Ich habe nachgefragt und weiß, wer den Schlüssel gewechselt hat",
+      "nobody": "Niemand war es",
+      "ok": "Schlüssel übernehmen",
+      "changed": "Der Schlüssel hat sich inzwischen noch einmal geändert. Schließe das Fenster und prüfe ihn neu."
+    },
+    "members": {
+      "title": "Schlüssel von „{{ name }}“ wechseln",
+      "sub": "Jemand hat den Tresor verlassen. Den neuen Schlüssel bekommen nur diese Personen.",
+      "numberOf": "Sicherheitsnummer von {{ name }}",
+      "same": "Stimmt mit der Nummer auf dem Gerät von {{ name }} überein",
+      "hint": "Die Nummer steht auf dem anderen Gerät unter Vault › Einstellungen. Das fragt die App je Person nur einmal.",
+      "ok": "Schlüssel wechseln"
+    },
+    "devices": {
+      "title": "Neuen Schlüssel erzeugen",
+      "sub": "Neue Dateien im Tresor „{{ name }}“ bekommen ihn. Diese Geräte hast du hier noch nicht bestätigt.",
+      "subNone": "Neue Dateien im Tresor „{{ name }}“ bekommen ihn.",
+      "unnamed": "Gerät ohne Namen",
+      "same": "Die Nummern auf beiden Geräten sind gleich",
+      "recovery": "Wiederherstellungsschlüssel",
+      "recoveryHint": "Einmal eingeben, damit er weiter gilt. Nicht mehr da?",
+      "fresh": "Neuen Wiederherstellungsschlüssel erzeugen",
+      "freshHint": "Du bekommst gleich einen neuen Wiederherstellungsschlüssel. Der bisherige gilt dann nicht mehr.",
+      "keep": "Doch den bisherigen eingeben",
+      "ok": "Erzeugen",
+      "subNotes": "Neue Notizen in „{{ name }}“ bekommen ihn. Diese Geräte hast du hier noch nicht bestätigt.",
+      "subNotesNone": "Neue Notizen in „{{ name }}“ bekommen ihn.",
+      "where": {
+        "drive": "Auf dem anderen Gerät steht die Nummer in den Drive-Einstellungen bei „Sicherheitszahl“.",
+        "windows": "Am anderen PC: im geöffneten Tresor beim Zahnrad „Tresor-Sperre“.",
+        "web": "Im Browser: im geöffneten Tresor unter „Notizbuch bearbeiten“.",
+        "androidNotYet": "Die App am Handy zeigt ihre Nummer für Notizen noch nicht. Das kommt mit einem Update. Wechsle den Schlüssel erst danach."
+      }
+    }
+  },
+  "vaultLost": {
+    "bar": {
+      "missing": "Der Tresor „{{ name }}“ fehlt auf dem Server. Deine Kopie auf diesem PC ist noch da.",
+      "ended": "Den Tresor „{{ name }}“ gibt es für dich nicht mehr. Änderungen von dir wurden nie gesendet.",
+      "taking": "„{{ name }}“ wird in einen neuen Tresor übernommen. Ein Teil fehlt noch.",
+      "show": "Ansehen",
+      "go": "Fortsetzen"
+    },
+    "missing": {
+      "title": "„{{ name }}“ fehlt auf dem Server",
+      "sub": "Das kommt vor, wenn GateControl auf eine ältere Sicherung zurückgesetzt oder der Tresor gelöscht wurde.",
+      "count": {
+        "one": "1 Eintrag liegt noch auf diesem PC",
+        "other": "{{ count }} Einträge liegen noch auf diesem PC"
+      },
+      "text": "Die Kopie kannst du weiter lesen, aber nicht ändern.",
+      "unsent": {
+        "one": "1 Änderung hatte der Server noch nicht bekommen, auch sie ist noch da.",
+        "other": "{{ count }} Änderungen hatte der Server noch nicht bekommen, auch sie sind noch da."
+      },
+      "takeTitle": "In einen neuen Tresor übernehmen",
+      "takeText": "Der neue Tresor gehört zuerst nur dir. Danach fügst du die anderen wieder hinzu. Sprecht euch ab: Es reicht, wenn eine Person das macht."
+    },
+    "ended": {
+      "title": "Nicht gesendete Änderungen aus „{{ name }}“",
+      "sub": "Der Tresor wurde gelöscht, oder du bist kein Mitglied mehr.",
+      "count": {
+        "one": "1 Änderung von dir hat der Server nie bekommen",
+        "other": "{{ count }} Änderungen von dir hat der Server nie bekommen"
+      },
+      "text": "Nur diese sind noch auf diesem PC. Alles andere aus dem Tresor ist weg.",
+      "takeText": "Der neue Tresor gehört nur dir."
+    },
+    "later": "Später",
+    "take": "Übernehmen",
+    "taken": "In den neuen Tresor „{{ name }}“ übernommen",
+    "remove": "Kopie entfernen",
+    "cancel": "Abbrechen",
+    "confirm": {
+      "title": "Kopie von „{{ name }}“ entfernen?",
+      "sub": {
+        "one": "1 Eintrag verschwindet von diesem PC. Auf dem Server gibt es ihn nicht.",
+        "other": "{{ count }} Einträge verschwinden von diesem PC. Auf dem Server gibt es sie nicht."
+      },
+      "sure": "Ich brauche die Einträge nicht mehr oder habe sie in einem anderen Tresor"
+    }
+  },
+  "vaultAccount": {
+    "bar": {
+      "none": "Auf dem Server fehlt dein Vault-Konto. Deine Kopie auf diesem PC ist noch da.",
+      "other": "Auf dem Server gibt es ein anderes Vault-Konto für dich. Die Einträge hier gehören zum bisherigen.",
+      "show": "Ansehen"
+    },
+    "none": {
+      "title": "Dein Vault-Konto fehlt auf dem Server",
+      "sub": "Das kommt vor, wenn GateControl auf eine ältere Sicherung zurückgesetzt oder das Konto gelöscht wurde.",
+      "takeTitle": "Wieder einrichten",
+      "takeText": "Dein persönlicher Tresor kommt mit allen Einträgen zurück auf den Server. Hauptpasswort und Wiederherstellungsschlüssel bleiben gleich. Den Notfallzugriff richtest du danach neu ein."
+    },
+    "other": {
+      "title": "Auf dem Server gibt es ein anderes Vault-Konto",
+      "sub": "Das kommt vor, wenn du Vault auf einem anderen Gerät neu eingerichtet hast.",
+      "takeTitle": "Zum neuen Konto wechseln",
+      "takeText": "Sichere deine Einträge zuerst verschlüsselt. Dann entferne die Kopie auf diesem PC, entsperre mit dem neuen Hauptpasswort und lies die Datei unter „Importieren“ ein."
+    },
+    "count": {
+      "one": "1 Eintrag liegt noch auf diesem PC",
+      "other": "{{ count }} Einträge liegen noch auf diesem PC"
+    },
+    "text": "Die Kopie kannst du weiter mit deinem bisherigen Hauptpasswort öffnen und lesen.",
+    "restore": "Wieder einrichten",
+    "restored": "Dein Vault-Konto ist wieder eingerichtet",
+    "confirm": {
+      "title": "Kopie auf diesem PC entfernen?",
+      "sub": {
+        "one": "1 Eintrag verschwindet von diesem PC. Das lässt sich nicht rückgängig machen.",
+        "other": "{{ count }} Einträge verschwinden von diesem PC. Das lässt sich nicht rückgängig machen."
+      },
+      "sure": "Ich brauche diese Einträge nicht mehr"
+    },
+    "password": "Hauptpasswort"
+  },
+  "vaultExport": {
+    "title": "Einträge verschlüsselt sichern",
+    "text": "Es entsteht eine Datei mit allen Einträgen von diesem PC. Sie öffnet sich nur mit deinem bisherigen Hauptpasswort. Einlesen kannst du sie in dieser App unter Vault › Importieren.",
+    "password": "Bisheriges Hauptpasswort",
+    "go": "Datei speichern",
+    "button": "Verschlüsselt sichern …",
+    "done": {
+      "one": "1 Eintrag gesichert",
+      "other": "{{ count }} Einträge gesichert"
+    },
+    "importTitle": "Diese Datei ist verschlüsselt",
+    "importText": "Gib das Hauptpasswort ein, mit dem sie gesichert wurde.",
+    "importGo": "Öffnen"
   }
 }

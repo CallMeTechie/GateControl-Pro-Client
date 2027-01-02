@@ -48,6 +48,7 @@
 	const MD = root.GCNotesMd;
 	const SVG = 'http://www.w3.org/2000/svg';
 	const ICONS = {
+		warn: 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z|M12 9v4M12 17h.01',
 		sun: 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4|M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10',
 		star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
 		cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
@@ -149,8 +150,9 @@
 
 		const S = {
 			status: null, shown: false, me: null, area: 'private', nav: null, people: [], view: { kind: 'smart', id: 'myday' }, data: null,
-			detail: null, detailData: null, editing: false, folded: {}, seq: 0, dseq: 0, dirty: true, quickText: '',
+			detail: null, detailData: null, editing: false, editor: null, leaving: new Map(), drafts: new Map(), savers: new Set(), locks: 0, logins: 0, folded: {}, seq: 0, dseq: 0, dirty: true, quickText: '',
 			ds: null, dsEvent: null, images: new Map(),
+			refused: null, // { count, shop, events }: changes the server did not take, kept until the person decides
 			shop: null,   // plugin 1.4.0: { lists, items, pending, stale } — the shopping lists as the main process holds them
 			places: null, // plugin 1.5.0: { places, family, favs } — „Meine Orte“ as the page „Quellen“ shows them
 			quickPlace: null, // … and what the person chose for the quick entry's line: { text, choice }
@@ -322,6 +324,8 @@
 			const d = S.detail;
 			if (!d) { renderDetail(); return; }
 			const seq = ++S.dseq;
+			// just left with something typed: shown again once that is saved (or kept as a draft)
+			if (d.type === 'note' && S.leaving.has(d.id)) { await S.leaving.get(d.id); if (seq !== S.dseq) return; }
 			const r = await Promise.resolve(d.type === 'task' ? api.task(d.id) : d.type === 'source' ? api.item(d.id) : api.note(d.id)).catch(() => null);
 			if (seq !== S.dseq) return;
 			if (!ok(r)) {
@@ -335,7 +339,7 @@
 			if (!S.me) { if (!(await loadMe())) { renderGate('error'); return; } }
 			renderGate(null);
 			const pp = Promise.resolve(api.people()).then((r) => { if (ok(r)) S.people = r.people; }).catch(() => {});
-			await Promise.all([reloadNav(), reloadView(), pp, reloadShop(), loadCals()]);
+			await Promise.all([reloadNav(), reloadView(), pp, reloadShop(), loadCals(), loadRefused()]);
 			if (S.detail && !S.editing) reloadDetail();
 			movedNote();
 		}
@@ -375,6 +379,7 @@
 		}
 
 		function go(view) {
+			leaveEditor();
 			S.view = view;
 			S.detail = null;
 			S.detailData = null;
@@ -555,6 +560,7 @@
 		function renderMain() {
 			const m = clear(refs.main);
 			const v = S.view;
+			if (S.refused && S.refused.count) m.appendChild(refusedBanner());
 			if (v.kind === 'notes') return renderNotes(m);
 			if (v.kind === 'sources') return renderSources(m);
 			if (v.kind === 'import') return renderImport(m);
@@ -600,6 +606,86 @@
 			}
 			if (!closed) for (const x of s.items) card.appendChild(itemRow(x));
 			return card;
+		}
+
+		// ── what the server did not take ────────────────────
+		/** Changes made without a connection that were refused later: they stay until the person decides, on every page of the hub. */
+		function refusedBanner() {
+			const n = S.refused.count;
+			return el('div', { class: 'banner banner-warn nz-banner nz-refused', role: 'status' }, [icon('warn', 16),
+				el('span', { class: 'grow' }, [el('b', { text: t(n === 1 ? 'notes.refused.one' : 'notes.refused.many', { n }) }), el('span', { class: 'nz-refused-hint', text: t(n === 1 ? 'notes.refused.hintOne' : 'notes.refused.hint') })]),
+				el('span', { class: 'nz-refused-btns' }, [btn(t('notes.refused.view'), refusedDialog, 'btn-sec', null, { 'data-act': 'view' }), btn(t('notes.refused.retry'), (e) => retryRefused(e.currentTarget), 'btn-sec', null, { 'data-act': 'retry' })])]);
+		}
+
+		async function loadRefused() {
+			if (typeof api.refused !== 'function') return; // the core before
+			const r = await Promise.resolve(api.refused()).catch(() => null);
+			if (ok(r)) takeRefused(r);
+		}
+		function takeRefused(r) {
+			const before = S.refused ? S.refused.count : 0;
+			S.refused = { count: r.count || 0, shop: r.shop || [], events: r.events || [] };
+			if (before !== S.refused.count && S.me) renderMainKeepingFocus();
+			// what is open shows what there is now: a question about other changes than these goes, and with none of those shown left
+			// (sent, thrown away, or another person is here) the window as well
+			const now = refusedIds();
+			if (refusedAsk && !refusedAsk.fits(now)) refusedAsk.close();
+			if (refusedWin) { if (refusedWin.shown().some((id) => now.includes(id))) refusedWin.fill(); else refusedWin.close(); }
+		}
+		const refusedIds = () => [...S.refused.events, ...S.refused.shop].map((x) => x.id);
+		let refusedWin = null; // { shown, fill, close } of „Nicht angenommen“
+		let refusedAsk = null; // { fits, close } of its question
+
+		async function retryRefused(button) {
+			if (button) button.disabled = true;
+			const r = await Promise.resolve(api.retryRefused()).catch(() => null);
+			if (button) button.disabled = false;
+			if (!ok(r)) { fail(r); return; }
+			takeRefused(r);
+			if (r.count) toast(t('notes.refused.still', { n: r.count }), 'error'); else toast(t('notes.refused.done'), 'success');
+			soon(0);
+			reloadShop();
+		}
+
+		/** Asks once, then throws away one of them (`x`) or all that are shown: exactly these, never what has come since. */
+		function dropRefused(x) {
+			const ids = x ? [x.id] : refusedIds();
+			const n = ids.length;
+			const text = x ? t('notes.refused.askThis', { title: x.title }) : t(n === 1 ? 'notes.refused.askOne' : 'notes.refused.ask', { n });
+			const ask = dialog(t('notes.refused.askTitle'), [el('p', { class: 'nz-p', text })], [
+				btn(t('notes.refused.keep'), () => ask.close(), 'btn-sec', null, { 'data-act': 'keep' }),
+				btn(t('notes.refused.drop'), async () => {
+					ask.close();
+					for (const id of ids) {
+						const r = await Promise.resolve(api.discardRefused(id || '')).catch(() => null); // no id would mean all
+						if (!ok(r)) { fail(r); return; }
+						takeRefused(r);
+					}
+				}, 'btn-danger', null, { 'data-act': 'drop-yes' }),
+			], { onClose: () => { refusedAsk = null; } });
+			refusedAsk = { close: ask.close, fits: (now) => (x ? now.includes(x.id) : now.length === n && ids.every((id) => now.includes(id))) };
+		}
+
+		function refusedDialog() {
+			let shown = [];
+			const list = el('ul', { class: 'nz-refused-list' });
+			const all = btn(t('notes.refused.dropAll'), () => dropRefused(null), 'btn-sec', null, { 'data-act': 'drop' });
+			const fill = () => {
+				clear(list);
+				shown = refusedIds();
+				all.hidden = shown.length < 2; // its own „Verwerfen“ is there
+				for (const x of NS.refusedRows(S.refused, S.shop, S.me ? S.me.today : null, t)) {
+					list.appendChild(el('li', { class: 'nz-refused-row' }, [
+						el('div', { class: 'nz-refused-tx' }, [el('b', { text: x.title }), el('span', { class: 'nz-refused-sub', text: x.sub }), el('span', { class: 'nz-refused-why', text: x.why })]),
+						btn(t('notes.refused.drop'), () => dropRefused(x), 'btn-sec', null, { 'data-act': 'drop-one', 'aria-label': t('notes.refused.dropThis', { title: x.title }) }),
+					]));
+				}
+			};
+			fill();
+			const d = dialog(t('notes.refused.title'), [el('p', { class: 'nz-p', text: t('notes.refused.text') }), list], [
+				all, btn(t('notes.refused.retry'), (e) => retryRefused(e.currentTarget), 'btn-pri', null, { 'data-act': 'retry' }),
+			], { wide: true, onClose: () => { refusedWin = null; if (refusedAsk) refusedAsk.close(); } });
+			refusedWin = { shown: () => shown, fill, close: d.close };
 		}
 
 		function itemRow(x) {
@@ -1213,6 +1299,7 @@
 
 		// ── details ──────────────────────────────────────────
 		function openDetail(x) {
+			leaveEditor();
 			S.detail = { uid: x.uid, type: x.type, id: x.id };
 			S.detailData = null;
 			S.editing = false;
@@ -1223,6 +1310,7 @@
 		}
 
 		function openNote(id, edit = false) {
+			leaveEditor();
 			S.detail = { uid: `n:${id}`, type: 'note', id };
 			S.detailData = null;
 			S.editing = !!edit;
@@ -1233,6 +1321,7 @@
 		}
 
 		function closeDetail() {
+			leaveEditor();
 			S.detail = null;
 			S.detailData = null;
 			S.editing = false;
@@ -1242,6 +1331,8 @@
 		}
 
 		function renderDetail() {
+			// the note is being written: the editor stays as it is, whatever came in beside it (pinned, loaded again)
+			if (S.editing && S.editor && S.detail && S.detail.type === 'note' && S.detail.id === S.editor.note.id) return;
 			const d = clear(refs.detail);
 			const wide = S.view.kind === 'sources' || S.view.kind === 'import';
 			rootEl.classList.toggle('no-detail', wide);
@@ -2019,7 +2110,10 @@
 				box.appendChild(lockedCard(nb, 'locked'));
 				return box;
 			}
-			box.appendChild(el('div', { class: 'nz-crumb', text: `${n.encrypted ? '🔒 ' : ''}${nb ? NS.notebookName(nb, t) : ''} · ${t('notes.saved')}` }));
+			box.appendChild(el('div', { class: 'nz-crumb', text: `${n.encrypted ? '🔒 ' : ''}${nb ? NS.notebookName(nb, t) : ''} · ` }, [el('span', { class: 'nz-state', text: t(S.drafts.has(n.id) ? 'notes.stateUnsaved' : 'notes.saved') })]));
+			// typed here and not saved yet (by this person: the login may be another one now)
+			if (S.drafts.has(n.id) && S.me && S.drafts.get(n.id).user !== S.me.user.id) S.drafts.delete(n.id);
+			if (S.drafts.has(n.id)) S.editing = true;
 			if (S.editing) { box.appendChild(noteEditor(n, vaultId)); return box; }
 			box.appendChild(el('h2', { class: 'nz-note-h', text: n.title || t('notes.untitled') }));
 			const ctx = {
@@ -2070,6 +2164,37 @@
 			return box;
 		}
 
+		/**
+		 * The note being edited is left: what is typed is saved; if that fails it is said, and the text stays as a draft — never
+		 * the one of a Tresor that was locked since (`locking`: just now), nor anything after another login.
+		 */
+		function leaveEditor(locking = false) {
+			const e = S.editor;
+			S.editor = null;
+			if (!e) return;
+			const { id, vault } = e.note;
+			const { locks, logins } = S;
+			const p = e.leave().then((x) => {
+				if (!x) return;
+				const why = x.answer && x.answer.code === 'conflict' ? t('notes.err.conflict') : NS.errText(x.answer, t);
+				// (a note that is gone by now opens no more: no draft nobody can reach)
+				const gone = S.logins !== logins || (vault && (locking || S.locks !== locks)) || (x.answer && x.answer.code === 'not_found');
+				if (!gone) S.drafts.set(id, { ...x.draft, vault, user: S.me ? S.me.user.id : null });
+				if (S.logins === logins) toast(t(gone ? 'notes.noteLost' : 'notes.noteDraft', { why }), 'error');
+			}).finally(() => { S.savers.delete(e); if (S.leaving.get(id) === p) S.leaving.delete(id); });
+			S.leaving.set(id, p);
+		}
+
+		/** Another login: what was typed belongs to the one before, and its note numbers mean other notes here. */
+		function forgetEditors() {
+			S.logins++;
+			for (const e of S.savers) e.stop();
+			S.savers.clear();
+			S.drafts.clear();
+			S.leaving.clear();
+			if (S.editor) { S.editor = null; S.editing = false; closeDetail(); }
+		}
+
 		/** The editor: title, the toolbar (Markdown), the text; saved after a pause, "Fertig" or Strg+S. */
 		function noteEditor(n, vaultId) {
 			const wrap = el('div', { class: 'nz-editor-wrap' });
@@ -2077,9 +2202,23 @@
 			const ta = el('textarea', { class: 'inp nz-editor', spellcheck: 'true', placeholder: t('notes.textPh'), 'aria-label': t('notes.text') });
 			ta.value = n.body || '';
 			const err = el('p', { class: 'nz-err', role: 'alert' });
-			let rev = n.rev;
-			let timer = null;
-			let dirty = false;
+			const draft = S.drafts.get(n.id) || null;
+			S.drafts.delete(n.id);
+			if (draft) { title.value = draft.title; ta.value = draft.body; }
+			const saver = NS.noteSaver({
+				rev: draft ? draft.rev : n.rev, saved: n, savedRaw: draft ? draft.savedRaw : null, unsure: draft ? draft.unsure : null, known: draft ? draft.known : null,
+				read: () => ({ title: title.value, body: ta.value }),
+				send: (v) => api.updateNote(n.id, v),
+				look: async () => { const r = await api.note(n.id); return ok(r) && r.note && !r.note.locked ? r.note : null; },
+				said: (r) => { err.textContent = !r ? '' : r.code === 'conflict' ? t('notes.err.noteConflict') : NS.errText(r, t); },
+				done: () => soon(),
+				state: (s) => { const w = refs.detail.querySelector('.nz-state'); if (w && S.editor === saver) w.textContent = t(s === 'saved' ? 'notes.saved' : s === 'saving' ? 'notes.stateSaving' : 'notes.stateUnsaved'); },
+				setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (x) => clearTimeout(x),
+			});
+			saver.note = { id: n.id, vault: !!n.encrypted };
+			S.editor = saver;
+			S.savers.add(saver);
+			if (draft) saver.later();
 			const apply = (st) => {
 				ta.value = st.value;
 				ta.focus();
@@ -2109,29 +2248,30 @@
 					if (r.attachments.length) apply(st);
 				}, icon('image', 16)),
 			]);
-			const save = async (close) => {
-				clearTimeout(timer);
-				const patch = { title: title.value, body: ta.value };
-				if (!n.encrypted) patch.rev = rev;
-				const r = await api.updateNote(n.id, patch);
-				if (!ok(r)) { err.textContent = r && r.code === 'conflict' ? t('notes.err.noteConflict') : NS.errText(r, t); return false; }
-				rev = r.note.rev;
-				dirty = false;
-				err.textContent = '';
-				if (close) { S.editing = false; S.detailData = { ok: true, note: r.note }; renderDetail(); }
-				soon();
-				return true;
+			// a text that could not be saved before: gone only when the person says so
+			const discard = () => new Promise((resolve) => {
+				const d = dialog(t('notes.discardTitle'), [el('p', { class: 'nz-p', text: t('notes.discardText') })], [
+					btn(t('notes.discardNo'), () => { resolve(false); d.close(); }, 'btn-ghost'),
+					btn(t('notes.discardYes'), () => { resolve(true); d.close(); }, 'btn-danger', null, { 'data-act': 'discard' }),
+				], { onClose: () => resolve(false) });
+			});
+			const finish = async () => {
+				const r = await saver.save(true);
+				if ((r && !ok(r)) || S.editor !== saver) return;
+				S.editor = null;
+				S.editing = false;
+				S.savers.delete(saver);
+				reloadDetail();
 			};
-			const later = () => { dirty = true; clearTimeout(timer); timer = setTimeout(() => save(false), 2500); };
-			ta.addEventListener('input', later);
-			title.addEventListener('input', later);
-			const keys = (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); save(true); } };
+			ta.addEventListener('input', saver.later);
+			title.addEventListener('input', saver.later);
+			const keys = (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); finish(); } };
 			ta.addEventListener('keydown', keys);
 			title.addEventListener('keydown', keys);
 			wrap.append(title, tools, ta, el('p', { class: 'hint', text: t('notes.mdHint') }), err,
 				el('div', { class: 'dlg-actions' }, [
-					btn(t('notes.cancel'), async () => { clearTimeout(timer); if (dirty) await save(false); S.editing = false; reloadDetail(); }, 'btn-ghost'),
-					btn(t('notes.done'), () => save(true), 'btn-pri', 'check', { 'data-act': 'done' }),
+					btn(t('notes.cancel'), async () => { if (draft && !await discard()) return; title.disabled = true; ta.disabled = true; if (draft) { S.editor = null; S.savers.delete(saver); await saver.drop(); } else leaveEditor(); S.editing = false; reloadDetail(); }, 'btn-ghost'),
+					btn(t('notes.done'), finish, 'btn-pri', 'check', { 'data-act': 'done' }),
 				]));
 			setTimeout(() => (n.title ? ta : title).focus(), 0);
 			return wrap;
@@ -2191,6 +2331,8 @@
 			if (d.error) { m.appendChild(el('div', { class: 'note note-err', text: NS.errText(d.error, t) })); return; }
 			if (d.locked) { m.appendChild(lockedCard(nb, d.locked)); return; }
 			if (nb && nb.vault && d.vault) {
+				const kb = d.vault.check === 'key' && keys ? keys.bar(d.vault, NS.notebookName(nb, t), () => keyDialog(nb)) : null;
+				if (kb) m.appendChild(kb);
 				if (d.vault.pending > 0) m.appendChild(el('div', { class: 'banner banner-info nz-banner' }, [icon('devices', 16), el('span', { class: 'grow', text: t('notes.vault.requests', { n: d.vault.pending }) }), btn(t('notes.vault.review'), () => devicesDialog(nb), 'btn-sec')]));
 				if (d.vault.needsRotation) m.appendChild(el('div', { class: 'banner banner-warn nz-banner' }, [icon('key', 16), el('span', { class: 'grow', text: t('notes.vault.rotate') }), btn(t('notes.vault.rotateNow'), () => rotate(nb), 'btn-sec')]));
 			}
@@ -2394,6 +2536,8 @@
 				const row = el('div', { class: 'card nz-dev', 'data-device': dv.deviceId }, [
 					el('div', { class: 'nz-dev-tx' }, [el('b', { text: [who(dv.userId), dv.name].filter(Boolean).join(' · ') || dv.deviceId }), el('span', { class: 'hint', text: dv.mine ? t('notes.vault.thisPc') : t(`notes.vault.dev.${dv.state}`) })]),
 					dv.state === 'pending' ? el('p', { class: 'nz-safety mono', text: dv.safetyNumber || '' }) : null,
+					// this PC's own number: another device shows the same one when it is asked to compare
+					dv.state === 'approved' && dv.mine && dv.safetyNumber ? el('p', { class: 'hint', text: t('notes.vault.safetyThis', { n: dv.safetyNumber }) }) : null,
 				]);
 				if (dv.state === 'pending') {
 					row.appendChild(el('div', { class: 'nz-row-acts' }, [
@@ -2406,9 +2550,31 @@
 			dialog(t('notes.vault.devices'), [el('p', { class: 'nz-p', text: pending.length ? t('notes.vault.reviewText') : t('notes.vault.devicesText') }), list], [], { wide: true });
 		}
 
+		const keys = root.GCVaultKeyView ? root.GCVaultKeyView.create({ t, host: rootEl, errorText: (r) => NS.errText(r, t) }) : null;
+		/** A new key this PC cannot place: who made it? (vault-key-view.js) */
+		async function keyDialog(nb) {
+			const c = await api.vaultKeyCheck(nb.vault.id);
+			if (!ok(c)) { fail(c); return; }
+			if (c.check !== 'key') { reloadView(); return; }
+			keys.question({ name: NS.notebookName(nb, t), check: c, confirm: (x) => api.vaultKeyConfirm(nb.vault.id, x.code, x.deny), done: () => { reloadNav(); reloadView(); } });
+		}
+
 		async function rotate(nb) {
 			const r = await api.vaultRotate(nb.vault.id);
+			// devices not confirmed on this PC yet, or the recovery key: compared / typed first
+			if (r && r.code === 'vault_devices_check' && r.check && keys) {
+				keys.devices({
+					name: NS.notebookName(nb, t), check: r.check, notes: true,
+					recover: (text) => api.vaultRecover(nb.vault.id, text),
+					rotate: (opts) => api.vaultRotate(nb.vault.id, opts),
+					done: (x) => rotated(nb, x),
+				});
+				return;
+			}
 			if (!ok(r)) { fail(r); return; }
+			await rotated(nb, r);
+		}
+		async function rotated(nb, r) {
 			toast(t('notes.vault.rotated'), 'success');
 			if (r.recoveryKey) await showRecovery(r.recoveryKey, NS.notebookName(nb, t));
 			reloadNav();
@@ -2693,6 +2859,7 @@
 		}
 
 		// ── live ─────────────────────────────────────────────
+		if (typeof api.onRefused === 'function') api.onRefused((r) => { if (r) takeRefused(r); });
 		if (typeof api.onChanged === 'function') {
 			api.onChanged((c) => {
 				// plugin 1.5.0: the switches of places may have changed on another device — `me.places` says what holds now
@@ -2715,6 +2882,10 @@
 			api.onVaultLock((e) => {
 				if (!e || !e.locked) return;
 				forgetImages();
+				S.locks++;
+				if (e.reason === 'server') forgetEditors();
+				else if (S.editor && S.editor.note.vault) leaveEditor(true);
+				for (const [id, x] of S.drafts) if (x.vault) S.drafts.delete(id);
 				// a Tresor note leaves the screen with the lock
 				if (S.detail && S.detail.type === 'note' && S.detailData && S.detailData.note && S.detailData.note.encrypted) closeDetail();
 				if (!S.shown) { S.dirty = true; return; }
@@ -2722,6 +2893,9 @@
 				if (S.view.kind === 'notes') reloadView();
 			});
 		}
+		// the window hidden or closed: what is typed goes out at once
+		document.addEventListener('visibilitychange', () => { if (document.hidden && S.editor) S.editor.save(false); });
+		window.addEventListener('beforeunload', () => { if (S.editor) S.editor.save(false); });
 		rootEl.addEventListener('keydown', (e) => {
 			if (!S.shown || e.defaultPrevented) return;
 			if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); focusQuick(); }

@@ -29,6 +29,20 @@ const qv = require('./fixtures/notes/quickparse-vectors.json');
 const rv = require('./fixtures/notes/repeat-vectors.json');
 const tv = require('./fixtures/notes/turnwords-vectors.json');
 
+it('what the server did not take, in plain words: an item by its text, a tick by the item it belongs to', () => {
+  const t = (k, v) => `~${k}${v ? ` ${Object.values(v).join('/')}` : ''}`;
+  const shop = { lists: [{ id: 'l1', name: 'Einkauf' }], items: [{ id: 'i1', listId: 'l1', text: 'Milch' }] };
+  const rows = NS.refusedRows({
+    events: [{ op: { what: 'event', body: { title: 'Zahnarzt', date: '2026-11-08', time: '14:30' } }, code: 'invalid' }, { op: { what: 'task', body: { title: 'Anrufen' } }, code: 'forbidden' }],
+    shop: [{ op: { op: 'item_check', id: 'i1', checked: false }, code: 'not_found' }, { op: { op: 'item_delete', id: 'i9' }, code: 'x' }, { op: { op: 'clear_checked', listId: 'l1' }, code: 'blocked' }],
+  }, shop, '2026-11-08', t);
+  assert.deepEqual(rows.map((r) => r.title), ['Zahnarzt', 'Anrufen', 'Milch', '~notes.refused.gone', 'Einkauf']);
+  assert.equal(rows[0].sub, '~notes.refused.event 14:30');
+  assert.equal(rows[2].sub, '~notes.refused.inList ~notes.refused.op.item_uncheck/Einkauf');
+  assert.deepEqual(rows.map((r) => r.why.split('.').pop()), ['invalid', 'denied', 'gone', 'other', 'blocked']);
+  assert.deepEqual(NS.refusedRows(null, null, null, t), []);
+});
+
 function coreDir() {
   try {
     return path.dirname(require.resolve('@gatecontrol/client-core/package.json', { paths: [ROOT] }));
@@ -667,5 +681,176 @@ describe('the page', () => {
     }
     for (const k of ['wd', 'wdl']) for (let i = 1; i <= 7; i++) assert.ok(get(de, `notes.${k}.${i}`) && get(en, `notes.${k}.${i}`));
     for (const k of ['mo', 'mol']) for (let i = 1; i <= 12; i++) assert.ok(get(de, `notes.${k}.${i}`) && get(en, `notes.${k}.${i}`));
+  });
+});
+
+describe('notes-state: what is typed into a note reaches the server', () => {
+  const tick = (ms = 0) => new Promise((r) => { setTimeout(r, ms); });
+  /** A server with one note; how(nth) before a request: 'lost' (its answer), 'fail', 'never', null. The waits are 1/100. */
+  function rig(how = () => null) {
+    const srv = { title: 'Eins', body: 'Anfang', rev: 1 };
+    const x = { srv, typed: { title: 'Eins', body: 'Anfang' }, n: 0, busy: 0, most: 0, said: [], how };
+    x.saver = NS.noteSaver({
+      rev: 1, saved: { title: 'Eins', body: 'Anfang' }, read: () => ({ ...x.typed }),
+      send: async (v) => {
+        const nth = ++x.n;
+        x.busy++;
+        x.most = Math.max(x.most, x.busy);
+        try {
+          const h = await x.how(nth);
+          if (h === 'never') return await new Promise(() => {});
+          if (h === 'fail') return { ok: false, code: 'network' };
+          if (v.rev !== srv.rev) return { ok: false, code: 'conflict' };
+          Object.assign(srv, { title: v.title.trim(), body: v.body, rev: srv.rev + 1 });
+          if (h === 'lost') throw Object.assign(new Error('gone'), { code: 'network' });
+          return { ok: true, note: { ...srv } };
+        } finally { x.busy--; }
+      },
+      look: async () => { if (x.blind) { x.blind = false; return null; } return { ...srv }; }, said: (r) => x.said.push(r ? r.code : null), done: () => {},
+      setTimeout: (f, ms) => setTimeout(f, ms / 100), clearTimeout,
+    });
+    x.type = (body, title) => { x.typed = { title: title || x.typed.title, body }; x.saver.later(); };
+    return x;
+  }
+
+  it('typed on during a slow request: one at a time, the last text', async () => {
+    const x = rig(async (n) => { if (n === 1) await tick(80); });
+    x.type('A');
+    await tick(40);
+    x.type('AB');
+    await tick(160);
+    assert.deepEqual([x.srv.body, x.most, x.saver.dirty()], ['AB', 1, false]);
+  });
+
+  it('two wait for the same request: one after the other, the newest text stays', async () => {
+    const x = rig(async (n) => { if (n <= 2) await tick(40); });
+    x.type('A');
+    await tick(35);
+    x.typed.body = 'AB';
+    const a = x.saver.save(false);
+    const b = x.saver.save(true);
+    await tick(20);
+    x.typed.body = 'ABC';
+    await Promise.all([a, b]);
+    await tick(100);
+    assert.deepEqual([x.srv.body, x.most, x.saver.dirty()], ['ABC', 1, false]);
+  });
+
+  it('pinned again and again just then, or not to be looked at: no change of somebody else, saved in the end', async () => {
+    const x = rig(async (n) => { if (n <= 3) x.srv.rev++; });
+    x.type('A');
+    await tick(80);
+    assert.deepEqual([x.srv.body, x.n, x.said.includes('conflict')], ['A', 4, false]);
+    x.how = (n) => { if (n === 5) { x.srv.rev++; x.blind = true; } return null; };
+    x.type('B');
+    await tick(150);
+    assert.deepEqual([x.srv.body, x.said.includes('conflict'), x.said.includes('network'), x.saver.dirty()], ['B', false, true, false]);
+  });
+
+  it('failed: made again by itself; never answered: the next one goes out', async () => {
+    const x = rig((n) => (n < 3 ? 'fail' : null));
+    x.type('Nach dem Fehler');
+    await tick(300);
+    assert.equal(x.srv.body, 'Nach dem Fehler');
+    assert.equal(x.said.at(-1), null);
+    const y = rig((n) => (n === 1 ? 'never' : null));
+    y.type('Hängt');
+    await tick(700);
+    assert.equal(y.srv.body, 'Hängt');
+  });
+
+  it('the answer lost: our own text is no conflict, somebody else\'s is', async () => {
+    const x = rig((n) => (n === 1 ? 'lost' : null));
+    x.type('Erster', ' Titel ');
+    await tick(35);
+    x.type('Zweiter');
+    await tick(120);
+    assert.deepEqual([x.srv.title, x.srv.body], ['Titel', 'Zweiter']);
+    Object.assign(x.srv, { body: 'Vom Handy', rev: x.srv.rev + 1 });
+    x.type('Dritter');
+    await tick(200);
+    assert.deepEqual([x.srv.body, x.said.at(-1), x.n < 8], ['Vom Handy', 'conflict', true]);
+    // … also right after an answer that was lost
+    const y = rig((n) => (n === 1 ? 'lost' : null));
+    y.type('Erster');
+    await tick(35);
+    Object.assign(y.srv, { body: 'Vom Handy', rev: y.srv.rev + 1 });
+    y.type('Zweiter');
+    await tick(120);
+    assert.equal(y.srv.body, 'Vom Handy');
+  });
+
+  it('left during a request: saved; not saved: the draft goes on where it was', async () => {
+    const x = rig(async (n) => { if (n === 1) await tick(40); });
+    x.type('A');
+    await tick(35);
+    x.typed = { title: 'Neu', body: 'AB' };
+    assert.equal(await x.saver.leave(), null);
+    assert.deepEqual([x.srv.title, x.srv.body], ['Neu', 'AB']);
+    const y = rig(() => 'fail');
+    y.type('Nicht verloren');
+    const r = await y.saver.leave();
+    assert.equal(r.answer.code, 'network');
+    assert.deepEqual([r.draft.body, r.draft.rev], ['Nicht verloren', 1]);
+    await tick(120);
+    assert.equal(y.n, 1, 'nothing more by itself');
+  });
+
+  it('pinned or coloured meanwhile, here or elsewhere: no conflict, the text there is the known one', async () => {
+    const x = rig();
+    x.srv.rev = 5;
+    x.type('Weiter');
+    await tick(60);
+    assert.deepEqual([x.srv.body, x.srv.rev, x.said], ['Weiter', 6, [null]]);
+  });
+
+  it('another login: nothing waiting goes out any more; what cannot succeed is not tried for ever', async () => {
+    const x = rig(async (n) => { if (n === 1) await tick(30); });
+    x.type('A');
+    await tick(35);
+    x.typed = { title: 'Eins', body: 'AB' };
+    const left = x.saver.leave();
+    x.saver.stop();
+    assert.equal((await left).answer.code, 'stopped');
+    assert.deepEqual([x.n, x.srv.body], [1, 'A']);
+    let n = 0;
+    const z = NS.noteSaver({ rev: 1, saved: { title: '', body: '' }, read: () => ({ title: '', body: 'x' }), send: async () => { n++; return { ok: false, code: 'not_found' }; }, look: async () => null, said() {}, done() {}, setTimeout: (f, ms) => setTimeout(f, ms / 100), clearTimeout });
+    z.later();
+    await tick(200);
+    assert.equal(n, 1);
+  });
+
+  it('cancelled while the next save already waits for the request under way: not saved', async () => {
+    const x = rig(async (n) => { if (n === 1) await tick(80); });
+    x.type('A');
+    await tick(35);
+    x.type('AB ungewollt');
+    await tick(35);
+    await x.saver.drop();
+    await tick(60);
+    assert.deepEqual([x.srv.body, x.n], ['A', 1]);
+  });
+
+  it('typed back to the text of before after an answer was lost: the server gets it too', async () => {
+    const x = rig((n) => (n === 1 ? 'lost' : null));
+    x.type('Bitte nicht speichern');
+    await tick(40);
+    assert.equal(x.srv.body, 'Bitte nicht speichern');
+    x.type('Anfang');
+    await tick(120);
+    assert.deepEqual([x.srv.body, x.saver.dirty(), x.said.at(-1)], ['Anfang', false, null]);
+    const y = rig((n) => (n === 1 ? 'lost' : null));
+    y.type('Bitte nicht speichern');
+    await tick(40);
+    y.typed = { title: 'Eins', body: 'Anfang' };
+    assert.equal(await y.saver.leave(), null);
+    assert.equal(y.srv.body, 'Anfang');
+  });
+
+  it('"Fertig": until nothing typed is left', async () => {
+    const x = rig(async (n) => { if (n === 1) { x.typed = { title: 'Eins', body: 'mehr' }; await tick(10); } });
+    x.typed = { title: 'Eins', body: 'A' };
+    await x.saver.save(true);
+    assert.equal(x.srv.body, 'mehr');
   });
 });

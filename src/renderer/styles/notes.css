@@ -111,6 +111,15 @@
 .nz-src[data-tone="warn"] { background: var(--warn-bg); color: var(--warn); }
 .nz-when { width: 92px; flex-shrink: 0; text-align: right; font-size: 13px; color: var(--muted); }
 .nz-when.is-over { color: var(--err); font-weight: 600; }
+/* a narrow list: the title has the line for itself, the chips and the date go below it */
+.nz-main > .nz-sec { container-type: inline-size; }
+@container (max-width: 420px) {
+	.nz-row:not(.nz-shop-row) { flex-wrap: wrap; row-gap: 4px; }
+	.nz-row:not(.nz-shop-row) > .nz-row-tx { flex-basis: calc(100% - 34px); }
+	.nz-row:not(.nz-shop-row) > .nz-row-tx + * { margin-left: 34px; }
+	.nz-row:not(.nz-shop-row) > .nz-when { width: auto; }
+	.nz-row:not(.nz-shop-row) > .nz-star { margin-left: auto; }
+}
 .nz-star { width: 30px; height: 30px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--faint); cursor: pointer; }
 .nz-star:hover { color: var(--warn); background: var(--panel2); }
 .nz-star.on { color: var(--warn); }
@@ -131,6 +140,17 @@
 .nz-nc-s mark { background: var(--warn-bg); color: var(--text); border-radius: 3px; }
 .nz-nc-m { margin-top: auto; font-size: 11.5px; color: var(--faint); }
 .nz-banner { font-size: 13px; }
+.nz-refused { flex-wrap: wrap; margin-bottom: 14px; }
+.nz-refused > .grow { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nz-refused-hint { color: var(--muted); }
+.nz-refused-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.nz-refused-list { margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow: auto; }
+.nz-refused-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.nz-refused-row .btn { flex-shrink: 0; }
+.nz-refused-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; user-select: text; }
+.nz-refused-row:first-child { border-top: 0; }
+.nz-refused-sub { font-size: 13px; color: var(--muted); }
+.nz-refused-why { font-size: 13px; color: var(--warn); }
 
 /* ── Details (right) ─────────────────────────────────── */
 .nz-detail { width: 460px; flex-shrink: 0; display: flex; flex-direction: column; padding: 18px 18px 24px; background: var(--panel); border-left: 1px solid var(--line); }
