@@ -26,19 +26,21 @@ const env = { ...process.env };
 for (const k of Object.keys(env)) if (k.toLowerCase() === 'psmodulepath') delete env[k];
 function ps(script) {
   const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', env, timeout: 120000 });
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, `${script}\n${r.stdout}${r.stderr}${r.error || ''}`);
   return r.stdout.trim();
 }
 const RULES = ['GateControl_Pro_KS_Allow_Loopback', 'GateControl_Pro_KS_Allow_VPN_Out'];
 const THEIRS = 'GateControl_Community_KS_Allow_Loopback';
 const OTHERS = ['GateControl_CommunityKS_Allow_Loopback', 'GateControl Pro WireGuard gc-exit', 'gc-exit True Image', 'My GateControl_Pro_KS_ rule'];
 const shut = () => ps("(Get-NetFirewallProfile -PolicyStore PersistentStore | Sort-Object Name | ForEach-Object { '{0} {1}' -f $_.DefaultOutboundAction, $_.DefaultInboundAction }) -join ','");
-const rules = () => ps("(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like '*GateControl*' | ForEach-Object DisplayName | Sort-Object -Unique) -join ','").split(',');
+const rules = () => ps("(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -like '*GateControl*' -or $_.DisplayName -like 'gc-exit T*' } | ForEach-Object DisplayName | Sort-Object -Unique) -join ','").split(',');
 /** As the kill switch does it: rules first, then the default. The runner keeps its way to GitHub. */
 function block({ only = RULES, policy = true } = {}) {
   for (const n of [...only, ...OTHERS]) ps(`New-NetFirewallRule -PolicyStore PersistentStore -DisplayName '${n}' -Direction Outbound -Action Allow -LocalPort 65000 -Protocol UDP | Out-Null`);
   // what the runner itself needs goes on, except for the test's own connections (node.exe)
   ps("New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-exit keep' -Direction Outbound -Action Allow -Protocol Any | Out-Null; New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-exit probe' -Direction Outbound -Action Block -Protocol TCP -RemotePort 65123 | Out-Null");
+  const there = rules();
+  assert.deepEqual([...only, ...OTHERS].filter((n) => !there.includes(n)), [], 'all rules are there before it starts');
   if (policy) ps("Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction Block");
 }
 const names = [...RULES, ...OTHERS, THEIRS, 'GateControl_KS_Allow_Loopback', 'gc-exit keep', 'gc-exit probe'].map((n) => `'${n}'`).join(',');
@@ -146,6 +148,18 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     assert.deepEqual([starts(), seen()], [['-'], null]);
   });
 
+  it('it runs again already (somebody opened it, or an installer): nobody is asked, and it is not started', async () => {
+    block();
+    const a = app();
+    await sleep(6000);
+    const b = app();
+    await sleep(3000);
+    spawnSync('taskkill', ['/f', '/pid', String(a.pid)]);
+    for (const end = Date.now() + 35000; Date.now() < end; await sleep(2000)) assert.equal(seen(), null);
+    assert.deepEqual(starts(), ['-', '-']);
+    assert.equal(b.exitCode, null);
+  });
+
   it('an installer ends it: it is not started in between; what is left after that is asked', async () => {
     block();
     const installer = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1e6)'], { stdio: 'ignore' });
@@ -200,7 +214,7 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     click(0);
     return before;
   };
-  const noOther = () => { ps(`Remove-Item '${other.key}' -ErrorAction SilentlyContinue`); fs.rmSync(other.exit, { recursive: true, force: true }); };
+  const noOther = () => { ps(`if (Test-Path '${other.key}') { Remove-Item '${other.key}' }`); fs.rmSync(other.exit, { recursive: true, force: true }); };
   const left = () => [rules().filter((r) => RULES.includes(r)), rules().includes(THEIRS)];
 
   for (const installed of [false, true]) it(`only rules of an old version are left, the other app is ${installed ? 'there as well' : 'not there'}: it unblocks`, async () => {

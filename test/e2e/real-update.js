@@ -360,12 +360,18 @@ async function crash() {
     await sleep(30000);
     const noted = ps5(`$v = (Get-ItemProperty '${key}').Installer; $p = Get-Process -Id ([int]$v.Split(' ')[0]); '{0}|{1} {2}|{3}' -f $v, $p.Id, $p.StartTime.ToFileTimeUtc(), $p.ProcessName`).split('|');
     must(noted[0] === noted[1] && /Setup/.test(noted[2]), `the installer has noted itself: ${noted.join(' | ')}`);
-    must(blocked() && !exit.seen() && mains().length === 0, 'its last page waits: it blocks, and nobody is asked yet');
+    must(blocked(), 'its last page waits, and it blocks');
+    const early = exit.seen();
+    must(!early, `nobody is asked yet: ${early ? early.text.join(' / ') : 'no window'}`);
+    must(mains().length === 0, 'and nothing runs');
     installerButton(true);
     await until('the app runs', () => mains().length === 1, 120000);
     await until('no installer is left', () => installers().length === 0, 60000);
     await sleep(20000);
-    must(blocked() && !exit.seen() && mains().length === 1, 'it runs, it still blocks, nobody is asked');
+    must(blocked(), 'after the update it still blocks');
+    const asked = exit.seen();
+    must(!asked, `nobody is asked: ${asked ? asked.text.join(' / ') : 'no window'}`);
+    must(mains().length === 1, `one runs (${mains().length})`);
     must(ps(`Test-Path '${key}'`) === 'False', 'no installer is noted any more');
 
     // everything of it is ended, and it blocks: now it is uninstalled

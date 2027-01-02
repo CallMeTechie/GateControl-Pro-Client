@@ -90,6 +90,8 @@ function Clear-Block {
   if (Test-Other) {
     try { Get-OurRules | Remove-NetFirewallRule } catch { foreach ($n in $FIXED) { & $netsh advfirewall firewall delete rule "name=GateControl_Pro_KS_$n" | Out-Null } }
     Write-Freed
+    # hat die andere inzwischen auch aufgehoben, oeffnet, wer zuletzt kommt
+    if (-not (Test-Other)) { Open-Policy }
     return
   }
   Open-Policy
@@ -191,10 +193,11 @@ $app = [Diagnostics.Process]::GetProcessById([int]$parent.ProcessId)
 [void]$app.Handle
 $exe = $app.MainModule.FileName
 $began = $app.StartTime
+$session = $app.SessionId   # jetzt: Nach ihrem Ende antwortet Windows darauf nicht mehr
 $restarted = "$($parent.CommandLine)" -match '(^|\s)--after-crash(\s|$)'
 $programs = [Environment]::GetFolderPath('ProgramFiles').TrimEnd('\') + '\'
 # Laeuft sie (wieder)? Was von ihr nur noch zu Ende geht, zaehlt nicht.
-function Test-Running { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $app.SessionId -and $_.Id -ne $app.Id }).Count -gt 0 }
+function Test-Running { @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session -and $_.Id -ne $app.Id }).Count -gt 0 }
 
 function Test-StillRunning {
   for ($i = 0; $i -lt 10; $i++) { if (-not (Test-Running)) { return $false }; Start-Sleep -Seconds 2 }

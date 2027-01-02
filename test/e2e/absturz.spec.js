@@ -31,7 +31,8 @@ async function setUp(launchApp, mock, config = {}) {
   const conf = path.join(first.dir, 'userData', 'wireguard', 'gatecontrol0.conf');
   // the app may have written it already
   try { fs.writeFileSync(conf, mock.config || '[Interface]\n', { flag: 'wx', mode: 0o600 }); } catch (err) { if (err.code !== 'EEXIST') throw err; }
-  await first.app.close();
+  first.app.process().kill('SIGKILL'); // gone without an end, as in a crash
+  await first.exited;
   return first.dir;
 }
 /** What the app has done since this start */
