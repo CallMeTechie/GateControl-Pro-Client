@@ -623,9 +623,17 @@
 			const before = S.refused ? S.refused.count : 0;
 			S.refused = { count: r.count || 0, shop: r.shop || [], events: r.events || [] };
 			if (before !== S.refused.count && S.me) renderMainKeepingFocus();
+			// what is open shows what there is now: a question about other changes than these goes, and with none of those shown left
+			// (sent, thrown away, or another person is here) the window as well
+			const now = refusedIds();
+			if (refusedAsk && !refusedAsk.fits(now)) refusedAsk.close();
+			if (refusedWin) { if (refusedWin.shown().some((id) => now.includes(id))) refusedWin.fill(); else refusedWin.close(); }
 		}
+		const refusedIds = () => [...S.refused.events, ...S.refused.shop].map((x) => x.id);
+		let refusedWin = null; // { shown, fill, close } of „Nicht angenommen“
+		let refusedAsk = null; // { fits, close } of its question
 
-		async function retryRefused(button, done = () => {}) {
+		async function retryRefused(button) {
 			if (button) button.disabled = true;
 			const r = await Promise.resolve(api.retryRefused()).catch(() => null);
 			if (button) button.disabled = false;
@@ -634,45 +642,47 @@
 			if (r.count) toast(t('notes.refused.still', { n: r.count }), 'error'); else toast(t('notes.refused.done'), 'success');
 			soon(0);
 			reloadShop();
-			done();
 		}
 
-		/** Asks once, then throws away one of them (`x`) or all. Without its id nothing goes: no id would mean all. */
-		function dropRefused(x, done) {
-			const n = S.refused.count;
+		/** Asks once, then throws away one of them (`x`) or all that are shown: exactly these, never what has come since. */
+		function dropRefused(x) {
+			const ids = x ? [x.id] : refusedIds();
+			const n = ids.length;
 			const text = x ? t('notes.refused.askThis', { title: x.title }) : t(n === 1 ? 'notes.refused.askOne' : 'notes.refused.ask', { n });
 			const ask = dialog(t('notes.refused.askTitle'), [el('p', { class: 'nz-p', text })], [
 				btn(t('notes.refused.keep'), () => ask.close(), 'btn-sec', null, { 'data-act': 'keep' }),
 				btn(t('notes.refused.drop'), async () => {
 					ask.close();
-					const r = await Promise.resolve(x ? api.discardRefused(x.id || '') : api.discardRefused()).catch(() => null);
-					if (!ok(r)) { fail(r); return; }
-					takeRefused(r);
-					done();
+					for (const id of ids) {
+						const r = await Promise.resolve(api.discardRefused(id || '')).catch(() => null); // no id would mean all
+						if (!ok(r)) { fail(r); return; }
+						takeRefused(r);
+					}
 				}, 'btn-danger', null, { 'data-act': 'drop-yes' }),
-			]);
+			], { onClose: () => { refusedAsk = null; } });
+			refusedAsk = { close: ask.close, fits: (now) => (x ? now.includes(x.id) : now.length === n && ids.every((id) => now.includes(id))) };
 		}
 
 		function refusedDialog() {
-			let d = null;
+			let shown = [];
 			const list = el('ul', { class: 'nz-refused-list' });
-			const again = () => { if (S.refused.count) fill(); else d.close(); };
-			const all = btn(t('notes.refused.dropAll'), () => dropRefused(null, again), 'btn-sec', null, { 'data-act': 'drop' });
+			const all = btn(t('notes.refused.dropAll'), () => dropRefused(null), 'btn-sec', null, { 'data-act': 'drop' });
 			const fill = () => {
 				clear(list);
-				all.hidden = S.refused.count < 2; // its own „Verwerfen“ is there
+				shown = refusedIds();
+				all.hidden = shown.length < 2; // its own „Verwerfen“ is there
 				for (const x of NS.refusedRows(S.refused, S.shop, S.me ? S.me.today : null, t)) {
 					list.appendChild(el('li', { class: 'nz-refused-row' }, [
 						el('div', { class: 'nz-refused-tx' }, [el('b', { text: x.title }), el('span', { class: 'nz-refused-sub', text: x.sub }), el('span', { class: 'nz-refused-why', text: x.why })]),
-						btn(t('notes.refused.drop'), () => dropRefused(x, again), 'btn-sec', null, { 'data-act': 'drop-one', 'aria-label': t('notes.refused.dropThis', { title: x.title }) }),
+						btn(t('notes.refused.drop'), () => dropRefused(x), 'btn-sec', null, { 'data-act': 'drop-one', 'aria-label': t('notes.refused.dropThis', { title: x.title }) }),
 					]));
 				}
 			};
 			fill();
-			d = dialog(t('notes.refused.title'), [el('p', { class: 'nz-p', text: t('notes.refused.text') }), list], [
-				all,
-				btn(t('notes.refused.retry'), (e) => retryRefused(e.currentTarget, again), 'btn-pri', null, { 'data-act': 'retry' }),
-			], { wide: true });
+			const d = dialog(t('notes.refused.title'), [el('p', { class: 'nz-p', text: t('notes.refused.text') }), list], [
+				all, btn(t('notes.refused.retry'), (e) => retryRefused(e.currentTarget), 'btn-pri', null, { 'data-act': 'retry' }),
+			], { wide: true, onClose: () => { refusedWin = null; if (refusedAsk) refusedAsk.close(); } });
+			refusedWin = { shown: () => shown, fill, close: d.close };
 		}
 
 		function itemRow(x) {
