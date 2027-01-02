@@ -5428,6 +5428,8 @@
     "discardText": "Er ist noch nicht gespeichert und geht verloren.",
     "discardNo": "Weiterschreiben",
     "discardYes": "Verwerfen",
+    "stateSaving": "wird gespeichert …",
+    "stateUnsaved": "nicht gespeichert",
     "noteDraft": "Die Notiz wurde nicht gespeichert: {{ why }} Öffne sie noch einmal, dein Text ist noch da.",
     "noteLost": "Die letzte Änderung an der Notiz wurde nicht gespeichert: {{ why }}",
     "refused": {

@@ -2110,7 +2110,7 @@
 				box.appendChild(lockedCard(nb, 'locked'));
 				return box;
 			}
-			box.appendChild(el('div', { class: 'nz-crumb', text: `${n.encrypted ? '🔒 ' : ''}${nb ? NS.notebookName(nb, t) : ''} · ${t('notes.saved')}` }));
+			box.appendChild(el('div', { class: 'nz-crumb', text: `${n.encrypted ? '🔒 ' : ''}${nb ? NS.notebookName(nb, t) : ''} · ` }, [el('span', { class: 'nz-state', text: t(S.drafts.has(n.id) ? 'notes.stateUnsaved' : 'notes.saved') })]));
 			// typed here and not saved yet (by this person: the login may be another one now)
 			if (S.drafts.has(n.id) && S.me && S.drafts.get(n.id).user !== S.me.user.id) S.drafts.delete(n.id);
 			if (S.drafts.has(n.id)) S.editing = true;
@@ -2177,7 +2177,8 @@
 			const p = e.leave().then((x) => {
 				if (!x) return;
 				const why = x.answer && x.answer.code === 'conflict' ? t('notes.err.conflict') : NS.errText(x.answer, t);
-				const gone = S.logins !== logins || (vault && (locking || S.locks !== locks));
+				// (a note that is gone by now opens no more: no draft nobody can reach)
+				const gone = S.logins !== logins || (vault && (locking || S.locks !== locks)) || (x.answer && x.answer.code === 'not_found');
 				if (!gone) S.drafts.set(id, { ...x.draft, vault, user: S.me ? S.me.user.id : null });
 				if (S.logins === logins) toast(t(gone ? 'notes.noteLost' : 'notes.noteDraft', { why }), 'error');
 			}).finally(() => { S.savers.delete(e); if (S.leaving.get(id) === p) S.leaving.delete(id); });
@@ -2211,6 +2212,7 @@
 				look: async () => { const r = await api.note(n.id); return ok(r) && r.note && !r.note.locked ? r.note : null; },
 				said: (r) => { err.textContent = !r ? '' : r.code === 'conflict' ? t('notes.err.noteConflict') : NS.errText(r, t); },
 				done: () => soon(),
+				state: (s) => { const w = refs.detail.querySelector('.nz-state'); if (w && S.editor === saver) w.textContent = t(s === 'saved' ? 'notes.saved' : s === 'saving' ? 'notes.stateSaving' : 'notes.stateUnsaved'); },
 				setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (x) => clearTimeout(x),
 			});
 			saver.note = { id: n.id, vault: !!n.encrypted };

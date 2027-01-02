@@ -795,6 +795,33 @@ describe('notes-state: what is typed into a note reaches the server', () => {
     assert.equal(n, 1);
   });
 
+  it('cancelled while the next save already waits for the request under way: not saved', async () => {
+    const x = rig(async (n) => { if (n === 1) await tick(80); });
+    x.type('A');
+    await tick(35);
+    x.type('AB ungewollt');
+    await tick(35);
+    await x.saver.drop();
+    await tick(60);
+    assert.deepEqual([x.srv.body, x.n], ['A', 1]);
+  });
+
+  it('typed back to the text of before after an answer was lost: the server gets it too', async () => {
+    const x = rig((n) => (n === 1 ? 'lost' : null));
+    x.type('Bitte nicht speichern');
+    await tick(40);
+    assert.equal(x.srv.body, 'Bitte nicht speichern');
+    x.type('Anfang');
+    await tick(120);
+    assert.deepEqual([x.srv.body, x.saver.dirty(), x.said.at(-1)], ['Anfang', false, null]);
+    const y = rig((n) => (n === 1 ? 'lost' : null));
+    y.type('Bitte nicht speichern');
+    await tick(40);
+    y.typed = { title: 'Eins', body: 'Anfang' };
+    assert.equal(await y.saver.leave(), null);
+    assert.equal(y.srv.body, 'Anfang');
+  });
+
   it('"Fertig": until nothing typed is left', async () => {
     const x = rig(async (n) => { if (n === 1) { x.typed = { title: 'Eins', body: 'mehr' }; await tick(10); } });
     x.typed = { title: 'Eins', body: 'A' };
