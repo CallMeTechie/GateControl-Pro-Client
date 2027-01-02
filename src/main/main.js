@@ -2291,6 +2291,7 @@ async function liftPaused() {
   const ks = killSwitchSvc || new KillSwitchControl(createSystem({ log, edition: 'pro' }).killSwitch);
   await ks.recoverStaleState({ keepActive: false });
   await ks.disable();
+  if (ks.why === OTHER) dialog.showErrorBox('GateControl Pro', t('ui.killswitch.otherBlocks')); // the other edition goes on blocking
 }
 
 app.on('ready', () => {
