@@ -2484,11 +2484,19 @@
         "text": "Auf diesem PC {{local}} von {{total}} ({{files}} Dateien)"
       },
       "ask": {
-        "title": "{{count}} Dateien im Explorer gelöscht",
+        "title": {
+          "one": "{{count}} Datei im Explorer gelöscht",
+          "other": "{{count}} Dateien im Explorer gelöscht"
+        },
         "long": "Dauert noch.",
         "gone": "Die Frage ist schon erledigt.",
-        "titleOffline": "{{count}} Dateien gelöscht, während GateControl nicht lief",
+        "titleOffline": {
+          "one": "{{count}} Datei gelöscht, während GateControl nicht lief",
+          "other": "{{count}} Dateien gelöscht, während GateControl nicht lief"
+        },
         "text": "Das Löschen wurde noch nicht an den Drive übertragen.",
+        "textOffline": "Im Drive ist noch alles da. Hast du das nicht selbst gelöscht, wähle „Wiederherstellen“.",
+        "which": "Betroffen: {{names}}",
         "restore": "Wiederherstellen",
         "apply": "Löschen übertragen"
       },

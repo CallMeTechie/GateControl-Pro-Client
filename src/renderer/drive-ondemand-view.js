@@ -164,8 +164,8 @@
 				card.appendChild(el('div', { class: 'dsv-ask dod-ask', role: 'alert', 'data-ask': 'od-deletes' }, [
 					el('span', { class: 'dsv-ask-ic' }, [icon('alert', 18)]),
 					el('div', { class: 'dsv-ask-tx' }, [
-						el('div', { class: 'dsv-ask-h', text: t(md.offline ? 'drive.od.ask.titleOffline' : 'drive.od.ask.title', { count: md.files }) }),
-						el('div', { class: 'dv-p', text: [t('drive.od.ask.text'), md.sample.join(', ')].filter(Boolean).join(' ') }),
+						el('div', { class: 'dsv-ask-h', text: OS.plural(t, md.offline ? 'drive.od.ask.titleOffline' : 'drive.od.ask.title', md.files) }),
+						el('div', { class: 'dv-p', text: [t(md.offline ? 'drive.od.ask.textOffline' : 'drive.od.ask.text'), md.sample.length ? t('drive.od.ask.which', { names: md.sample.join(', ') }) : ''].filter(Boolean).join(' ') }),
 					]),
 					el('button', { type: 'button', class: 'btn btn-sec btn-sm', 'data-key': 'od-ask-restore', text: t('drive.od.ask.restore'), on: { click: () => send('od-deletes', () => answer(() => api.deletes('restore', md.sum), 'drive.od.done.restored')) } }),
 					el('button', { type: 'button', class: 'btn btn-ghost btn-sm dv-danger', 'data-key': 'od-ask-apply', text: t('drive.od.ask.apply'), on: { click: () => send('od-deletes', () => answer(() => api.deletes('apply', md.sum), 'drive.od.done.applied')) } }),

@@ -35,13 +35,17 @@ use std::sync::{Arc, RwLock};
 /// Werden mehr Dateien auf einmal gelöscht als das (oder mehr als 20 %, ab 10
 /// Dateien), gehen die Löschungen nicht an den Server, sondern warten auf die
 /// Antwort im Pro-Client: „Löschen übertragen“ oder „Wiederherstellen“. Gilt
-/// für Löschungen im Explorer (auch ein Ordner in den Papierkorb zählt mit
-/// allen Dateien darunter, innerhalb von `MASS_DELETE_WINDOW` zusammengezählt)
-/// und für Löschungen, während das Programm nicht lief.
+/// für Löschungen im Explorer, die Windows meldet (auch ein Ordner in den Papierkorb zählt mit
+/// allen Dateien darunter, innerhalb von `MASS_DELETE_WINDOW` zusammengezählt).
+/// Was erst beim Nachsehen fehlt: `UNSEEN_DELETE_MIN`.
 pub const MASS_DELETE_MAX: usize = 500;
 pub const MASS_DELETE_RATIO: f64 = 0.2;
 pub const MASS_DELETE_MIN: usize = 10;
 pub const MASS_DELETE_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+/// Fehlt etwas erst beim vollen Abgleich (gelöscht, während das Programm nicht
+/// lief), hat niemand das Löschen gesehen: schon ab so vielen Dateien fragen,
+/// und bei jedem Ordner, in dem etwas lag.
+pub const UNSEEN_DELETE_MIN: usize = 3;
 /// Verdächtige Änderungen der letzten 10 Minuten zählen bei der lokalen Prüfung mit
 /// (eine Schadsoftware verschlüsselt nach und nach).
 pub const SUSPECT_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
@@ -1245,7 +1249,8 @@ impl Engine {
         if offline.is_empty() {
             return Ok(());
         }
-        if !self.held.is_empty() || self.is_mass(self.count_files(&offline)) {
+        let filled = offline.iter().any(|(id, _)| !self.state.descendants(*id).is_empty());
+        if !self.held.is_empty() || filled || self.count_files(&offline) >= UNSEEN_DELETE_MIN {
             self.hold(offline, true);
             return Ok(());
         }

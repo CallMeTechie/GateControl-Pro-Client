@@ -2484,11 +2484,19 @@
         "text": "On this PC {{local}} of {{total}} ({{files}} files)"
       },
       "ask": {
-        "title": "{{count}} files deleted in the Explorer",
+        "title": {
+          "one": "{{count}} file deleted in the Explorer",
+          "other": "{{count}} files deleted in the Explorer"
+        },
         "long": "Still working on it.",
         "gone": "This question is already settled.",
-        "titleOffline": "{{count}} files deleted while GateControl was not running",
+        "titleOffline": {
+          "one": "{{count}} file deleted while GateControl was not running",
+          "other": "{{count}} files deleted while GateControl was not running"
+        },
         "text": "The deletion has not been passed to Drive yet.",
+        "textOffline": "Everything is still in Drive. If you did not delete this yourself, choose “Restore”.",
+        "which": "Affected: {{names}}",
         "restore": "Restore",
         "apply": "Delete in Drive too"
       },

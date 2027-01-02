@@ -10,7 +10,7 @@
  *
  * Tests steer it through globalThis.__gcE2E.driveSyncFake (electronApp.evaluate):
  *   received            commands seen ({ cmd, … }, never the token)
- *   massDelete(files)   status event with a held mass delete
+ *   massDelete(files, offline?)   status event with a held mass delete
  *   silent = true       `deletes` / `suspect` get no answer
  *   crash()             the program ends by itself
  *   action(a, node)     Explorer menu event (share | versions | portal)
@@ -42,7 +42,7 @@ function createDriveSyncFake({ dir }) {
     conn: null,
     send(obj) { if (fake.conn) fake.conn.write(`${JSON.stringify(obj)}\n`); },
     pushStatus(patch) { Object.assign(fake.status, patch || {}); fake.send({ event: 'status', ...fake.status }); },
-    massDelete(files) { fake.pushStatus({ massDelete: { files, items: 1, offline: false, sample: [`${root}${sep}Meine Dateien${sep}Fotos`], sum: `sum-${files}` }, errors: [{ code: 'mass_delete', message: `${files} Dateien`, at: new Date().toISOString() }] }); return true; },
+    massDelete(files, offline = false) { fake.pushStatus({ massDelete: { files, items: 1, offline, sample: [`${root}${sep}Meine Dateien${sep}Fotos`], sum: `sum-${files}` }, errors: [{ code: 'mass_delete', message: `${files} Dateien`, at: new Date().toISOString() }] }); return true; },
     action(action, node) { fake.send({ event: 'action', action, path: `${root}${sep}Meine Dateien${sep}Brief.pdf`, node, area: 'mine:1', isDir: false }); return true; },
   };
 

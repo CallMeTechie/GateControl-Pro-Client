@@ -176,7 +176,7 @@ describe('the page', () => {
       'register_failed', 'connect_failed', 'watch_failed', 'exited', 'launch', 'wrong_user', 'no_shell', 'elevated_shell', 'unauthorized', 'http', 'generic',
       'other_account', 'server_reset', 'set_aside', 'offline']) keys.add(`drive.od.reason.${r}`);
     for (const k of ['stands.relocated', 'stands.other_account', 'stands.server_reset', 'told.other_account', 'told.server_reset', 'told.set_aside']) keys.add(`drive.od.${k}`);
-    for (const p of ['drive.od.pending', 'drive.od.restore.left', 'drive.od.state.loading', 'drive.od.err.unsynced']) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
+    for (const p of ['drive.od.pending', 'drive.od.restore.left', 'drive.od.state.loading', 'drive.od.err.unsynced', 'drive.od.ask.title', 'drive.od.ask.titleOffline']) { keys.delete(p); keys.add(`${p}.one`); keys.add(`${p}.other`); }
     for (const k of ['state.restoring', 'state.relocating']) keys.add(`drive.od.${k}`);
     keys.add('drive.sync.err.in_drive');
     assert.ok(keys.size > 90, `only ${keys.size} keys found`);
