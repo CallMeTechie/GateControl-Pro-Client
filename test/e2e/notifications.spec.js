@@ -187,7 +187,7 @@ test.describe('notification center', () => {
     for (const [w, h, name] of [[1440, 900, 'wide'], [1000, 680, 'narrow']]) {
       await setSize(w, h);
       await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(w);
-      expect(await noOverflow()).toBe(true);
+      await expect.poll(noOverflow).toBe(true); // (the columns follow with the next frame)
       for (const th of ['dark', 'light']) {
         await setTheme(th);
         await shot(page, `mitteilungen-${name}-${th}`);

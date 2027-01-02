@@ -191,7 +191,7 @@ pub fn claim(
         // ohne gemerkten Besitzer wird später nichts bestätigt: dann lieber gar nicht anfangen
         now.save(data_dir).map_err(|e| ApiError::new(None, "local_io", e.to_string()))?;
     }
-    Ok(st)
+    Ok(st.kept_at(&path))
 }
 
 /// Der Ordner ist abgemeldet, und darin liegt noch etwas von früher: Gehört es sicher demselben, kann es dort bleiben.

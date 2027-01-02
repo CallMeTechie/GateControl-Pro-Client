@@ -36,7 +36,8 @@ test.describe('medien', () => {
 
     // signed in by itself: the code went to the plugin, never on the screen
     await expect.poll(() => md.pairs, { timeout: 30000 }).toBe(1);
-    expect(md.log.some((x) => x.path === 'v1/jellyfin/paired')).toBe(true);
+    // … and told that it worked once Jellyfin has confirmed the code and given the access
+    await expect.poll(() => md.log.some((x) => x.path === 'v1/jellyfin/paired'), { timeout: 30000 }).toBe(true);
     await expect(page.locator('.md-qc-code')).toHaveCount(0);
     await expect(page.locator('.md-dlg')).toHaveCount(0);
     const init = jf.log.find((x) => x.path === '/QuickConnect/Initiate');

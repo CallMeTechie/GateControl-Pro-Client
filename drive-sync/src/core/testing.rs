@@ -328,6 +328,11 @@ impl FakeDrive {
         self.inner.lock().unwrap().nodes.get(&id).cloned()
     }
 
+    /// Ein Name, den es auf dem Server gibt, hier aber nicht geben kann.
+    pub fn name_as_is(&self, id: u64, name: &str) {
+        self.inner.lock().unwrap().nodes.get_mut(&id).expect("node").name = name.into();
+    }
+
     pub fn live_children(&self, parent: u64) -> Vec<Node> {
         let d = self.inner.lock().unwrap();
         d.nodes.values().filter(|n| n.parent_id == Some(parent) && !n.deleted).cloned().collect()
@@ -635,12 +640,26 @@ type Hydrator = Box<dyn Fn(&Identity) -> Option<Vec<u8>> + Send + Sync>;
 /// Vor jedem Verschieben, mit dem Ziel: → `true`: Es wird kopiert, und das Original bleibt liegen.
 type OnMove = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
+/// Vor dem Anlegen eines Platzhalters: was in diesem Augenblick geschieht; ein Fehler → nicht angelegt.
+type OnCreate = Box<dyn FnMut(&Path) -> io::Result<()> + Send>;
+
+/// Was mitten im Abgleich geschieht.
+pub enum Event {
+    /// Das Programm endet (`catch_unwind` im Test).
+    Crash,
+    /// Dieser Ordner (oder der ganze Datenträger) ist weg, bis `back`.
+    Away(PathBuf),
+}
+
 pub struct FakeFs {
     nodes: Mutex<BTreeMap<String, FNode>>,
     hydrator: Mutex<Option<Hydrator>>,
     pub ops: Mutex<Vec<String>>,
     unreadable: Mutex<HashMap<String, usize>>,
     on_move: Mutex<Option<OnMove>>,
+    on_create: Mutex<Option<OnCreate>>,
+    at: Mutex<Option<(usize, Event)>>,
+    away: Mutex<Vec<(String, FNode)>>,
 }
 
 fn k(p: &Path) -> String {
@@ -663,9 +682,59 @@ impl FakeFs {
             ops: Mutex::new(Vec::new()),
             unreadable: Mutex::new(HashMap::new()),
             on_move: Mutex::new(None),
+            on_create: Mutex::new(None),
+            at: Mutex::new(None),
+            away: Mutex::new(Vec::new()),
         };
         fs.nodes.lock().unwrap().insert(k(root), FNode { name: "root".into(), is_dir: true, data: vec![], size: 0, mtime_ms: 0, ph: None, locked: false });
         fs
+    }
+
+    /// Nach `n` weiteren Zugriffen auf das Dateisystem geschieht `e`.
+    pub fn after(&self, n: usize, e: Event) {
+        *self.at.lock().unwrap() = Some((n, e));
+    }
+
+    /// Nichts geschieht mehr, und was weg war, ist wieder da (sofern dort nichts Neues liegt).
+    pub fn back(&self) {
+        *self.at.lock().unwrap() = None;
+        let mut m = self.nodes.lock().unwrap();
+        for (key, n) in self.away.lock().unwrap().drain(..) {
+            m.entry(key).or_insert(n);
+        }
+    }
+
+    fn step(&self) {
+        let now = {
+            let mut at = self.at.lock().unwrap();
+            match at.as_mut() {
+                Some((0, _)) => at.take().map(|(_, e)| e),
+                Some((n, _)) => {
+                    *n -= 1;
+                    None
+                }
+                None => None,
+            }
+        };
+        match now {
+            Some(Event::Crash) => std::panic::resume_unwind(Box::new("absturz")),
+            Some(Event::Away(path)) => {
+                let key = k(&path);
+                let mut m = self.nodes.lock().unwrap();
+                let gone: Vec<String> = m.keys().filter(|x| **x == key || x.starts_with(&format!("{key}/"))).cloned().collect();
+                let mut away = self.away.lock().unwrap();
+                for g in gone {
+                    if let Some(n) = m.remove(&g) {
+                        away.push((g, n));
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    pub fn set_on_create(&self, f: impl FnMut(&Path) -> io::Result<()> + Send + 'static) {
+        *self.on_create.lock().unwrap() = Some(Box::new(f));
     }
 
     pub fn set_hydrator(&self, f: impl Fn(&Identity) -> Option<Vec<u8>> + Send + Sync + 'static) {
@@ -764,10 +833,12 @@ impl FakeFs {
 
 impl LocalFs for FakeFs {
     fn stat(&self, path: &Path) -> io::Result<Option<LocalEntry>> {
+        self.step();
         Ok(self.nodes.lock().unwrap().get(&k(path)).map(Self::entry))
     }
 
     fn list(&self, dir: &Path) -> io::Result<Vec<LocalEntry>> {
+        self.step();
         let m = self.nodes.lock().unwrap();
         let key = k(dir);
         if let Some(n) = self.unreadable.lock().unwrap().get_mut(&key).filter(|n| **n > 0) {
@@ -781,8 +852,12 @@ impl LocalFs for FakeFs {
     }
 
     fn create_placeholder(&self, dir: &Path, name: &str, meta: &PlaceholderMeta) -> io::Result<()> {
-        let mut m = self.nodes.lock().unwrap();
+        self.step();
         let path = dir.join(name);
+        if let Some(f) = self.on_create.lock().unwrap().as_mut() {
+            f(&path)?;
+        }
+        let mut m = self.nodes.lock().unwrap();
         let key = k(&path);
         Self::need_parent(&m, &key)?;
         if m.contains_key(&key) {
@@ -805,6 +880,7 @@ impl LocalFs for FakeFs {
     }
 
     fn update_placeholder(&self, path: &Path, meta: &PlaceholderMeta, content_changed: bool) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         let key = k(path);
         let n = m.get_mut(&key).ok_or_else(nf)?;
@@ -822,6 +898,7 @@ impl LocalFs for FakeFs {
     }
 
     fn convert_to_placeholder(&self, path: &Path, identity: &Identity) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         let key = k(path);
         let n = m.get_mut(&key).ok_or_else(nf)?;
@@ -831,6 +908,7 @@ impl LocalFs for FakeFs {
     }
 
     fn set_in_sync(&self, path: &Path, in_sync: bool) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         if let Some(ph) = m.get_mut(&k(path)).and_then(|n| n.ph.as_mut()) {
             ph.in_sync = in_sync;
@@ -839,6 +917,7 @@ impl LocalFs for FakeFs {
     }
 
     fn revert_placeholder(&self, path: &Path) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         let key = k(path);
         let n = m.get_mut(&key).ok_or_else(nf)?;
@@ -851,6 +930,7 @@ impl LocalFs for FakeFs {
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         let (fk, tk) = (k(from), k(to));
         if !m.contains_key(&fk) {
@@ -876,6 +956,7 @@ impl LocalFs for FakeFs {
     }
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         let key = k(path);
         match m.get(&key) {
@@ -889,6 +970,7 @@ impl LocalFs for FakeFs {
     }
 
     fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         let key = k(path);
         if m.keys().any(|kk| kk.starts_with(&format!("{key}/"))) {
@@ -899,6 +981,7 @@ impl LocalFs for FakeFs {
     }
 
     fn open_read(&self, path: &Path) -> io::Result<Box<dyn ReadAt>> {
+        self.step();
         let m = self.nodes.lock().unwrap();
         let n = m.get(&k(path)).ok_or_else(nf)?;
         if n.locked {
@@ -908,6 +991,7 @@ impl LocalFs for FakeFs {
     }
 
     fn hydrate(&self, path: &Path) -> io::Result<()> {
+        self.step();
         let id = {
             let m = self.nodes.lock().unwrap();
             m.get(&k(path)).and_then(|n| n.ph.as_ref()).and_then(|p| p.identity.clone()).ok_or_else(nf)?
@@ -924,6 +1008,7 @@ impl LocalFs for FakeFs {
     }
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         let key = k(path);
         Self::need_parent(&m, &key)?;
@@ -937,6 +1022,7 @@ impl LocalFs for FakeFs {
     }
 
     fn move_path(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.step();
         let locked = {
             let m = self.nodes.lock().unwrap();
             let fk = k(from);
@@ -958,6 +1044,7 @@ impl LocalFs for FakeFs {
     }
 
     fn dehydrate(&self, path: &Path) -> io::Result<()> {
+        self.step();
         let mut m = self.nodes.lock().unwrap();
         let key = k(path);
         let n = m.get_mut(&key).ok_or_else(nf)?;
