@@ -13,6 +13,8 @@ param([switch]$Watch)
 
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = "$PSHOME\Modules"   # nur die Module von Windows
+# Was schiefging, steht neben diesem Skript: Zu sehen ist es sonst nirgends
+trap { try { [IO.File]::WriteAllText("$PSScriptRoot\fehler.txt", "$([DateTime]::UtcNow.ToString('s')) $_ $($_.InvocationInfo.PositionMessage)") } catch { }; exit 1 }
 $system = [Environment]::SystemDirectory
 $netsh = "$system\netsh.exe"
 $german = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'de'
@@ -101,7 +103,7 @@ function Ask($why) {
       [void](Show-Window (T 'GateControl Pro sperrt das Internet nicht' 'GateControl Pro does not block the internet') (T 'Kommst du trotzdem nicht ins Internet, liegt es an etwas anderem.' 'If you still cannot get online, something else is the reason.') @($close))
       return
     }
-    $after = T ('Danach kommen alle Programme auf diesem PC wieder ins Internet, auch ohne VPN. Der Kill-Switch sperrt wieder, sobald das VPN das n' + [char]0xE4 + 'chste Mal steht.') 'After that, all programs on this PC can reach the internet again, even without the VPN. The kill switch blocks again as soon as the VPN is connected the next time.'
+    $after = T ('Gibst du es frei, kommen alle Programme auf diesem PC ohne VPN ins Internet. Der Kill-Switch sperrt wieder, sobald das VPN das n' + [char]0xE4 + 'chste Mal steht.') 'If you unblock it, all programs on this PC reach the internet without the VPN. The kill switch blocks again as soon as the VPN is connected the next time.'
     if ((Show-Window (T 'Der Kill-Switch sperrt das Internet' 'The kill switch blocks the internet') "$why$after" @($go, (T 'Gesperrt lassen' 'Keep blocked'))) -ne 1) { return }
     try {
       Clear-Block

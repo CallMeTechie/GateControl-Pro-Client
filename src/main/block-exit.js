@@ -25,12 +25,14 @@ const { spawn } = require('child_process');
 const FOLDER = 'GateControl Pro Notausgang';
 const SCRIPT = 'internet-freigeben.ps1';
 const FREED = 'freigegeben.txt';
+const FAILED = 'fehler.txt';
 // build/installer.nsh removes both
 const ENTRIES = { de: 'GateControl Pro - Internet freigeben.lnk', en: 'GateControl Pro - Unblock internet.lnk' };
 const AFTER_CRASH = '--after-crash';
 const AGAIN_MS = 60000;
 
-const ARGS = (file, ...more) => ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file, ...more];
+const ARGS = (file) => ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file];
+const HIDDEN = (file) => ['-WindowStyle', 'Hidden', ...ARGS(file)];
 
 function parts() {
   const { adminDir } = require('@gatecontrol/client-core/src/utils/admin-dir');
@@ -73,7 +75,7 @@ function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
   function entry(file) {
     const wanted = ENTRIES[lang()] || ENTRIES.en;
     for (const name of Object.values(ENTRIES)) if (name !== wanted) fs.rmSync(path.join(os.menu(), name), { force: true });
-    os.link(path.join(os.menu(), wanted), { target: os.powershell(), args: ARGS(`"${file}"`).join(' '), description: 'GateControl Pro', icon: os.icon?.(), iconIndex: 0 });
+    os.link(path.join(os.menu(), wanted), { target: os.powershell(), args: HIDDEN(`"${file}"`).join(' '), description: 'GateControl Pro', icon: os.icon?.(), iconIndex: 0 });
   }
 
   function start() {
@@ -82,7 +84,7 @@ function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
     if (!shut || child) return;
     let c;
     try {
-      c = os.spawn(os.powershell(), ARGS(place(), '-Watch'), { detached: true, windowsHide: true, stdio: 'ignore', env: os.env() });
+      c = os.spawn(os.powershell(), [...ARGS(place()), '-Watch'] /* detached it has no console to hide */, { detached: true, windowsHide: true, stdio: 'ignore', env: os.env() });
     } catch (err) { log.error('Kill switch: nobody watches over the app:', err.message); later(); return; }
     child = c;
     const gone = (why) => {
@@ -120,7 +122,7 @@ function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
         else {
           for (const name of Object.values(ENTRIES)) fs.rmSync(path.join(os.menu(), name), { force: true });
           const dir = os.folder();
-          for (const name of [SCRIPT, FREED]) fs.rmSync(path.join(dir, name), { force: true });
+          for (const name of [SCRIPT, FREED, FAILED]) fs.rmSync(path.join(dir, name), { force: true });
         }
       } catch (err) { log.error(`Kill switch: the way out could not be ${is ? 'made' : 'removed'}:`, err.message); }
     },

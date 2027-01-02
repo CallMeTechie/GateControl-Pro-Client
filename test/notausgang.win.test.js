@@ -74,13 +74,13 @@ function shot(name) {
 }
 
 const starts = () => { try { return fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
-const watchers = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*internet-freigeben.ps1*' }).Count"));
+const watchers = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' }).Count"));
 /** The app: writes down that it was started, starts the script as the app does, and ends with `code` when its file says so. */
 const MAIN = `
 const fs = require('fs'), { spawn } = require('child_process');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(LOG)}, (args.join(' ') || '-') + '\\n');
-spawn(${JSON.stringify(POWERSHELL)}, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ${JSON.stringify(SCRIPT)}, '-Watch'], { detached: true, windowsHide: true, stdio: 'ignore' }).unref();
+spawn(${JSON.stringify(POWERSHELL)}, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ${JSON.stringify(SCRIPT)}, '-Watch'], { detached: true, windowsHide: true, stdio: 'ignore' }).unref();
 const now = () => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(path.join(APP, 'do.json'))}, 'utf8')); } catch { return {}; } };
 setInterval(() => { const o = now(); const c = args.includes('--after-crash') ? o.second : o.first; if (c !== undefined) process.exit(c); }, 200);
 `;
@@ -98,8 +98,9 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     fs.copyFileSync(SOURCE, SCRIPT);
   });
   afterEach(() => {
+    try { console.log(`fehler.txt: ${fs.readFileSync(path.join(DIR, 'fehler.txt'), 'utf8')}`); fs.rmSync(path.join(DIR, 'fehler.txt')); } catch { /* nothing went wrong */ }
     spawnSync('taskkill', ['/f', '/im', 'gc-exit-app.exe']);
-    ps("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
+    ps("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
     clean(was);
     for (const f of [LOG, path.join(APP, 'do.json'), path.join(DIR, 'freigegeben.txt')]) fs.rmSync(f, { force: true });
   });

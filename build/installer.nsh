@@ -552,7 +552,7 @@
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_OPENED_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
 
     ; Erst jetzt, die Sperre ist schon aufgehoben: der Notausgang und sein Eintrag im Startmenue
-    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_EXIT_DIR}" "foreach ($$f in 'internet-freigeben.ps1','freigegeben.txt') { [IO.File]::Delete($$d.FullName+'\'+$$f) }"
+    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_EXIT_DIR}" "foreach ($$f in 'internet-freigeben.ps1','freigegeben.txt','fehler.txt') { [IO.File]::Delete($$d.FullName+'\'+$$f) }"
     SetShellVarContext all
     Delete "$SMPROGRAMS\GateControl Pro - Internet freigeben.lnk"
     Delete "$SMPROGRAMS\GateControl Pro - Unblock internet.lnk"
