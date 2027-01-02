@@ -5424,6 +5424,12 @@
     }
   },
   "notes": {
+    "discardTitle": "Discard your text?",
+    "discardText": "It is not saved yet and will be lost.",
+    "discardNo": "Keep writing",
+    "discardYes": "Discard",
+    "noteDraft": "The note was not saved: {{ why }} Open it again, your text is still there.",
+    "noteLost": "The last change to the note was not saved: {{ why }}",
     "refused": {
       "one": "1 change was not accepted",
       "many": "{{n}} changes were not accepted",

@@ -926,6 +926,82 @@
 		return m ? `${m[1]}T${m[2]}` : '';
 	}
 
+	/**
+	 * What is typed into the editor of a note → the server: one request at a time, always with the note's rev. A request that
+	 * fails is made again by itself; where the answer was lost the note is looked at — our own text there is no conflict.
+	 * o: { rev, saved: { title, body }, unsure?: [], read() → { title, body }, send({ title, body, rev }) → the service's answer
+	 * { ok, note } | { ok: false, code }, look() → { title, body, rev } | null, said(answer | null), done(note), setTimeout, clearTimeout }
+	 */
+	function noteSaver(o) {
+		const raw = (v) => JSON.stringify([v.title || '', v.body || '']);
+		// as the server keeps it (the plugin's util.js line, text)
+		const kept = (v) => JSON.stringify([String(v.title || '').replace(/\s+/g, ' ').trim(), String(v.body || '').replace(/\r\n?/g, '\n')]);
+		const good = (r) => !!r && r.ok !== false && !!r.note;
+		let { rev } = o;
+		let saved = o.savedRaw || raw(o.saved);
+		let known = o.known || kept(o.saved); // the text at the server, as far as we know
+		let unsure = o.unsure || []; // sent, no answer: it may be there
+		let running = null;
+		let timer = null;
+		let left = false;
+		let dead = false;
+		const FINAL = ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked', 'stopped']; // a second try ends the same way
+		const ask = (v) => (dead ? { ok: false, code: 'stopped' } : within(o.send({ ...v, rev })));
+		const within = (p) => new Promise((resolve) => {
+			const t = o.setTimeout(() => resolve({ ok: false, code: 'timeout' }), 45000);
+			Promise.resolve(p).catch((e) => ({ ok: false, code: (e && e.code) || 'failed' })).then((r) => { o.clearTimeout(t); resolve(r); });
+		});
+		const send = async (v) => {
+			let r = await ask(v);
+			if (r && r.code === 'conflict') {
+				// the text there is the one we know (only pinned, coloured, moved …), or our own whose answer was lost
+				const x = await Promise.resolve(o.look()).catch(() => null);
+				if (x && (kept(x) === known || unsure.includes(kept(x)))) { rev = x.rev; r = await ask(v); }
+			}
+			if (good(r)) { rev = r.note.rev; saved = raw(v); known = kept(v); unsure = []; } else if (!r || !['conflict', 'stopped'].includes(r.code)) unsure.push(kept(v));
+			return r;
+		};
+		const free = async () => { while (running) await running; };
+		/** `all`: until nothing typed is left → the last answer, null when there was nothing to save. */
+		const save = async (all) => {
+			o.clearTimeout(timer);
+			let r = null;
+			do {
+				await free();
+				const v = o.read();
+				if (raw(v) === saved) break;
+				running = send(v).finally(() => { running = null; });
+				r = await running;
+				o.said(good(r) ? null : r);
+				if (good(r)) o.done(r.note);
+				else if (!left && !(r && FINAL.includes(r.code))) later(5000);
+			} while (all && good(r));
+			return r;
+		};
+		const later = (ms = 2500) => { o.clearTimeout(timer); if (!left) timer = o.setTimeout(() => save(false), ms); };
+		return {
+			save,
+			later: () => later(),
+			/** Left for good, nothing more is saved (waits for the request under way). */
+			drop: () => { left = true; o.clearTimeout(timer); return free(); },
+			/** Another login: nothing of this goes out any more, whatever still waits. */
+			stop: () => { dead = true; left = true; o.clearTimeout(timer); },
+			/** The note is left: what is typed is saved → null, or { answer, draft } — not saved, to go on with later. */
+			leave: async () => {
+				left = true;
+				o.clearTimeout(timer);
+				const v = o.read();
+				await free();
+				if (raw(v) === saved) return null;
+				running = send(v).finally(() => { running = null; });
+				const r = await running;
+				if (good(r)) { o.done(r.note); return null; }
+				return { answer: r, draft: { ...v, rev, unsure, savedRaw: saved, known } };
+			},
+			dirty: () => !!running || raw(o.read()) !== saved,
+		};
+	}
+
 	root.GCNotesState = {
 		COLORS, SOURCE_TONE, refusedRows, refusedWhy, dayText, longDate, whenText, offers, calendarName, clockText, taskMarks, yesterdayCard, sectionsWithout, moveChoices, askedIds,
 		shopNav, shopList, shopItems, shopWith, shopChoice, shopBelongs, allTickedText, quickAttach,
@@ -934,6 +1010,6 @@
 		placeSummary, distText, searchState, nearOptions, nearArg, placeChoiceArg, profileArg, placeChoiceText, placeSub, placeHint, quickPlace, sourceChip, metaLine, sectionTitle, quickCtx, quickParse, quickChips, quickBody,
 		repeatOptions, openTarget, errText, vaultLocked, noteTitle, notebookName, isoDay, formatBytes, importText, groupKey, localInput,
 		eventsOn, eventWhy, eventBlocked, eventAsk, eventDraft, eventBody, reminderText, reminderChoices, eventChips, isEvent, eventMeta, eventWhen,
-		calendarSub, calendarDefault, calendarChoice, eventPrefill,
+		calendarSub, calendarDefault, calendarChoice, eventPrefill, noteSaver,
 	};
 })(typeof self !== 'undefined' ? self : this);
