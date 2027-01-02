@@ -19,6 +19,7 @@ on:
       - scripts/**
       - drive-sync/**
       - rdp-host/**
+      - resources/notausgang/**
       - src/main/**
       - test/e2e/real-update.js
       - test/e2e/*.ps1
@@ -32,7 +33,7 @@ jobs:
   update:
     name: Real update (released → A → B)
     runs-on: windows-latest
-    timeout-minutes: 25 # the builds, and at most 12 minutes of real-update.js (it ends by itself and says where it was)
+    timeout-minutes: 35 # the builds, and at most 20 minutes of real-update.js (it ends by itself and says where it was)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

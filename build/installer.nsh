@@ -387,8 +387,39 @@
 ; ======================================================================
 !define GC_DRIVE_SYNC_EXE "$INSTDIR\resources\drive-sync\gc-drive-sync.exe"
 
+; ======================================================================
+; Wer hier installiert oder deinstalliert: Die App wird dabei beendet. Was neben ihr laeuft, solange der Kill-Switch sperrt
+; (resources/notausgang/internet-freigeben.ps1), startet sie dann nicht neu, sondern wartet, bis dieser Prozess zu Ende ist.
+; Nummer und Startzeit, weil Windows die Nummer spaeter wieder vergibt. Am Ende der Installation geht der Wert weg.
+; ======================================================================
+!define GC_EXIT_KEY "Software\GateControl Pro Notausgang"
+!macro GC_NOTE_INSTALLER
+  Push $0
+  Push $1
+  System::Call 'kernel32::GetCurrentProcessId() i.r0'
+  System::Call 'kernel32::GetProcessTimes(p -1, *l .r1, *l, *l, *l)'
+  WriteRegStr HKLM "${GC_EXIT_KEY}" "Installer" "$0 $1"
+  Pop $1
+  Pop $0
+!macroend
+
+!macro customHeader
+  Function .onInstSuccess
+    DeleteRegKey HKLM "${GC_EXIT_KEY}"
+  FunctionEnd
+  Function .onGUIEnd
+    DeleteRegKey HKLM "${GC_EXIT_KEY}"
+  FunctionEnd
+!macroend
+
+!macro customInit
+  !insertmacro GC_NOTE_INSTALLER
+!macroend
+
 !macro customUnInit
+  ; Bei einem Update laeuft sie im Installer, und der steht dort schon
   ${IfNot} ${isUpdated}
+    !insertmacro GC_NOTE_INSTALLER
     ${If} ${FileExists} "${GC_DRIVE_SYNC_EXE}"
       Push $0
       Push $1
@@ -429,6 +460,8 @@
 !define GC_VAULT_DIR "GateControl Pro Tresor"
 ; Geoeffnete Kopien, wenn die App unter einem anderen Windows-Konto lief, ebenso
 !define GC_OPENED_DIR "GateControl Pro Dateien"
+; Der Notausgang aus dem Kill-Switch (src/main/block-exit.js), dazu sein Eintrag im Startmenue
+!define GC_EXIT_DIR "GateControl Pro Notausgang"
 
 !macro GC_REMOVE_OWN_FOLDERS NAME CONTENT
   Push $0
@@ -548,6 +581,13 @@
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_UPDATE_DIR}" "foreach ($$f in $$d.GetFiles()) { if ('.exe','.part' -contains $$f.Extension) { try { $$f.Delete() } catch { } } }"
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_VAULT_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
     !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_OPENED_DIR}" "foreach ($$f in $$d.GetDirectories('S-1-*')) { if (-not ([int]$$f.Attributes -band 1024)) { try { $$f.Delete($$true) } catch { } } }"
+
+    ; Erst jetzt, die Sperre ist schon aufgehoben: der Notausgang und sein Eintrag im Startmenue
+    !insertmacro GC_REMOVE_OWN_FOLDERS "${GC_EXIT_DIR}" "foreach ($$f in 'internet-freigeben.ps1','freigegeben.txt','fehler.txt') { [IO.File]::Delete($$d.FullName+'\'+$$f) }; foreach ($$f in $$d.GetFiles('an-*.txt')) { $$f.Delete() }"
+    SetShellVarContext all
+    Delete "$SMPROGRAMS\GateControl Pro - Internet freigeben.lnk"
+    Delete "$SMPROGRAMS\GateControl Pro - Unblock internet.lnk"
+    DeleteRegKey HKLM "${GC_EXIT_KEY}"
 
     ; URL-Protokoll der Knoepfe in Windows-Benachrichtigungen. Die App
     ; registriert es selbst (setAsDefaultProtocolClient, HKCU); bei einem

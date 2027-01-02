@@ -498,6 +498,7 @@ body:not([data-conn="connected"]) .show-connected { display: none !important; }
 .scrim { position: fixed; inset: var(--titlebar-h) 0 0 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 24px; }
 .dialog { width: 480px; max-width: 100%; padding: 24px; box-shadow: var(--shadow); }
 .dlg-view { display: none; flex-direction: column; gap: 16px; }
+.crash-box { display: flex; flex-direction: column; gap: 16px; }
 .dlg-view.active { display: flex; }
 .dlg-title { font-size: 22px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
 .dlg-head { display: flex; align-items: center; gap: 12px; }

@@ -46,7 +46,7 @@ describe('main.js kill-switch wiring', () => {
   it('the opened copies of vault files: a folder of their own, gone also when Windows ends the session', () => {
     assert.equal(main.match(/^ {4}vaultDir,$/gm).length, 2, 'Drive and Notizen');
     assert.match(main, /const vaultDir = process\.platform === 'win32' \?/);
-    assert.match(main, /mainWindow\.on\('session-end', \(\) => stopVaultCopies\(\)\)/);
+    assert.match(main, /mainWindow\.on\('session-end', \(\) => \{ store\.set\('endedWithWindows', true\); stopVaultCopies\(\); \}\)/);
     // said only once, as soon as Notizen has started
     assert.ok(main.indexOf("notes?.on('oldCopies'") > 0 && main.indexOf("notes?.on('oldCopies'") < main.indexOf('notes?.start()'));
     assert.match(main, /function stopVaultCopies\(\) \{\s*for \(const service of \[drive, notes\]\) try \{ service\?\.stop\(\)/);

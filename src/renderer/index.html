@@ -594,7 +594,7 @@
 						<h2 class="h-sub" data-i18n="settings.security">Sicherheit</h2>
 						<section class="card set-list">
 							<div class="set-row" id="killswitch-row">
-								<div class="grow"><div class="set-row-title" data-i18n="killswitch.label">Kill-Switch</div><div class="set-row-desc" data-i18n="killswitch.desc">Blockiert Traffic ohne VPN</div></div>
+								<div class="grow"><div class="set-row-title" data-i18n="killswitch.label">Kill-Switch</div><div class="set-row-desc" data-i18n="killswitch.desc">Blockiert Traffic ohne VPN</div><div class="set-row-desc" id="killswitch-exit" data-i18n="ui.killswitch.exit"></div></div>
 								<button class="sw" id="killswitch-toggle" type="button" role="switch" aria-checked="false" data-i18n-aria-label="killswitch.label" aria-label="Kill-Switch"><span></span></button>
 							</div>
 							<!-- Fernzugriff stage 7: Windows Home has no Remote Desktop — "Bildschirm teilen" instead -->
@@ -941,6 +941,23 @@
 					<div class="dlg-actions">
 						<button class="btn btn-ghost" id="ssh-kill-cancel" type="button" data-i18n="remoteTerm.killCancel">Abbrechen</button>
 						<button class="btn btn-danger" id="ssh-kill-ok" type="button"></button>
+					</div>
+				</div>
+			</div>
+
+			<!-- ═════════ Nach einem Absturz: Der Kill-Switch sperrt noch, das VPN steht nicht ═════════ -->
+			<div class="scrim" id="crash-dialog" hidden>
+				<div class="card dialog" role="alertdialog" aria-modal="true" aria-labelledby="crash-title" aria-describedby="crash-text">
+					<div class="crash-box">
+						<div class="warn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></div>
+						<h2 class="disp dlg-title" id="crash-title" data-i18n="ui.crash.title">Der Kill-Switch sperrt das Internet</h2>
+						<p class="desc" id="crash-text" data-i18n="ui.crash.text"></p>
+						<p class="muted" data-i18n="ui.crash.after"></p>
+						<p class="muted" id="crash-required" data-i18n="ui.crash.required" hidden></p>
+						<div class="dlg-actions">
+							<button class="btn btn-sec" id="crash-free" type="button" data-i18n="ui.crash.free">Internet freigeben</button>
+							<button class="btn btn-pri" id="crash-keep" type="button" data-i18n="ui.crash.keep">Gesperrt lassen</button>
+						</div>
 					</div>
 				</div>
 			</div>

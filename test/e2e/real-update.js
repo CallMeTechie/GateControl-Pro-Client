@@ -13,6 +13,8 @@
 //      with its window and without the VPN, as A was
 //   3. the installer of B by hand → its last page waits for the person
 //   4. an update after which Windows refuses to start the app → the last page is there again, and its button starts it
+//   5. the kill switch blocks and the app is ended from outside: it comes back once, the second time the question of Windows'
+//      PowerShell unblocks; then uninstalled while it blocks and nothing of it runs: nothing is left, and the internet is free
 //
 // The window is driven through Chromium's own debugging port. Two things differ from a release, both only in the test builds: the public
 // key, and the fuse that lets NODE_EXTRA_CA_CERTS name the certificate of the test server.
@@ -273,8 +275,85 @@ async function run() {
   }
   await arrived(B, [], { page: true, updated: true });
   await endApp();
+
+  if (PRODUCT === 'pro') await crash();
   await mock.close();
   say('done');
+}
+
+/** The kill switch, for real: the firewall of this machine. What the machine needs itself is let through by a rule of its own. */
+async function crash() {
+  const ps5 = (script) => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'psmodulepath'));
+    return execFileSync(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`], { encoding: 'utf8', timeout: 90000, env }).trim();
+  };
+  const exit = require('../support/exit-window')(ps5);
+  const blocked = () => ps5("@(Get-NetFirewallProfile -PolicyStore PersistentStore | Where-Object DefaultOutboundAction -eq 'Block').Count") === '3';
+  const rules = () => Number(ps5("@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like 'GateControl_Pro_KS_*').Count"));
+  const beside = () => Number(ps5("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' }).Count"));
+  const folder = path.join(process.env.ProgramFiles, 'GateControl Pro Notausgang');
+  const menu = path.join(process.env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  const entries = () => fs.readdirSync(menu).filter((n) => /^GateControl Pro - .*\.lnk$/.test(n));
+  const end = (p) => execFileSync('taskkill', ['/f', '/pid', String(p.pid)]);
+  ps5("New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-test keep' -Direction Outbound -Action Allow -Protocol Any | Out-Null");
+  try {
+    let { page, browser } = await open();
+    const shuts = async () => {
+      await page.evaluate(() => window.gatecontrol.tunnel.connect().catch(() => {})); // nobody answers, but the configuration is there then
+      await page.evaluate(() => window.gatecontrol.killSwitch.toggle(true));
+      await until('the kill switch blocks', () => blocked() && rules() > 0, 90000);
+      await until('something runs beside the app', () => beside() === 1, 30000);
+    };
+    await shuts();
+    must(entries().length === 1, `in the start menu: ${entries().join(', ')}`);
+    const rights = ps('(Get-Acl -LiteralPath $env:GC_FILE).Sddl', { GC_FILE: path.join(folder, 'internet-freigeben.ps1') });
+    must(!/\(A;[^)]*;(FA|0x1f01ff|0x1301bf|FW|GA|GW);;;(BU|WD|AU|IU)\)/.test(rights), `only administrators can change the script: ${rights}`);
+
+    must(ps("Test-Path 'HKLM:\\SOFTWARE\\GateControl Pro Notausgang'") === 'False', 'no installer is noted any more');
+
+    const first = mains();
+    must(first.length === 1, `${first.length} runs`);
+    await browser.close().catch(() => {});
+    end(first[0]);
+    const back = await until('the app comes back by itself', () => { const m = mains(); return m.length === 1 && idOf(m[0]) !== idOf(first[0]) && m[0]; }, 90000);
+    must(back.line.includes('--after-crash'), back.line);
+    must(blocked(), 'it blocked all the time');
+    await until('it says so in its window', visible, 90000);
+    must(blocked() && mains().length === 1, 'it still blocks, one runs');
+    await until('something runs beside it again', () => beside() >= 1, 30000);
+    await sleep(5000);
+
+    end(back);
+    const w = await exit.window('', 90000);
+    must(!!w && !w.off, `the second time it asks: ${w && w.text.join(' / ')}`);
+    must(mains().length === 0, 'and does not start it again');
+    exit.click(0);
+    await until('the internet is free', () => !blocked() && rules() === 0, 60000);
+    must(!!await exit.window('free again', 30000) || !!await exit.window('wieder frei', 1000), 'and it says so');
+    exit.click(0);
+
+    // the app is opened again: it does not block before the VPN stands; turned on again it does
+    ({ page, browser } = await open());
+    await sleep(15000);
+    must(!blocked(), 'opened again: free until the VPN stands');
+    await page.evaluate(() => window.gatecontrol.killSwitch.toggle(false));
+    must(entries().length === 0, 'off: nothing in the start menu');
+    await shuts();
+    await browser.close().catch(() => {});
+
+    // everything of it is ended, and it blocks: now it is uninstalled
+    ps5("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
+    for (const p of mains()) end(p);
+    await until('nothing of it runs', () => processes().length === 0, 30000);
+    must(blocked() && rules() > 0 && entries().length === 1, 'nothing runs, and it blocks');
+    await needDesktop();
+    execFileSync(path.join(DIR, `Uninstall ${pkg.build.productName}.exe`), ['/S'], { timeout: 120000 });
+    await until('it is uninstalled', () => !fs.existsSync(EXE) && installers().length === 0, 120000);
+    must(!blocked() && rules() === 0, 'the internet is free, no rule of the kill switch is left');
+    must(!fs.existsSync(folder) && entries().length === 0, 'its folder and the entry in the start menu are gone');
+  } finally {
+    ps5("Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq 'gc-test keep' | Remove-NetFirewallRule; Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction Allow");
+  }
 }
 
 function log() {
@@ -295,7 +374,7 @@ function report() {
 }
 
 /** Says what there is to see, then the end – before the job is stopped from outside, which would say nothing. */
-const LIMIT_MS = 12 * 60000;
+const LIMIT_MS = 20 * 60000;
 function ended(err) {
   console.error(err);
   report();
