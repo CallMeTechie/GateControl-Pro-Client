@@ -943,6 +943,8 @@
 		let unsure = o.unsure || []; // sent, no answer: it may be there
 		let running = null;
 		let timer = null;
+		// nothing to send: the text is the saved one — and no request is open in doubt (its text may be at the server now)
+		const clean = (v) => raw(v) === saved && !unsure.length;
 		let left = false;
 		let dead = false;
 		const FINAL = ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked', 'stopped']; // a second try ends the same way
@@ -958,7 +960,7 @@
 				const x = await Promise.resolve(o.look()).catch(() => null);
 				if (x && (kept(x) === known || unsure.includes(kept(x)))) { rev = x.rev; r = await ask(v); }
 			}
-			if (good(r)) { rev = r.note.rev; saved = raw(v); known = kept(v); unsure = []; } else if (!r || !['conflict', 'stopped'].includes(r.code)) unsure.push(kept(v));
+			if (good(r)) { rev = r.note.rev; saved = raw(v); known = kept(v); unsure = []; } else if (!(r && FINAL.includes(r.code))) unsure.push(kept(v));
 			return r;
 		};
 		const free = async () => { while (running) await running; };
@@ -970,11 +972,11 @@
 				await free();
 				if (left) break; // (cancelled or left while this one waited)
 				const v = o.read();
-				if (raw(v) === saved) break;
+				if (clean(v)) { state('saved'); o.said(null); break; }
 				state('saving');
 				running = send(v).finally(() => { running = null; });
 				r = await running;
-				state(!good(r) ? 'unsaved' : raw(o.read()) === saved ? 'saved' : 'saving');
+				state(!good(r) ? 'unsaved' : clean(o.read()) ? 'saved' : 'saving');
 				o.said(good(r) ? null : r);
 				if (good(r)) o.done(r.note);
 				else if (!left && !(r && FINAL.includes(r.code))) later(5000);
@@ -987,7 +989,7 @@
 		const later = (ms = 2500) => { o.clearTimeout(timer); if (!left) timer = o.setTimeout(() => save(false), ms); };
 		return {
 			save,
-			later: () => { later(); if (last !== 'unsaved') state(raw(o.read()) === saved && !running ? 'saved' : 'saving'); },
+			later: () => { later(); if (last !== 'unsaved') state(clean(o.read()) && !running ? 'saved' : 'saving'); },
 			/** Left for good, nothing more is saved (waits for the request under way). */
 			drop: () => { left = true; o.clearTimeout(timer); return free(); },
 			/** Another login: nothing of this goes out any more, whatever still waits. */
@@ -998,13 +1000,13 @@
 				o.clearTimeout(timer);
 				const v = o.read();
 				await free();
-				if (raw(v) === saved) return null;
+				if (clean(v)) return null;
 				running = send(v).finally(() => { running = null; });
 				const r = await running;
 				if (good(r)) { o.done(r.note); return null; }
 				return { answer: r, draft: { ...v, rev, unsure, savedRaw: saved, known } };
 			},
-			dirty: () => !!running || raw(o.read()) !== saved,
+			dirty: () => !!running || !clean(o.read()),
 		};
 	}
 

@@ -806,6 +806,22 @@ describe('notes-state: what is typed into a note reaches the server', () => {
     assert.deepEqual([x.srv.body, x.n], ['A', 1]);
   });
 
+  it('typed back to the text of before after an answer was lost: the server gets it too', async () => {
+    const x = rig((n) => (n === 1 ? 'lost' : null));
+    x.type('Bitte nicht speichern');
+    await tick(40);
+    assert.equal(x.srv.body, 'Bitte nicht speichern');
+    x.type('Anfang');
+    await tick(120);
+    assert.deepEqual([x.srv.body, x.saver.dirty(), x.said.at(-1)], ['Anfang', false, null]);
+    const y = rig((n) => (n === 1 ? 'lost' : null));
+    y.type('Bitte nicht speichern');
+    await tick(40);
+    y.typed = { title: 'Eins', body: 'Anfang' };
+    assert.equal(await y.saver.leave(), null);
+    assert.equal(y.srv.body, 'Anfang');
+  });
+
   it('"Fertig": until nothing typed is left', async () => {
     const x = rig(async (n) => { if (n === 1) { x.typed = { title: 'Eins', body: 'mehr' }; await tick(10); } });
     x.typed = { title: 'Eins', body: 'A' };

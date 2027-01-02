@@ -2177,7 +2177,8 @@
 			const p = e.leave().then((x) => {
 				if (!x) return;
 				const why = x.answer && x.answer.code === 'conflict' ? t('notes.err.conflict') : NS.errText(x.answer, t);
-				const gone = S.logins !== logins || (vault && (locking || S.locks !== locks));
+				// (a note that is gone by now opens no more: no draft nobody can reach)
+				const gone = S.logins !== logins || (vault && (locking || S.locks !== locks)) || (x.answer && x.answer.code === 'not_found');
 				if (!gone) S.drafts.set(id, { ...x.draft, vault, user: S.me ? S.me.user.id : null });
 				if (S.logins === logins) toast(t(gone ? 'notes.noteLost' : 'notes.noteDraft', { why }), 'error');
 			}).finally(() => { S.savers.delete(e); if (S.leaving.get(id) === p) S.leaving.delete(id); });
