@@ -98,3 +98,59 @@ test('refused changes: said on every page, looked at, sent again or thrown away'
   await expect(banner).toHaveCount(0);
   expect((await page.evaluate(() => window.gatecontrol.notes.refused())).count).toBe(0);
 });
+
+test('only what was shown is thrown away: something new while it asks, and another person while the window is open', async ({ launchApp, mock }) => {
+  const F = require(path.join(core(), 'test', 'fixtures', 'notes-server.js'));
+  const n = await mock.setNotes({ features: [...F.FEATURES, ...F.STAGE1, ...F.STAGE2] });
+  n.srv.addShopList({ id: LIST, name: 'Einkauf', items: [{ text: 'Milch' }] });
+  const { page } = await launchApp();
+  await setupWithApiKey(page, mock);
+  await page.evaluate(() => window.gatecontrol.locale.set('de'));
+  await page.locator('#nav-notizen').click();
+  const hub = page.locator('#page-notizen');
+  await expect(hub.locator('.nz-sec').first()).toBeVisible();
+  n.srv.state.fail['POST shopping/ops'] = { status: 400, code: 'invalid' };
+  const add = (...texts) => page.evaluate(async ([list, all]) => { for (const text of all) await window.gatecontrol.notes.shoppingOps([{ op: 'item_add', listId: list, text }]); }, [LIST, texts]);
+  const kept = () => page.evaluate(async () => (await window.gatecontrol.notes.refused()).shop.map((x) => x.op.text));
+  const banner = hub.locator('.nz-refused');
+  const windows = page.locator('.nz-dlg');
+  const rows = page.locator('.nz-refused-row b');
+
+  await add('Brot', 'Salz');
+  await banner.locator('[data-act="view"]').click();
+  await page.locator('[data-act="drop"]').click();
+  await expect(windows).toHaveCount(2);
+  await add('Tee');
+  await expect(windows).toHaveCount(1); // the question was about two
+  await expect(rows).toHaveText(['Brot', 'Salz', 'Tee']);
+  await windows.locator('[data-act="drop-one"]').nth(1).click();
+  await add('Zucker');
+  await expect(windows).toHaveCount(2); // the question about one of them stays
+  await page.locator('[data-act="drop-yes"]').click();
+  await expect(rows).toHaveText(['Brot', 'Tee', 'Zucker']);
+
+  // the same access now belongs to somebody else
+  await page.locator('[data-act="drop"]').click();
+  const max = n.srv.state.user;
+  n.srv.state.user = { ...max, id: 99, name: 'Anna Muster' };
+  await page.evaluate(() => window.gatecontrol.notes.me({ refresh: true }));
+  await expect(windows).toHaveCount(0);
+  await expect(banner).toHaveCount(0);
+  await add('Kaffee');
+  await expect(banner).toContainText('1 Änderung');
+  await banner.locator('[data-act="view"]').click();
+  await expect(rows).toHaveText(['Kaffee']);
+  n.srv.state.user = max;
+  await page.evaluate(() => window.gatecontrol.notes.me({ refresh: true }));
+  await expect(windows).toHaveCount(0);
+  await expect(banner).toContainText('3 Änderungen');
+
+  await banner.locator('[data-act="view"]').click();
+  await page.locator('[data-act="drop"]').click();
+  await page.locator('[data-act="drop-yes"]').click();
+  await expect(windows).toHaveCount(0);
+  expect(await kept()).toEqual([]);
+  n.srv.state.user = { ...max, id: 99, name: 'Anna Muster' };
+  await page.evaluate(() => window.gatecontrol.notes.me({ refresh: true }));
+  expect(await kept()).toEqual(['Kaffee']);
+});
