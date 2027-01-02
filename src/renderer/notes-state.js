@@ -955,10 +955,13 @@
 		});
 		const send = async (v) => {
 			let r = await ask(v);
-			if (r && r.code === 'conflict') {
+			for (let i = 0; i < 3 && r && r.code === 'conflict'; i++) {
 				// the text there is the one we know (only pinned, coloured, moved …), or our own whose answer was lost
 				const x = await Promise.resolve(o.look()).catch(() => null);
-				if (x && (kept(x) === known || unsure.includes(kept(x)))) { rev = x.rev; r = await ask(v); }
+				if (!x) return { ok: false, code: 'network' }; // (not to be looked at just now: no word of somebody else, tried again)
+				if (kept(x) !== known && !unsure.includes(kept(x))) break;
+				rev = x.rev;
+				r = await ask(v);
 			}
 			if (good(r)) { rev = r.note.rev; saved = raw(v); known = kept(v); unsure = []; } else if (!(r && FINAL.includes(r.code))) unsure.push(kept(v));
 			return r;
@@ -969,7 +972,7 @@
 			o.clearTimeout(timer);
 			let r = null;
 			do {
-				await free();
+				while (running) await running; // (right here: two that waited never go out together)
 				if (left) break; // (cancelled or left while this one waited)
 				const v = o.read();
 				if (clean(v)) { state('saved'); o.said(null); break; }
@@ -978,8 +981,10 @@
 				r = await running;
 				state(!good(r) ? 'unsaved' : clean(o.read()) ? 'saved' : 'saving');
 				o.said(good(r) ? null : r);
-				if (good(r)) o.done(r.note);
-				else if (!left && !(r && FINAL.includes(r.code))) later(5000);
+				if (good(r)) {
+					o.done(r.note);
+					if (!all && !clean(o.read())) later(); // (typed on meanwhile)
+				} else if (!left && !(r && FINAL.includes(r.code))) later(5000);
 			} while (all && good(r));
 			return r;
 		};
@@ -999,7 +1004,7 @@
 				left = true;
 				o.clearTimeout(timer);
 				const v = o.read();
-				await free();
+				while (running) await running;
 				if (clean(v)) return null;
 				running = send(v).finally(() => { running = null; });
 				const r = await running;
