@@ -271,10 +271,11 @@ async function updateRefused() {
   const refuse = (on) => ps("Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' ValidateAdminCodeSignatures $env:GC_ON -Type DWord", { GC_ON: on ? '1' : '0' });
   for (let n = 1; ; n++) {
     await needDesktop();
+    const before = mains().map(idOf); // one may still run: the installer ends it
     asPerson(installerOf('dist-b'), '--updated');
     await until('the installer runs', () => installers().length > 0, 30000);
     refuse(true); // no rights for programs that are not signed for Windows: the app is one of them
-    const seen = await until('the installer shows its last page', () => { const t = installerButton(); return mains().length ? { runs: true } : t && /finish|fertig/i.test(t) && { button: t }; }, 180000);
+    const seen = await until('the installer shows its last page', () => { const t = installerButton(); return mains().some((p) => !before.includes(idOf(p))) ? { runs: true } : t && /finish|fertig/i.test(t) && { button: t }; }, 180000);
     refuse(false);
     if (seen.button) { must(mains().length === 0, `the app was not started, „${seen.button}“ is there again`); return; }
     // Without an Explorer the installer starts the app itself, with its own rights (StdUtils, „fallback“): Windows asks nobody
