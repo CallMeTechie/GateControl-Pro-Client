@@ -5424,6 +5424,8 @@
     }
   },
   "notes": {
+    "noteDraft": "Die Notiz wurde nicht gespeichert: {{ why }} Öffne sie noch einmal, dein Text ist noch da.",
+    "noteLost": "Die letzte Änderung an der Notiz wurde nicht gespeichert: {{ why }}",
     "refused": {
       "one": "1 Änderung wurde nicht angenommen",
       "many": "{{n}} Änderungen wurden nicht angenommen",

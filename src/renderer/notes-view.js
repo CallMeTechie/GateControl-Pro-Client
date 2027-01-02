@@ -150,7 +150,7 @@
 
 		const S = {
 			status: null, shown: false, me: null, area: 'private', nav: null, people: [], view: { kind: 'smart', id: 'myday' }, data: null,
-			detail: null, detailData: null, editing: false, folded: {}, seq: 0, dseq: 0, dirty: true, quickText: '',
+			detail: null, detailData: null, editing: false, editor: null, leaving: new Map(), drafts: new Map(), folded: {}, seq: 0, dseq: 0, dirty: true, quickText: '',
 			ds: null, dsEvent: null, images: new Map(),
 			refused: null, // { count, shop, events }: changes the server did not take, kept until the person decides
 			shop: null,   // plugin 1.4.0: { lists, items, pending, stale } — the shopping lists as the main process holds them
@@ -324,6 +324,8 @@
 			const d = S.detail;
 			if (!d) { renderDetail(); return; }
 			const seq = ++S.dseq;
+			// just left with something typed: shown again once that is saved (or kept as a draft)
+			if (d.type === 'note' && S.leaving.has(d.id)) { await S.leaving.get(d.id); if (seq !== S.dseq) return; }
 			const r = await Promise.resolve(d.type === 'task' ? api.task(d.id) : d.type === 'source' ? api.item(d.id) : api.note(d.id)).catch(() => null);
 			if (seq !== S.dseq) return;
 			if (!ok(r)) {
@@ -377,6 +379,7 @@
 		}
 
 		function go(view) {
+			leaveEditor();
 			S.view = view;
 			S.detail = null;
 			S.detailData = null;
@@ -1296,6 +1299,7 @@
 
 		// ── details ──────────────────────────────────────────
 		function openDetail(x) {
+			leaveEditor();
 			S.detail = { uid: x.uid, type: x.type, id: x.id };
 			S.detailData = null;
 			S.editing = false;
@@ -1306,6 +1310,7 @@
 		}
 
 		function openNote(id, edit = false) {
+			leaveEditor();
 			S.detail = { uid: `n:${id}`, type: 'note', id };
 			S.detailData = null;
 			S.editing = !!edit;
@@ -1316,6 +1321,7 @@
 		}
 
 		function closeDetail() {
+			leaveEditor();
 			S.detail = null;
 			S.detailData = null;
 			S.editing = false;
@@ -2103,6 +2109,9 @@
 				return box;
 			}
 			box.appendChild(el('div', { class: 'nz-crumb', text: `${n.encrypted ? '🔒 ' : ''}${nb ? NS.notebookName(nb, t) : ''} · ${t('notes.saved')}` }));
+			// typed here and not saved yet (by this person: the login may be another one now)
+			if (S.drafts.has(n.id) && S.me && S.drafts.get(n.id).user !== S.me.user.id) S.drafts.delete(n.id);
+			if (S.drafts.has(n.id)) S.editing = true;
 			if (S.editing) { box.appendChild(noteEditor(n, vaultId)); return box; }
 			box.appendChild(el('h2', { class: 'nz-note-h', text: n.title || t('notes.untitled') }));
 			const ctx = {
@@ -2153,6 +2162,23 @@
 			return box;
 		}
 
+		/** The note being edited is left: what is typed is saved; if that fails it is said, and the text stays as a draft. */
+		function leaveEditor() {
+			const e = S.editor;
+			S.editor = null;
+			if (!e) return;
+			const { id, vault } = e.note;
+			const p = e.leave().then((x) => {
+				if (!x) return;
+				const why = x.answer && x.answer.code === 'conflict' ? t('notes.err.conflict') : NS.errText(x.answer, t);
+				// (a Tresor that is locked by now: its text does not stay here)
+				const lost = vault && x.answer && x.answer.code === 'vault_locked';
+				if (!lost) S.drafts.set(id, { ...x.draft, vault, user: S.me ? S.me.user.id : null });
+				toast(t(lost ? 'notes.noteLost' : 'notes.noteDraft', { why }), 'error');
+			}).finally(() => { if (S.leaving.get(id) === p) S.leaving.delete(id); });
+			S.leaving.set(id, p);
+		}
+
 		/** The editor: title, the toolbar (Markdown), the text; saved after a pause, "Fertig" or Strg+S. */
 		function noteEditor(n, vaultId) {
 			const wrap = el('div', { class: 'nz-editor-wrap' });
@@ -2160,9 +2186,21 @@
 			const ta = el('textarea', { class: 'inp nz-editor', spellcheck: 'true', placeholder: t('notes.textPh'), 'aria-label': t('notes.text') });
 			ta.value = n.body || '';
 			const err = el('p', { class: 'nz-err', role: 'alert' });
-			let rev = n.rev;
-			let timer = null;
-			let dirty = false;
+			const draft = S.drafts.get(n.id) || null;
+			S.drafts.delete(n.id);
+			if (draft) { title.value = draft.title; ta.value = draft.body; }
+			const saver = NS.noteSaver({
+				rev: draft ? draft.rev : n.rev, saved: n, savedRaw: draft ? draft.savedRaw : null, unsure: draft ? draft.unsure : null,
+				read: () => ({ title: title.value, body: ta.value }),
+				send: (v) => api.updateNote(n.id, v),
+				look: async () => { const r = await api.note(n.id); return ok(r) && r.note && !r.note.locked ? r.note : null; },
+				said: (r) => { err.textContent = !r ? '' : r.code === 'conflict' ? t('notes.err.noteConflict') : NS.errText(r, t); },
+				done: () => soon(),
+				setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (x) => clearTimeout(x),
+			});
+			saver.note = { id: n.id, vault: !!n.encrypted };
+			S.editor = saver;
+			if (draft) saver.later();
 			const apply = (st) => {
 				ta.value = st.value;
 				ta.focus();
@@ -2192,29 +2230,22 @@
 					if (r.attachments.length) apply(st);
 				}, icon('image', 16)),
 			]);
-			const save = async (close) => {
-				clearTimeout(timer);
-				const patch = { title: title.value, body: ta.value };
-				if (!n.encrypted) patch.rev = rev;
-				const r = await api.updateNote(n.id, patch);
-				if (!ok(r)) { err.textContent = r && r.code === 'conflict' ? t('notes.err.noteConflict') : NS.errText(r, t); return false; }
-				rev = r.note.rev;
-				dirty = false;
-				err.textContent = '';
-				if (close) { S.editing = false; S.detailData = { ok: true, note: r.note }; renderDetail(); }
-				soon();
-				return true;
+			const finish = async () => {
+				const r = await saver.save(true);
+				if ((r && !ok(r)) || S.editor !== saver) return;
+				S.editor = null;
+				S.editing = false;
+				reloadDetail();
 			};
-			const later = () => { dirty = true; clearTimeout(timer); timer = setTimeout(() => save(false), 2500); };
-			ta.addEventListener('input', later);
-			title.addEventListener('input', later);
-			const keys = (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); save(true); } };
+			ta.addEventListener('input', saver.later);
+			title.addEventListener('input', saver.later);
+			const keys = (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); finish(); } };
 			ta.addEventListener('keydown', keys);
 			title.addEventListener('keydown', keys);
 			wrap.append(title, tools, ta, el('p', { class: 'hint', text: t('notes.mdHint') }), err,
 				el('div', { class: 'dlg-actions' }, [
-					btn(t('notes.cancel'), async () => { clearTimeout(timer); if (dirty) await save(false); S.editing = false; reloadDetail(); }, 'btn-ghost'),
-					btn(t('notes.done'), () => save(true), 'btn-pri', 'check', { 'data-act': 'done' }),
+					btn(t('notes.cancel'), async () => { if (draft) { S.editor = null; await saver.drop(); } else leaveEditor(); S.editing = false; reloadDetail(); }, 'btn-ghost'),
+					btn(t('notes.done'), finish, 'btn-pri', 'check', { 'data-act': 'done' }),
 				]));
 			setTimeout(() => (n.title ? ta : title).focus(), 0);
 			return wrap;
@@ -2825,6 +2856,7 @@
 			api.onVaultLock((e) => {
 				if (!e || !e.locked) return;
 				forgetImages();
+				for (const [id, x] of S.drafts) if (x.vault) S.drafts.delete(id);
 				// a Tresor note leaves the screen with the lock
 				if (S.detail && S.detail.type === 'note' && S.detailData && S.detailData.note && S.detailData.note.encrypted) closeDetail();
 				if (!S.shown) { S.dirty = true; return; }
