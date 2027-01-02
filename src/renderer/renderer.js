@@ -4528,6 +4528,8 @@ dnsView = dnsProtectApi && window.GCDnsView && $('#dns-protect') && $('#dns-prot
 dnsPages = dnsProtectApi && window.GCDnsPages && $('#dns-pages')
 	? window.GCDnsPages.mount({ host: $('#dns-pages'), api: dnsProtectApi, t, state: window.GCDnsState, title: 'h-card', getLocale: () => window.gatecontrol.i18n.getLocale() })
 	: null;
+// the app may start on another page
+if (currentPage !== 'status') { dnsView?.hide(); dnsPages?.hide(); }
 
 // the unread count also while the page is not shown (a new mail, read elsewhere)
 mailApi?.onChanged?.(() => {
