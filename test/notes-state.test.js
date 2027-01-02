@@ -771,6 +771,30 @@ describe('notes-state: what is typed into a note reaches the server', () => {
     assert.equal(y.n, 1, 'nothing more by itself');
   });
 
+  it('pinned or coloured meanwhile, here or elsewhere: no conflict, the text there is the known one', async () => {
+    const x = rig();
+    x.srv.rev = 5;
+    x.type('Weiter');
+    await tick(60);
+    assert.deepEqual([x.srv.body, x.srv.rev, x.said], ['Weiter', 6, [null]]);
+  });
+
+  it('another login: nothing waiting goes out any more; what cannot succeed is not tried for ever', async () => {
+    const x = rig(async (n) => { if (n === 1) await tick(30); });
+    x.type('A');
+    await tick(35);
+    x.typed = { title: 'Eins', body: 'AB' };
+    const left = x.saver.leave();
+    x.saver.stop();
+    assert.equal((await left).answer.code, 'stopped');
+    assert.deepEqual([x.n, x.srv.body], [1, 'A']);
+    let n = 0;
+    const z = NS.noteSaver({ rev: 1, saved: { title: '', body: '' }, read: () => ({ title: '', body: 'x' }), send: async () => { n++; return { ok: false, code: 'not_found' }; }, look: async () => null, said() {}, done() {}, setTimeout: (f, ms) => setTimeout(f, ms / 100), clearTimeout });
+    z.later();
+    await tick(200);
+    assert.equal(n, 1);
+  });
+
   it('"Fertig": until nothing typed is left', async () => {
     const x = rig(async (n) => { if (n === 1) { x.typed = { title: 'Eins', body: 'mehr' }; await tick(10); } });
     x.typed = { title: 'Eins', body: 'A' };

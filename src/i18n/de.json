@@ -5424,6 +5424,10 @@
     }
   },
   "notes": {
+    "discardTitle": "Deinen Text verwerfen?",
+    "discardText": "Er ist noch nicht gespeichert und geht verloren.",
+    "discardNo": "Weiterschreiben",
+    "discardYes": "Verwerfen",
     "noteDraft": "Die Notiz wurde nicht gespeichert: {{ why }} Öffne sie noch einmal, dein Text ist noch da.",
     "noteLost": "Die letzte Änderung an der Notiz wurde nicht gespeichert: {{ why }}",
     "refused": {
