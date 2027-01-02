@@ -109,6 +109,14 @@ test.describe('drive on demand', () => {
     await expect(ask).toHaveCount(0);
     expect((await fake(app)).received.find((m) => m.cmd === 'deletes').decision).toBe('restore');
 
+    // missing when it looked again: what is there and what to choose is said
+    await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.massDelete(3, true));
+    await expect(ask.locator('.dsv-ask-h')).toHaveText(/^3 (Dateien gelöscht, während GateControl nicht lief|files deleted while GateControl was not running)$/);
+    await expect(ask.locator('.dv-p')).toContainText(/(Im Drive ist noch alles da|Everything is still in Drive)/);
+    if (process.env.GC_E2E_SHOTS) await page.screenshot({ path: `${process.env.GC_E2E_SHOTS}/drive-nachfrage-beim-start.png` });
+    await ask.locator('[data-key="od-ask-restore"]').click();
+    await expect(ask).toHaveCount(0);
+
     // Explorer menu "Link teilen …" → the share dialog of the page
     await app.evaluate(() => globalThis.__gcE2E.driveSyncFake.action('share', 11));
     await expect(page.locator('.dv-dlg .dv-share')).toBeVisible();

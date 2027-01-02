@@ -77,10 +77,12 @@ antworten, wenn das Fenster zu ist; ein kleines natives Programm ohne Laufzeit i
   Pro-Client mit `--drive-action <a> --drive-path <p>` (UAC, weil der Pro-Client Administratorrechte braucht;
   läuft er schon, kommt es über Electrons second-instance an). Unter Windows 11 stehen statische Verben unter
   „Weitere Optionen anzeigen“; ins neue Menü kämen sie nur mit Paket-Identität (MSIX). Entfernt beim Abmelden.
-- **Massenlöschung** (Explorer und offline): Löschungen werden gesammelt, bis 2 s Ruhe ist; betreffen sie mehr als 500
+- **Massenlöschung** im Explorer: Löschungen werden gesammelt, bis 2 s Ruhe ist; betreffen sie mehr als 500
   Dateien oder mehr als 20 % (ab 10; ein Ordner zählt mit allen Dateien darunter, innerhalb von 60 s zusammengezählt),
   gehen sie nicht an den Server, sondern warten (Status `massDelete`) auf „Löschen übertragen“ oder „Wiederherstellen“
   (Befehl `deletes`). Weitere Löschungen während der Nachfrage warten mit.
+- **Erst beim vollen Abgleich aufgefallen** (gelöscht, während das Programm nicht lief): Dieselbe Frage kommt schon ab
+  3 Dateien und bei jedem Ordner, in dem etwas lag.
 - **Leere Dateien** (Drive 1.5, nur wenn `me.features` `emptyFiles` nennt): gehen ohne Medium hoch
   (`uploads/commit { size: 0 }`); leere Platzhalter brauchen kein Laden. Ältere Drives: wie bisher ausgelassen.
 - **Schutz vor Erpressungstrojanern** (Drive 1.6 `guard`, `src/core/guard.rs`): Jeder Commit nennt die Entropie der
@@ -108,7 +110,8 @@ antworten, wenn das Fenster zu ist; ein kleines natives Programm ohne Laufzeit i
 - Sperr- und Zwischendateien (`~$…`, `.~lock.…#`, `*.tmp`, `*.crdownload`, `desktop.ini`, `Thumbs.db`).
 - Namen, die Windows nicht kennt (z. B. `CON.txt`) – Fehler `name_unsupported` im Status.
 - Dateien direkt im Sync-Root (außerhalb eines Bereichs) – Fehler `outside_area`.
-- Massenlöschung (> 500 Dateien oder > 20 %), im Explorer oder während das Programm nicht lief: nicht übertragen, bis
+- Massenlöschung (im Explorer > 500 Dateien oder > 20 %; während das Programm nicht lief ab 3 Dateien oder ein Ordner mit
+  Inhalt): nicht übertragen, bis
   die Antwort kommt (siehe oben).
 
 ## Aufbau

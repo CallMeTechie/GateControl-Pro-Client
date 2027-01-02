@@ -1585,6 +1585,11 @@ fn a_real_delete_stays_one() {
         t.fs.user_delete(&t.path(&["Meine Dateien", what]));
         t.e.needs_full = true;
         t.e.sync().unwrap();
+        if what == "Fotos" {
+            assert!(!t.d.get(id).unwrap().deleted, "ein Ordner mit Inhalt: erst fragen");
+            t.e.decide_deletes(true, None).unwrap();
+            t.e.process_local().unwrap();
+        }
         assert!(t.d.get(id).unwrap().deleted, "{what}");
         t.e.sync().unwrap();
         assert!(t.fs.get(&t.path(&["Meine Dateien", what])).is_none(), "{what} kommt nicht wieder");
@@ -2115,4 +2120,54 @@ fn a_new_folder_that_is_there_already_counts_its_files() {
     t.e.process_local().unwrap();
     assert!(!t.d.get(f.id).unwrap().deleted);
     assert_eq!(t.e.shared.held.read().unwrap().as_ref().expect("Nachfrage").files, 15);
+}
+
+/// Was erst beim Nachsehen fehlt, fragt früher als das, was Windows beim Löschen meldet: ab 3 Dateien und bei jedem Ordner,
+/// in dem etwas lag.
+#[test]
+fn what_is_only_noticed_later_is_asked_about_sooner() {
+    // (gelöscht, fragt: erst beim Nachsehen, fragt: gemeldet)
+    for (gone, later, live) in [
+        (vec!["a0", "a1"], false, false),
+        (vec!["a0", "a1", "a2"], true, false),
+        (vec!["Voll"], true, false),
+        (vec!["Leer"], false, false),
+        (vec!["Leer", "a0", "Tief"], true, false),
+    ] {
+        for seen in [false, true] {
+            let mut t = setup();
+            for i in 0..100 {
+                t.d.add_file(t.mine, &format!("a{i}"), b"x");
+            }
+            t.d.add_dir(t.mine, "Leer");
+            let voll = t.d.add_dir(t.mine, "Voll");
+            t.d.add_file(voll.id, "eins", b"x");
+            let tief = t.d.add_dir(t.mine, "Tief");
+            let tiefer = t.d.add_dir(tief.id, "tiefer");
+            t.d.add_file(tiefer.id, "eins", b"x");
+            t.e.sync().unwrap();
+            let ids: Vec<u64> = gone.iter().map(|n| t.d.find(t.mine, n).unwrap().id).collect();
+            for (n, id) in gone.iter().zip(&ids) {
+                let p = t.path(&["Meine Dateien", n]);
+                t.fs.user_delete(&p);
+                if seen {
+                    t.e.note_deleted(*id, p);
+                }
+            }
+            if seen {
+                t.e.process_local().unwrap();
+            } else {
+                t.e.needs_full = true;
+                t.e.sync().unwrap();
+            }
+            let asks = if seen { live } else { later };
+            assert_eq!(t.e.shared.held.read().unwrap().as_ref().map(|h| h.offline), asks.then_some(true), "{gone:?} {seen}");
+            assert!(ids.iter().all(|id| t.d.get(*id).unwrap().deleted != asks), "{gone:?} {seen}");
+            if asks {
+                t.e.decide_deletes(false, None).unwrap();
+                t.e.sync().unwrap();
+                assert!(gone.iter().all(|n| t.fs.get(&t.path(&["Meine Dateien", n])).is_some()) && ids.iter().all(|id| !t.d.get(*id).unwrap().deleted));
+            }
+        }
+    }
 }
