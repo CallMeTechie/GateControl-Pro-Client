@@ -328,6 +328,11 @@ impl FakeDrive {
         self.inner.lock().unwrap().nodes.get(&id).cloned()
     }
 
+    /// Ein Name, den es auf dem Server gibt, hier aber nicht geben kann.
+    pub fn name_as_is(&self, id: u64, name: &str) {
+        self.inner.lock().unwrap().nodes.get_mut(&id).expect("node").name = name.into();
+    }
+
     pub fn live_children(&self, parent: u64) -> Vec<Node> {
         let d = self.inner.lock().unwrap();
         d.nodes.values().filter(|n| n.parent_id == Some(parent) && !n.deleted).cloned().collect()
@@ -635,12 +640,16 @@ type Hydrator = Box<dyn Fn(&Identity) -> Option<Vec<u8>> + Send + Sync>;
 /// Vor jedem Verschieben, mit dem Ziel: → `true`: Es wird kopiert, und das Original bleibt liegen.
 type OnMove = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
+/// Vor dem Anlegen eines Platzhalters: was in diesem Augenblick geschieht; ein Fehler → nicht angelegt.
+type OnCreate = Box<dyn FnMut(&Path) -> io::Result<()> + Send>;
+
 pub struct FakeFs {
     nodes: Mutex<BTreeMap<String, FNode>>,
     hydrator: Mutex<Option<Hydrator>>,
     pub ops: Mutex<Vec<String>>,
     unreadable: Mutex<HashMap<String, usize>>,
     on_move: Mutex<Option<OnMove>>,
+    on_create: Mutex<Option<OnCreate>>,
 }
 
 fn k(p: &Path) -> String {
@@ -663,9 +672,14 @@ impl FakeFs {
             ops: Mutex::new(Vec::new()),
             unreadable: Mutex::new(HashMap::new()),
             on_move: Mutex::new(None),
+            on_create: Mutex::new(None),
         };
         fs.nodes.lock().unwrap().insert(k(root), FNode { name: "root".into(), is_dir: true, data: vec![], size: 0, mtime_ms: 0, ph: None, locked: false });
         fs
+    }
+
+    pub fn set_on_create(&self, f: impl FnMut(&Path) -> io::Result<()> + Send + 'static) {
+        *self.on_create.lock().unwrap() = Some(Box::new(f));
     }
 
     pub fn set_hydrator(&self, f: impl Fn(&Identity) -> Option<Vec<u8>> + Send + Sync + 'static) {
@@ -781,8 +795,11 @@ impl LocalFs for FakeFs {
     }
 
     fn create_placeholder(&self, dir: &Path, name: &str, meta: &PlaceholderMeta) -> io::Result<()> {
-        let mut m = self.nodes.lock().unwrap();
         let path = dir.join(name);
+        if let Some(f) = self.on_create.lock().unwrap().as_mut() {
+            f(&path)?;
+        }
+        let mut m = self.nodes.lock().unwrap();
         let key = k(&path);
         Self::need_parent(&m, &key)?;
         if m.contains_key(&key) {

@@ -194,6 +194,8 @@ pub struct Engine {
     pub needs_full: bool,
     /// Lokaler Fehler beim Anwenden: beim nächsten regelmäßigen Vollabgleich nachholen.
     needs_full_later: bool,
+    /// Was sich nicht anlegen ließ und schon einmal bald danach wieder versucht wurde.
+    missed: HashSet<u64>,
     last_full: Option<std::time::Instant>,
     queue: BTreeSet<PathBuf>,
     /// Pfade, die gerade nicht lesbar waren (Programm schreibt noch).
@@ -278,6 +280,7 @@ impl Engine {
             errors: VecDeque::new(),
             needs_full,
             needs_full_later: false,
+            missed: HashSet::new(),
             last_full: None,
             queue: BTreeSet::new(),
             retry: BTreeSet::new(),
@@ -848,10 +851,15 @@ impl Engine {
                 mtime_ms: 0,
                 ctime_ms: 0,
                 ent: None,
+                partial: false,
             };
-            self.state.upsert(root_entry.clone());
             let path = self.cfg.root.join(&dir);
-            match self.fs.stat(&path).map_err(io_err)? {
+            let here = self.fs.stat(&path).map_err(io_err)?;
+            // fehlt der Ordner des Bereichs, wurde nicht sein Inhalt gelöscht
+            let known = here.as_ref().and_then(|l| l.identity()).is_some_and(|i| i.node == a.root_id);
+            let partial = !known || self.state.get(a.root_id).is_some_and(|e| e.partial);
+            self.state.upsert(Entry { partial, ..root_entry.clone() });
+            match here {
                 None => self.fs.create_placeholder(&self.cfg.root, &dir, &meta(&root_entry)).map_err(io_err)?,
                 Some(l) if l.is_dir => match l.identity() {
                     None => self.fs.convert_to_placeholder(&path, &ident(&root_entry)).map_err(io_err)?,
@@ -900,6 +908,8 @@ impl Engine {
             self.check_stop()?;
             let Some(dir_path) = self.path_of(dir_id) else { continue };
             let remote = self.list_all(dir_id)?;
+            // gerade erst angelegt (neu, am Server umbenannt oder verschoben, hier verschwunden): was darin fehlt, hat niemand gelöscht
+            let had_state = had_state && self.state.get(dir_id).is_some_and(|e| !e.partial);
             let here = match self.list(&dir_path) {
                 Ok(v) => v,
                 Err(e) => {
@@ -922,17 +932,25 @@ impl Engine {
             for r in &remote {
                 if !names::is_valid_name(&r.name) {
                     self.error("name_unsupported", &format!("„{}“ ist unter Windows kein gültiger Name", r.name), Some(&dir_path));
+                    self.state.upsert(Self::arriving(r, None, None)); // liegt trotzdem in diesem Ordner
                     continue;
                 }
                 let old = self.state.get(r.id).cloned();
                 let l = local.remove(&names::key(&r.name));
-                self.state.upsert(Entry::from_node(r));
+                self.state.upsert(Self::arriving(r, old.as_ref(), l.as_ref()));
                 match self.reconcile(&dir_path, r, old.as_ref(), l, had_state) {
                     Ok(Outcome::Descend) => queue.push_back(r.id),
-                    Ok(Outcome::OfflineDelete) => offline.push((r.id, dir_path.join(&r.name))),
-                    Ok(Outcome::Done) => {}
+                    Ok(Outcome::OfflineDelete) => {
+                        self.state.set_partial(r.id, false);
+                        offline.push((r.id, dir_path.join(&r.name)));
+                    }
+                    Ok(Outcome::Done) => self.state.set_partial(r.id, false),
                     // eine gesperrte Datei hält nicht den ganzen Abgleich auf
-                    Err(e) if e.code == "local_io" => self.error(&e.code, &e.message, Some(&dir_path.join(&r.name))),
+                    Err(e) if e.code == "local_io" => {
+                        let path = dir_path.join(&r.name);
+                        self.not_placed(r.id, old.as_ref(), &path);
+                        self.error(&e.code, &e.message, Some(&path));
+                    }
                     Err(e) => return Err(e),
                 }
             }
@@ -948,6 +966,49 @@ impl Engine {
                     }
                 }
             }
+            self.state.set_partial(dir_id, false);
+        }
+        Ok(())
+    }
+
+    /// Der Eintrag, bevor der Knoten hier angelegt oder geprüft ist: erst danach gilt er als da.
+    fn arriving(r: &Node, old: Option<&Entry>, local: Option<&LocalEntry>) -> Entry {
+        let here = r.is_dir && local.and_then(|l| l.identity()).is_some_and(|i| i.node == r.id) && old.is_some_and(|o| !o.partial);
+        Entry { partial: !here, ..Entry::from_node(r) }
+    }
+
+    /// Anlegen oder Ändern ging nicht. Liegt der Knoten schon hier (etwa gesperrt), bleibt er da; sonst bald noch einmal, danach
+    /// mit jedem regelmäßigen Vollabgleich.
+    fn not_placed(&mut self, id: u64, old: Option<&Entry>, path: &Path) {
+        let here = self.fs.stat(path).ok().flatten().is_some_and(|l| l.identity().is_some_and(|i| i.node == id));
+        if here {
+            self.state.set_partial(id, old.is_some_and(|o| o.partial && o.is_dir));
+        } else if self.missed.insert(id) {
+            self.needs_full_later = true;
+        }
+    }
+
+    /// Was in gelöschten Ordnern liegt, die hier noch nicht ganz angekommen waren: Die Nachfrage zählt es mit.
+    fn learn(&mut self, items: &[(u64, PathBuf)]) -> Result<(), ApiError> {
+        let all = items.iter().flat_map(|(id, _)| std::iter::once(*id).chain(self.state.descendants(*id)));
+        let mut todo: Vec<u64> = all.filter(|i| self.state.get(*i).is_some_and(|e| e.is_dir && e.partial)).collect();
+        while let Some(dir) = todo.pop() {
+            self.check_stop()?;
+            let nodes = match self.list_all(dir) {
+                Ok(v) => v,
+                Err(e) if e.not_found() => continue,
+                Err(e) => return Err(e),
+            };
+            for n in nodes {
+                if self.state.get(n.id).is_some() {
+                    continue;
+                }
+                self.state.upsert(Self::arriving(&n, None, None));
+                if n.is_dir {
+                    todo.push(n.id);
+                }
+            }
+            self.needs_full_later = true; // bleibt der Ordner doch da, fehlt noch etwas
         }
         Ok(())
     }
@@ -958,7 +1019,7 @@ impl Engine {
         let e = Entry::from_node(r);
         let Some(l) = local else {
             if let Some(o) = old {
-                if offline_delete_ok && o.rev == r.rev && o.parent == e.parent && o.name == e.name && same_node(o, r) {
+                if offline_delete_ok && !o.partial && o.rev == r.rev && o.parent == e.parent && o.name == e.name && same_node(o, r) {
                     return Ok(Outcome::OfflineDelete);
                 }
             }
@@ -1105,6 +1166,7 @@ impl Engine {
         if offline.is_empty() {
             return Ok(());
         }
+        self.learn(&offline)?;
         if !self.held.is_empty() || self.is_mass(self.count_files(&offline)) {
             self.hold(offline, true);
             return Ok(());
@@ -1150,6 +1212,9 @@ impl Engine {
         }
         if !names::is_valid_name(&n.name) {
             self.error("name_unsupported", &format!("„{}“ ist unter Windows kein gültiger Name", n.name), None);
+            if self.state.get(n.id).is_none() {
+                self.state.upsert(Self::arriving(n, None, None));
+            }
             return Ok(());
         }
         let old = self.state.get(n.id).cloned();
@@ -1174,15 +1239,23 @@ impl Engine {
                 }
             }
         }
-        self.state.upsert(Entry::from_node(n));
         let local = self.fs.stat(&new_path).map_err(io_err)?;
-        if let Outcome::Descend = self.reconcile(&dir, n, old.as_ref(), local, false)? {
-            if old.is_none() {
-                // neuer (oder hereinverschobener) Ordner: Inhalt holen
+        let e = Self::arriving(n, old.as_ref(), local.as_ref());
+        let fill = e.partial;
+        self.state.upsert(e);
+        let done = self.reconcile(&dir, n, old.as_ref(), local, false);
+        if done.is_err() {
+            self.not_placed(n.id, old.as_ref(), &new_path);
+        }
+        if let Outcome::Descend = done? {
+            if fill {
+                // neuer (oder hereinverschobener) Ordner, oder noch nicht ganz da: Inhalt holen
                 let (mut o, mut orph) = (Vec::new(), Vec::new());
                 self.populate(n.id, false, &mut o, &mut orph)?;
                 self.resolve_after_scan(o, orph)?;
             }
+        } else {
+            self.state.set_partial(n.id, false);
         }
         Ok(())
     }
@@ -1264,6 +1337,8 @@ impl Engine {
                 Err(e) => self.error(&e.code, &e.message, Some(&path)),
             }
         }
+        let waiting = self.deletes.clone();
+        self.learn(&waiting)?;
         let (mut deletes, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deletes).into_iter().partition(|(id, _)| self.is_confirmed(*id));
         if !deletes.is_empty() {
             let files = self.count_files(&deletes);
@@ -1977,6 +2052,8 @@ impl Engine {
         if e.is_dir {
             let (mut o, mut orph) = (Vec::new(), Vec::new());
             self.populate(id, false, &mut o, &mut orph)?;
+        } else {
+            self.state.set_partial(id, false);
         }
         Ok(())
     }

@@ -24,15 +24,15 @@ env:
 
 jobs:
   playwright:
-    name: Playwright (electron .) ${{ matrix.part }}/4
+    name: Playwright (electron .) ${{ matrix.part }}/5
     runs-on: windows-latest
-    # the whole suite runs ~45 min on windows-latest (375 cases, Jan 2027): four parts next to each other.
+    # the whole suite runs ~60 min on windows-latest (495 cases, Jan 2027), on a slow machine a third longer: five parts next to each other.
     # Playwright splits by spec file; the number of parts is in the name above and in --shard below.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -56,7 +56,7 @@ jobs:
 
       - name: Run e2e suite
         shell: bash
-        run: npm run test:e2e -- --shard=${{ matrix.part }}/4
+        run: npm run test:e2e -- --shard=${{ matrix.part }}/5
 
       - name: Upload traces, screenshots and logs
         if: always()

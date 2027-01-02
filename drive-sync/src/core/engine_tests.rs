@@ -1400,3 +1400,358 @@ fn random_histories_lose_nothing() {
     assert!(lost.is_empty(), "{} verloren: {:?}", lost.len(), &lost[..lost.len().min(5)]);
     assert!(went[1] > 300 && went[2] > 300 && stood[0] > 300 && stood[2] == 0, "{went:?} {stood:?}");
 }
+
+// ───────────────── gelöscht, während es ankommt; nicht angelegt ─────────────────
+
+/// Der Ordner „Fotos“ wird gelöscht, während sein Platzhalter `at` gerade angelegt werden soll.
+fn delete_while_arriving(t: &mut T, fotos: u64, at: &str) {
+    let (fs, top, at) = (t.fs.clone(), t.path(&["Meine Dateien", "Fotos"]), at.to_string());
+    let gone = top.clone();
+    let mut once = false;
+    t.fs.set_on_create(move |p| {
+        if !once && p.ends_with(&at) {
+            once = true;
+            fs.user_delete(&gone);
+        }
+        Ok(())
+    });
+    t.e.sync().unwrap();
+    assert!(t.fs.get(&top).is_none(), "gelöscht");
+    t.e.note_deleted(fotos, top);
+    t.e.process_local().unwrap();
+}
+
+#[test]
+fn a_folder_deleted_while_it_arrives_is_asked_about() {
+    let mut t = setup();
+    t.e.sync().unwrap();
+    let fotos = t.d.add_dir(t.mine, "Fotos");
+    for i in 0..15 {
+        t.d.add_file(fotos.id, &format!("Bild {i}.jpg"), b"jpg");
+    }
+    delete_while_arriving(&mut t, fotos.id, "Bild 2.jpg");
+    assert!(!t.d.get(fotos.id).unwrap().deleted, "nichts an den Server gegeben");
+    assert_eq!(t.e.shared.held.read().unwrap().as_ref().expect("Nachfrage").files, 15);
+    t.e.decide_deletes(false, None).unwrap();
+    for i in 0..15 {
+        assert!(t.fs.get(&t.path(&["Meine Dateien", "Fotos", &format!("Bild {i}.jpg")])).is_some(), "Bild {i}");
+    }
+    assert_eq!(t.d.live_children(fotos.id).len(), 15);
+}
+
+#[test]
+fn a_tree_deleted_while_it_arrives_is_asked_about_in_full() {
+    let mut t = setup();
+    t.e.sync().unwrap();
+    let fotos = t.d.add_dir(t.mine, "Fotos");
+    let mut subs = Vec::new();
+    for s in 0..4 {
+        let d = t.d.add_dir(fotos.id, &format!("Jahr {s}"));
+        for i in 0..10 {
+            t.d.add_file(d.id, &format!("Bild {i}.jpg"), b"jpg");
+        }
+        subs.push(d.id);
+    }
+    delete_while_arriving(&mut t, fotos.id, "Jahr 1");
+    assert!(!t.d.get(fotos.id).unwrap().deleted, "nichts an den Server gegeben");
+    assert_eq!(t.e.shared.held.read().unwrap().as_ref().expect("Nachfrage").files, 40);
+    t.e.decide_deletes(false, None).unwrap();
+    for s in 0..4 {
+        for i in 0..10 {
+            assert!(t.fs.get(&t.path(&["Meine Dateien", "Fotos", &format!("Jahr {s}"), &format!("Bild {i}.jpg")])).is_some(), "Jahr {s} Bild {i}");
+        }
+    }
+}
+
+#[test]
+fn what_could_not_be_put_here_was_not_deleted_by_anyone() {
+    for (name, later) in [("Fotos", false), ("Fotos", true), ("Bild 3.jpg", false), ("Bild 3.jpg", true)] {
+        let mut t = setup();
+        if later {
+            t.e.sync().unwrap();
+        }
+        let fotos = t.d.add_dir(t.mine, "Fotos");
+        for i in 0..5 {
+            t.d.add_file(fotos.id, &format!("Bild {i}.jpg"), b"jpg");
+        }
+        let (n, mut left) = (name.to_string(), 2);
+        t.fs.set_on_create(move |p| {
+            if left > 0 && p.ends_with(&n) {
+                left -= 1;
+                return Err(io::Error::other("gerade nicht"));
+            }
+            Ok(())
+        });
+        let _ = t.e.sync();
+        for _ in 0..3 {
+            t.e.needs_full = true;
+            t.e.sync().unwrap();
+        }
+        assert!(!t.d.calls().iter().any(|c| c == "trash"), "{name} {later}: {:?}", t.d.calls());
+        assert!(t.e.shared.held.read().unwrap().is_none(), "{name} {later}");
+        assert_eq!(t.d.live_children(fotos.id).len(), 5, "{name} {later}");
+        for i in 0..5 {
+            assert!(t.fs.get(&t.path(&["Meine Dateien", "Fotos", &format!("Bild {i}.jpg")])).is_some(), "{name} {later}: Bild {i}");
+        }
+    }
+}
+
+#[test]
+fn a_deleted_folder_the_server_changes_is_never_half() {
+    let mut t = setup();
+    let fotos = t.d.add_dir(t.mine, "Fotos");
+    for i in 0..5 {
+        t.d.add_file(fotos.id, &format!("Bild {i}.jpg"), b"jpg");
+    }
+    t.e.sync().unwrap();
+    // hier gelöscht, und bevor das gemeldet ist, benennt ihn jemand auf dem Server um
+    t.fs.user_delete(&t.path(&["Meine Dateien", "Fotos"]));
+    t.d.update_node(fotos.id, Some("Bilder"), None).unwrap();
+    t.e.sync().unwrap();
+    t.e.note_deleted(fotos.id, t.path(&["Meine Dateien", "Fotos"]));
+    let _ = t.e.process_local();
+    t.e.needs_full = true;
+    t.e.sync().unwrap();
+    let there = t.fs.get(&t.path(&["Meine Dateien", "Bilder"])).is_some();
+    assert_eq!(there, !t.d.get(fotos.id).unwrap().deleted, "hier und dort dasselbe");
+    if there {
+        assert_eq!(t.d.live_children(fotos.id).len(), 5);
+        assert!(t.fs.get(&t.path(&["Meine Dateien", "Bilder", "Bild 3.jpg"])).is_some());
+    }
+}
+
+/// Was der Server ändert, während das Programm aus ist, ist keine Löschung von hier.
+#[test]
+fn a_folder_the_server_renamed_or_moved_meanwhile_keeps_its_files() {
+    for moved in [false, true] {
+        let mut t = setup();
+        let fotos = t.d.add_dir(t.mine, "Fotos");
+        let ziel = t.d.add_dir(t.mine, "Ziel");
+        let sub = t.d.add_dir(fotos.id, "Jahr");
+        for i in 0..4 {
+            t.d.add_file(fotos.id, &format!("Bild {i}.jpg"), b"jpg");
+            t.d.add_file(sub.id, &format!("Alt {i}.jpg"), b"jpg");
+        }
+        t.e.sync().unwrap();
+        t.d.clear_calls();
+        if moved {
+            t.d.update_node(fotos.id, None, Some(ziel.id)).unwrap();
+        } else {
+            t.d.update_node(fotos.id, Some("Bilder"), None).unwrap();
+        }
+        t.e.needs_full = true; // wie nach einem Neustart mit gespeichertem Zustand
+        t.e.full_sync().unwrap();
+        t.e.process_local().unwrap();
+        t.e.sync().unwrap();
+        assert!(!t.d.calls().iter().any(|c| c == "trash"), "{moved}: {:?}", t.d.calls());
+        assert!(t.e.shared.held.read().unwrap().is_none());
+        let at: &[&str] = if moved { &["Meine Dateien", "Ziel", "Fotos"] } else { &["Meine Dateien", "Bilder"] };
+        for f in [vec!["Bild 2.jpg"], vec!["Jahr", "Alt 3.jpg"]] {
+            assert!(t.fs.get(&t.path(&[at, &f[..]].concat())).is_some(), "{moved} {f:?}");
+        }
+    }
+}
+
+/// Der ganze Bereichsordner fehlt (Ordner verlegt, Laufwerk leer): neu anlegen, nichts löschen – auch bei wenigen Dateien.
+#[test]
+fn a_missing_area_folder_deletes_nothing() {
+    let mut t = setup();
+    for i in 0..5 {
+        t.d.add_file(t.mine, &format!("Brief {i}.txt"), b"x");
+    }
+    t.e.sync().unwrap();
+    t.d.clear_calls();
+    t.fs.user_delete(&t.path(&["Meine Dateien"]));
+    t.e.needs_full = true;
+    t.e.sync().unwrap();
+    assert!(!t.d.calls().iter().any(|c| c == "trash"), "{:?}", t.d.calls());
+    assert!(t.fs.get(&t.path(&["Meine Dateien", "Brief 3.txt"])).is_some());
+}
+
+/// Umgekehrt: eine echte Löschung bleibt eine, auch nach einem Fehler an derselben Datei.
+#[test]
+fn a_real_delete_stays_one() {
+    for what in ["Fotos", "Brief.txt"] {
+        let mut t = setup();
+        let fotos = t.d.add_dir(t.mine, "Fotos");
+        t.d.add_file(fotos.id, "Bild.jpg", b"jpg");
+        let brief = t.d.add_file(t.mine, "Brief.txt", b"x");
+        let id = if what == "Fotos" { fotos.id } else { brief.id };
+        t.e.sync().unwrap();
+        for _ in 0..2 {
+            t.e.needs_full = true;
+            t.e.sync().unwrap();
+        }
+        t.fs.user_delete(&t.path(&["Meine Dateien", what]));
+        t.e.needs_full = true;
+        t.e.sync().unwrap();
+        assert!(t.d.get(id).unwrap().deleted, "{what}");
+        t.e.sync().unwrap();
+        assert!(t.fs.get(&t.path(&["Meine Dateien", what])).is_none(), "{what} kommt nicht wieder");
+    }
+}
+
+/// Dateien, deren Name hier nicht geht, liegen trotzdem im Ordner: Die Nachfrage zählt sie mit.
+#[test]
+fn files_with_names_windows_cannot_have_count_too() {
+    let mut t = setup();
+    t.e.sync().unwrap();
+    let fotos = t.d.add_dir(t.mine, "Fotos");
+    for i in 0..12 {
+        let n = t.d.add_file(fotos.id, &format!("Bild {i}.jpg"), b"jpg");
+        t.d.name_as_is(n.id, &format!("Bild {i}?.jpg"));
+    }
+    t.e.sync().unwrap();
+    t.e.needs_full = true;
+    t.e.sync().unwrap();
+    assert!(!t.d.calls().iter().any(|c| c == "trash"));
+    let p = t.path(&["Meine Dateien", "Fotos"]);
+    t.fs.user_delete(&p);
+    t.e.note_deleted(fotos.id, p);
+    t.e.process_local().unwrap();
+    assert!(!t.d.get(fotos.id).unwrap().deleted);
+    assert_eq!(t.e.shared.held.read().unwrap().as_ref().expect("Nachfrage").files, 12);
+}
+
+/// Hier gesperrt, als der Server sie änderte: Sie ist da, und eine spätere Löschung gilt.
+#[test]
+fn a_file_that_could_not_be_updated_is_still_here() {
+    let mut t = setup();
+    let f = t.d.add_file(t.mine, "Brief.txt", b"x");
+    t.e.sync().unwrap();
+    let p = t.path(&["Meine Dateien", "Brief.txt"]);
+    let l = t.fs.stat(&p).unwrap().unwrap();
+    let old = t.e.state.get(f.id).cloned();
+    t.e.state.set_partial(f.id, true);
+    assert!(l.identity().is_some());
+    t.e.not_placed(f.id, old.as_ref(), &p);
+    t.fs.user_delete(&p);
+    t.e.needs_full = true;
+    t.e.sync().unwrap();
+    assert!(t.d.get(f.id).unwrap().deleted);
+}
+
+/// Was sich nie anlegen lässt (zu langer Weg), hält nicht ständig den ganzen Abgleich in Gang.
+#[test]
+fn what_never_fits_is_tried_soon_once() {
+    let mut t = setup();
+    t.d.add_file(t.mine, "Lang.txt", b"x");
+    t.fs.set_on_create(|p| if p.ends_with("Lang.txt") { Err(io::Error::other("zu lang")) } else { Ok(()) });
+    t.e.sync().unwrap();
+    assert!(t.e.needs_full_later);
+    for _ in 0..3 {
+        t.e.needs_full = true;
+        t.e.sync().unwrap();
+        assert!(!t.e.needs_full_later);
+    }
+    assert!(!t.d.calls().iter().any(|c| c == "trash"));
+}
+
+/// Zufällige Abläufe: Auf dem Server wird angelegt, umbenannt, verschoben, geändert; hier geht manches Anlegen schief, und das
+/// Programm startet dazwischen neu. Hat hier niemand gelöscht, geht nichts in den Papierkorb; was hier gelöscht wurde, schon.
+#[test]
+fn only_what_was_deleted_here_is_deleted_there() {
+    let mut x = 0x0dd0_5eed_cafe_f00du64;
+    let mut r = move |n: usize| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x % n as u64) as usize
+    };
+    for run in 0..2500 {
+        let t = setup();
+        let (d, fs, root) = (t.d.clone(), t.fs.clone(), t.root.clone());
+        let mut dirs = vec![t.mine];
+        let mut files: Vec<u64> = Vec::new();
+        let bad = Arc::new(std::sync::Mutex::new((0u64, run as u64 + 1)));
+        let b2 = bad.clone();
+        fs.set_on_create(move |_| {
+            let mut b = b2.lock().unwrap();
+            b.1 = b.1.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            if (b.1 >> 33) % 100 < b.0 {
+                Err(io::Error::other("gerade nicht"))
+            } else {
+                Ok(())
+            }
+        });
+        let under = |id: u64, top: u64| {
+            let mut i = Some(id);
+            while let Some(n) = i {
+                if n == top {
+                    return true;
+                }
+                i = d.get(n).and_then(|n| n.parent_id);
+            }
+            false
+        };
+        let mut t = t;
+        let mut gone: Vec<u64> = Vec::new();
+        for step in 0..6 {
+            bad.lock().unwrap().0 = [0, 0, 20, 50][r(4)];
+            for i in 0..r(6) {
+                let live: Vec<u64> = dirs.iter().copied().filter(|x| !gone.iter().any(|g| under(*x, *g))).collect();
+                let parent = live[r(live.len())];
+                match r(6) {
+                    0 | 1 => dirs.push(d.add_dir(parent, &format!("d{step}-{i}")).id),
+                    2 | 3 => files.push(d.add_file(parent, &format!("f{step}-{i}"), format!("{run} {step} {i}").as_bytes()).id),
+                    k => {
+                        let all: Vec<u64> = dirs[1..].iter().chain(&files).copied().filter(|x| !gone.iter().any(|g| under(*x, *g))).collect();
+                        if all.is_empty() {
+                            continue;
+                        }
+                        let id = all[r(all.len())];
+                        if k == 4 {
+                            d.update_node(id, Some(&format!("n{step}-{i}")), None).unwrap();
+                        } else if !under(parent, id) {
+                            d.update_node(id, None, Some(parent)).unwrap();
+                        }
+                    }
+                }
+            }
+            if r(3) == 0 {
+                t.e = again(&t, &d);
+            } else if r(3) == 0 {
+                t.e.needs_full = true;
+            }
+            let _ = t.e.sync();
+            assert!(t.e.shared.held.read().unwrap().is_none(), "{run}/{step}: gefragt, obwohl niemand gelöscht hat");
+            // hier löschen (was hier auch liegt), bei laufendem Programm oder nicht
+            if run % 2 == 1 && step == 3 {
+                bad.lock().unwrap().0 = 0;
+                t.e.needs_full = true;
+                t.e.sync().unwrap();
+                let all: Vec<u64> = dirs[1..].iter().chain(&files).copied().collect();
+                if !all.is_empty() {
+                    let id = all[r(all.len())];
+                    let p = t.e.path_of(id).unwrap();
+                    assert!(fs.get(&p).is_some(), "{run}: {p:?}");
+                    fs.user_delete(&p);
+                    gone.push(id);
+                    if r(2) == 0 {
+                        t.e.note_deleted(id, p);
+                        t.e.process_local().unwrap();
+                    } else {
+                        t.e = again(&t, &d);
+                        t.e.sync().unwrap();
+                    }
+                    if t.e.shared.held.read().unwrap().is_some() {
+                        t.e.decide_deletes(true, None).unwrap();
+                        t.e.process_local().unwrap();
+                    }
+                    assert!(d.get(id).unwrap().deleted, "{run}: eine echte Löschung gilt");
+                }
+            }
+        }
+        bad.lock().unwrap().0 = 0;
+        for _ in 0..2 {
+            t.e.needs_full = true;
+            t.e.sync().unwrap();
+        }
+        assert_eq!(d.calls().iter().filter(|c| *c == "trash").count(), gone.len(), "{run}: {:?}", d.calls());
+        for id in dirs[1..].iter().chain(&files) {
+            let away = gone.iter().any(|g| under(*id, *g));
+            let p = t.e.path_of(*id);
+            assert_eq!(p.is_some_and(|p| fs.get(&p).is_some()), !away, "{run}: Knoten {id}, {root:?}");
+        }
+    }
+}

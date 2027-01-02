@@ -33,6 +33,9 @@ pub struct Entry {
     /// Entropie der zuletzt hochgeladenen Fassung (Tausendstel Bit je Byte), für den Schutz vor Erpressungstrojanern.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ent: Option<u16>,
+    /// Vom Server bekannt, hier noch nicht angelegt (ein Ordner: noch nicht mit Inhalt). Fehlt es hier, hat es niemand gelöscht.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
 }
 
 impl Entry {
@@ -50,6 +53,7 @@ impl Entry {
             mtime_ms: n.mtime_ms(),
             ctime_ms: n.created_ms(),
             ent: None,
+            partial: false,
         }
     }
 }
@@ -225,6 +229,12 @@ impl State {
         self.by_id.insert(e.id, e);
     }
 
+    pub fn set_partial(&mut self, id: u64, partial: bool) {
+        if let Some(e) = self.by_id.get_mut(&id) {
+            e.partial = partial;
+        }
+    }
+
     /// Entfernt `id` mit allem darunter → die entfernten IDs.
     pub fn remove(&mut self, id: u64) -> Vec<u64> {
         let mut out = Vec::new();
@@ -318,6 +328,7 @@ mod tests {
             mtime_ms: 0,
             ctime_ms: 0,
             ent: None,
+            partial: false,
         }
     }
 
