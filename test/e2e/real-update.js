@@ -294,6 +294,7 @@ async function crash() {
   const folder = path.join(process.env.ProgramFiles, 'GateControl Pro Notausgang');
   const menu = path.join(process.env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
   const entries = () => fs.readdirSync(menu).filter((n) => /^GateControl Pro - .*\.lnk$/.test(n));
+  const other = { rule: 'GateControl_Community_KS_Allow_Loopback', key: 'HKLM:\\Software\\aa07f3aa-9926-52f3-be30-dbe287d6b2ea' };
   const end = (p) => execFileSync('taskkill', ['/f', '/pid', String(p.pid)]);
   ps5("New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-test keep' -Direction Outbound -Action Allow -Protocol Any | Out-Null");
   try {
@@ -342,17 +343,31 @@ async function crash() {
     await browser.close().catch(() => {});
 
     // everything of it is ended, and it blocks: now it is uninstalled
-    ps5("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
-    for (const p of mains()) end(p);
-    await until('nothing of it runs', () => processes().length === 0, 30000);
-    must(blocked() && rules() > 0 && entries().length === 1, 'nothing runs, and it blocks');
-    await needDesktop();
-    execFileSync(path.join(DIR, `Uninstall ${pkg.build.productName}.exe`), ['/S'], { timeout: 120000 });
-    await until('it is uninstalled', () => !fs.existsSync(EXE) && installers().length === 0, 120000);
-    must(!blocked() && rules() === 0, 'the internet is free, no rule of the kill switch is left');
-    must(!fs.existsSync(folder) && entries().length === 0, 'its folder and the entry in the start menu are gone');
+    const uninstalled = async () => {
+      ps5("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
+      for (const p of mains()) end(p);
+      await until('nothing of it runs', () => processes().length === 0, 30000);
+      must(blocked() && rules() > 0 && entries().length === 1, 'nothing runs, and it blocks');
+      await needDesktop();
+      execFileSync(path.join(DIR, `Uninstall ${pkg.build.productName}.exe`), ['/S'], { timeout: 120000 });
+      await until('it is uninstalled', () => !fs.existsSync(EXE) && installers().length === 0, 120000);
+      must(rules() === 0, 'no rule of the kill switch is left');
+      must(!fs.existsSync(folder) && entries().length === 0, 'its folder and the entry in the start menu are gone');
+    };
+    await uninstalled();
+    must(!blocked(), 'the internet is free');
+
+    // the same while the kill switch of the other app blocks as well (its rule and its entry in the registry stand for it)
+    execFileSync(installerOf('dist-b'), ['/S'], { timeout: 180000 });
+    await until('it is installed again', () => version() === versionOf('dist-b') && installers().length === 0, 120000);
+    ({ page, browser } = await open());
+    await shuts();
+    await browser.close().catch(() => {});
+    ps5(`New-NetFirewallRule -PolicyStore PersistentStore -DisplayName '${other.rule}' -Direction Outbound -Action Allow -LocalPort 65000 -Protocol UDP | Out-Null; New-Item -Force '${other.key}' | Out-Null; Set-ItemProperty '${other.key}' InstallLocation 'C:\\gc-test'`);
+    await uninstalled();
+    must(blocked() && ps5(`@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq '${other.rule}').Count`) === '1', 'the block of the other app stays');
   } finally {
-    ps5("Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -eq 'gc-test keep' | Remove-NetFirewallRule; Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction Allow");
+    ps5(`Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { 'gc-test keep', '${other.rule}' -contains $_.DisplayName } | Remove-NetFirewallRule; Remove-Item '${other.key}' -ErrorAction SilentlyContinue; Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction Allow`);
   }
 }
 

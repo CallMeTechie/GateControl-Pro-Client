@@ -30,7 +30,8 @@ function ps(script) {
   return r.stdout.trim();
 }
 const RULES = ['GateControl_Pro_KS_Allow_Loopback', 'GateControl_Pro_KS_Allow_VPN_Out'];
-const OTHERS = ['GateControl_Community_KS_Allow_Loopback', 'GateControl Pro WireGuard gc-exit', 'My GateControl_Pro_KS_ rule'];
+const THEIRS = 'GateControl_Community_KS_Allow_Loopback';
+const OTHERS = ['GateControl_CommunityKS_Allow_Loopback', 'GateControl Pro WireGuard gc-exit', 'My GateControl_Pro_KS_ rule'];
 const shut = () => ps("(Get-NetFirewallProfile -PolicyStore PersistentStore | Sort-Object Name | ForEach-Object { '{0} {1}' -f $_.DefaultOutboundAction, $_.DefaultInboundAction }) -join ','");
 const rules = () => ps("(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object DisplayName -like '*GateControl*' | ForEach-Object DisplayName | Sort-Object -Unique) -join ','").split(',');
 /** As the kill switch does it: rules first, then the default. The runner keeps its way to GitHub. */
@@ -40,7 +41,7 @@ function block({ only = RULES, policy = true } = {}) {
   ps("New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-exit keep' -Direction Outbound -Action Allow -Protocol Any | Out-Null; New-NetFirewallRule -PolicyStore PersistentStore -DisplayName 'gc-exit probe' -Direction Outbound -Action Block -Protocol TCP -RemotePort 65123 | Out-Null");
   if (policy) ps("Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction Block");
 }
-const names = [...RULES, ...OTHERS, 'GateControl_KS_Allow_Loopback', 'gc-exit keep', 'gc-exit probe'].map((n) => `'${n}'`).join(',');
+const names = [...RULES, ...OTHERS, THEIRS, 'GateControl_KS_Allow_Loopback', 'gc-exit keep', 'gc-exit probe'].map((n) => `'${n}'`).join(',');
 const clean = (was) => ps(`Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { ${names} -contains $_.DisplayName } | Remove-NetFirewallRule; ${was ? `Set-NetFirewallProfile -PolicyStore PersistentStore -All -DefaultOutboundAction ${was}` : ''}`);
 
 const { seen, count, window, click, shot: picture } = require('./support/exit-window')(ps);
@@ -184,6 +185,25 @@ describe('the way out of the kill switch', { skip: ON ? false : 'GC_EXIT is not 
     spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
     for (let i = 0; i < 40 && count() < 2; i++) await sleep(500);
     assert.equal(count(), 2);
+  });
+
+  it('GateControl Community blocks as well: its block stays, and the window says so; nothing of ours is left', async () => {
+    block({ only: [...RULES, THEIRS] });
+    const before = shut();
+    const menu = () => spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', SCRIPT], { stdio: 'ignore', env });
+    menu();
+    assert.ok(await window());
+    click(0);
+    const w = await window('Community');
+    shot('fenster-andere-app');
+    assert.ok(w, JSON.stringify(seen()));
+    click(0);
+    assert.equal(shut(), before);
+    assert.deepEqual([rules().filter((r) => RULES.includes(r)), rules().includes(THEIRS)], [[], true]);
+    await sleep(2000);
+    menu();
+    assert.ok(await window('Community'), 'asked again: it is not ours');
+    click(0);
   });
 
   it('a block of somebody else is none of its business', async () => {
