@@ -77,10 +77,11 @@ const starts = () => { try { return fs.readFileSync(LOG, 'utf8').split('\n').fil
 const watchers = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*internet-freigeben.ps1*' }).Count"));
 /** The app: writes down that it was started, starts the script as the app does, and ends with `code` when its file says so. */
 const MAIN = `
-const fs = require('fs'), { spawn } = require('child_process');
+const fs = require('fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(LOG)}, (args.join(' ') || '-') + '\\n');
-spawn(${JSON.stringify(POWERSHELL)}, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ${JSON.stringify(SCRIPT)}, '-Watch'], { detached: true, windowsHide: true, stdio: 'ignore' }).unref();
+const { startApart } = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'main', 'block-exit.js'))});
+startApart(${JSON.stringify(POWERSHELL)}, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ${JSON.stringify(SCRIPT)}, '-Watch'], process.env);
 const now = () => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(path.join(APP, 'do.json'))}, 'utf8')); } catch { return {}; } };
 setInterval(() => { const o = now(); const c = args.includes('--after-crash') ? o.second : o.first; if (c !== undefined) process.exit(c); }, 200);
 `;

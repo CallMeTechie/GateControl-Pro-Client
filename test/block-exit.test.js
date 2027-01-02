@@ -30,10 +30,10 @@ function setup({ lang = 'de', platform = 'win32', fails = false } = {}) {
     os: {
       platform, folder: () => at.folder, menu: () => at.menu, source: () => at.source, powershell: () => 'C:\\Windows\\powershell.exe', env: () => ({ A: '1' }),
       link: (file, to) => fs.writeFileSync(file, JSON.stringify(to)),
-      spawn: (exe, args, o) => {
+      start: (exe, args, env) => {
         if (fails) throw new Error('E');
-        const c = Object.assign(new EventEmitter(), { unref() {}, kill() { c.killed = true; c.emit('exit', null); } });
-        started.push({ exe, args, o, c });
+        const c = Object.assign(new EventEmitter(), { kill() { c.killed = true; c.emit('exit', null); } });
+        started.push({ exe, args, env, c });
         return c;
       },
     },
@@ -51,10 +51,10 @@ describe('the way out of a block', () => {
     exit.blocks(true);
     assert.equal(started.length, 1);
     assert.equal(exit.watching, true);
-    const [{ exe, args, o }] = started;
+    const [{ exe, args, env }] = started;
     assert.equal(exe, 'C:\\Windows\\powershell.exe');
     assert.deepEqual(args.slice(-3), ['-File', path.join(at.folder, SCRIPT), '-Watch']);
-    assert.deepEqual([o.detached, o.stdio, o.env], [true, 'ignore', { A: '1' }]);
+    assert.deepEqual(env, { A: '1' });
     // it has ended although it still blocks: another one, after a moment
     started[0].c.emit('exit', 1);
     assert.equal(exit.watching, false);

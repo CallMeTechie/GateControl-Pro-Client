@@ -26,7 +26,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node probe.js
+      # no secrets here: only koffi, and of the core the one file that knows the folders of Windows
+      - name: koffi
+        shell: bash
+        run: |
+          v=$(node -p "require('./package-lock.json').packages['node_modules/koffi'].version")
+          mkdir "$RUNNER_TEMP/k" && cd "$RUNNER_TEMP/k" && npm init -y > /dev/null && npm install --no-audit --no-fund "koffi@$v"
+          mkdir -p "$GITHUB_WORKSPACE/node_modules" && cp -r node_modules/* "$GITHUB_WORKSPACE/node_modules/"
+          cd "$GITHUB_WORKSPACE" && bash scripts/fetch-core.sh node_modules/@gatecontrol/client-core
       - name: The way out of the kill switch
         shell: bash
         run: node --test --test-timeout=300000 test/notausgang.win.test.js

@@ -85,9 +85,7 @@ function Show-Window($head, $text, $buttons) {
     $x.Add_Click({ $script:chosen = $this.Tag; $w.Close() })
     [void]$w.FindName('Row').Children.Add($x)
   }
-  # Neben der App laeuft es unsichtbar, dann zeigt Windows auch das erste Fenster nicht: erst klein, dann gross
-  if ($Watch) { $w.WindowState = 'Minimized' }
-  $w.Add_ContentRendered({ $this.WindowState = 'Normal'; [void]$this.Activate() })
+  $w.Add_ContentRendered({ [void]$this.Activate() })
   [void]$w.ShowDialog()
   $script:chosen
 }

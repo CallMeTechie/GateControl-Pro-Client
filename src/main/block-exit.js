@@ -20,7 +20,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { EventEmitter } = require('events');
 
 const FOLDER = 'GateControl Pro Notausgang';
 const SCRIPT = 'internet-freigeben.ps1';
@@ -34,6 +34,47 @@ const AGAIN_MS = 60000;
 const ARGS = (file) => ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file];
 const HIDDEN = (file) => ['-WindowStyle', 'Hidden', ...ARGS(file)];
 
+/**
+ * Starts a program that goes on when the app is gone → { kill(), 'exit' }. child_process cannot do that here: what it starts as
+ * `detached` has no console, and PowerShell ends at once then; everything else Windows ends together with the app.
+ */
+function startApart(exe, args, env) {
+  const koffi = require('koffi');
+  const { systemDll } = require('@gatecontrol/client-core/src/utils/windows-paths');
+  const k = koffi.load(systemDll('kernel32.dll'));
+  const SI = koffi.struct({
+    cb: 'uint32_t', r1: 'void *', desktop: 'void *', title: 'void *', x: 'uint32_t', y: 'uint32_t', w: 'uint32_t', h: 'uint32_t', cx: 'uint32_t', cy: 'uint32_t',
+    fill: 'uint32_t', flags: 'uint32_t', show: 'uint16_t', r2: 'uint16_t', r3: 'void *', stdin: 'void *', stdout: 'void *', stderr: 'void *',
+  });
+  const PI = koffi.struct({ process: 'intptr_t', thread: 'intptr_t', pid: 'uint32_t', tid: 'uint32_t' });
+  const create = k.func('__stdcall', 'CreateProcessW', 'bool', ['const char16_t *', 'void *', 'void *', 'void *', 'bool', 'uint32_t', 'void *', 'void *', koffi.pointer(SI), koffi.out(koffi.pointer(PI))]);
+  const close = k.func('bool __stdcall CloseHandle(intptr_t h)');
+  const end = k.func('bool __stdcall TerminateProcess(intptr_t h, uint32_t code)');
+  const wait = k.func('uint32_t __stdcall WaitForSingleObject(intptr_t h, uint32_t ms)');
+  const lastError = k.func('uint32_t __stdcall GetLastError()');
+  // no quote can be in a path of Windows
+  const line = Buffer.from(`${[exe, ...args].map((a) => `"${a}"`).join(' ')}\0`, 'utf16le');
+  const vars = Buffer.from(`${Object.entries(env).map(([n, v]) => `${n}=${v}`).sort((a, b) => (a.toUpperCase() < b.toUpperCase() ? -1 : 1)).join('\0')}\0\0`, 'utf16le');
+  const pi = {};
+  // CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT; it inherits nothing
+  if (!create(exe, line, null, null, false, 0x08000400, vars, null, { cb: koffi.sizeof(SI) }, pi)) throw new Error(`CreateProcess: ${lastError()}`);
+  close(pi.thread);
+  const c = new EventEmitter();
+  let open = true;
+  const timer = setInterval(() => { if (wait(pi.process, 0) !== 0x102) over(); }, 2000);
+  timer.unref();
+  function over() {
+    if (!open) return;
+    open = false;
+    clearInterval(timer);
+    close(pi.process);
+    c.emit('exit', null);
+  }
+  c.pid = pi.pid;
+  c.kill = () => { if (open) { end(pi.process, 1); over(); } };
+  return c;
+}
+
 function parts() {
   const { adminDir } = require('@gatecontrol/client-core/src/utils/admin-dir');
   const { systemExe, programData, powershellEnv } = require('@gatecontrol/client-core/src/utils/windows-paths');
@@ -46,7 +87,7 @@ function parts() {
     powershell: () => systemExe('powershell'),
     env: powershellEnv,
     link: (file, to) => shell.writeShortcutLink(file, fs.existsSync(file) ? 'replace' : 'create', to),
-    spawn,
+    start: startApart,
   };
 }
 
@@ -84,7 +125,7 @@ function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
     if (!shut || child) return;
     let c;
     try {
-      c = os.spawn(os.powershell(), [...ARGS(place()), '-Watch'] /* detached it has no console to hide */, { detached: true, windowsHide: true, stdio: 'ignore', env: os.env() });
+      c = os.start(os.powershell(), [...ARGS(place()), '-Watch'], os.env());
     } catch (err) { log.error('Kill switch: nobody watches over the app:', err.message); later(); return; }
     child = c;
     const gone = (why) => {
@@ -93,9 +134,7 @@ function createBlockExit({ log, lang, os = parts(), again = AGAIN_MS }) {
       log.warn(`Kill switch: what watches over the app has ended (${why})`);
       later();
     };
-    c.once('error', (err) => gone(err.message));
     c.once('exit', (code) => gone(code));
-    c.unref();
   }
   function later() {
     if (!shut || timer) return;
@@ -149,4 +188,4 @@ function crashed({ stateFile, wanted, withWindows, freedAt = null }) {
   } catch (err) { return err.code !== 'ENOENT'; } // not readable: it may block
 }
 
-module.exports = { createBlockExit, crashed, AFTER_CRASH, FOLDER, SCRIPT, FREED, ENTRIES };
+module.exports = { createBlockExit, startApart, crashed, AFTER_CRASH, FOLDER, SCRIPT, FREED, ENTRIES };
