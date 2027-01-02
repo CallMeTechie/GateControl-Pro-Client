@@ -289,7 +289,7 @@ const fsSync = require('fs');
 const { execFile: _execFile } = require('child_process');
 const { systemExe, isInstalled } = require('@gatecontrol/client-core/src/utils/windows-paths');
 const { noUserFiles } = require('./no-user-files');
-const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
+const { switchKillSwitch, liftKillSwitch, OTHER } = require('./killswitch-setting');
 const { createBlockExit, crashed, AFTER_CRASH } = require('./block-exit');
 const { createStartGuard } = require('./start-guard');
 const { rememberSize } = require('./window-size');
@@ -1240,7 +1240,7 @@ async function freeInternet() {
   crashBack = null;
   await flow.disconnect(() => takeTunnelDown(), { byPerson: true }).catch((err) => log.error('Unblocking the internet:', err.message));
   broadcastState(tunnelStatus());
-  return { ok: killSwitchSvc.enabled !== true };
+  return { ok: killSwitchSvc.enabled !== true, other: killSwitchSvc.why === OTHER }; // the other edition goes on blocking: said by taking the tunnel down
 }
 
 function rememberFreed(at) {
@@ -2236,7 +2236,7 @@ async function liftBlock() {
   if (policy.killSwitch === 'required') return ks.enabled || await ks.isActive() ? 'required' : 'free';
   await ks.recoverStaleState({ keepActive: false });
   await ks.disable();
-  return 'free';
+  return ks.why === OTHER ? 'other' : 'free';
 }
 
 /** Drive and Notizen end, and with them the opened copies of vault files go: also when the app ends without quitting. */
@@ -2291,6 +2291,7 @@ async function liftPaused() {
   const ks = killSwitchSvc || new KillSwitchControl(createSystem({ log, edition: 'pro' }).killSwitch);
   await ks.recoverStaleState({ keepActive: false });
   await ks.disable();
+  if (ks.why === OTHER) dialog.showErrorBox('GateControl Pro', t('ui.killswitch.otherBlocks')); // the other edition goes on blocking
 }
 
 app.on('ready', () => {

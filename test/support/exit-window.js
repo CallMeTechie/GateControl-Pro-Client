@@ -8,11 +8,12 @@ const path = require('node:path');
 
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // the app's own window may have the same title: only one of PowerShell
-const WINDOW = `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-  $w = [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'GateControl Pro'))) |
+const windowOf = (title) => `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $w = [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, '${title}'))) |
     Where-Object { (Get-Process -Id $_.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName -eq 'powershell' } | Select-Object -First 1`;
 
-module.exports = (ps) => {
+module.exports = (ps, title = 'GateControl Pro') => {
+  const WINDOW = windowOf(title);
   function seen() {
     const out = ps(`${WINDOW}
       if ($w) { $all = $w.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and $_.Current.ClassName -in 'TextBlock','Button' }

@@ -677,7 +677,7 @@ $('#crash-free').addEventListener('click', async () => {
 	b.disabled = false;
 	crashAnswered = true;
 	$('#crash-dialog').hidden = true;
-	if (!r?.late) showToast(t(r?.ok ? 'ui.crash.freed' : 'ui.crash.failed'), r?.ok ? 'success' : 'error', 8000);
+	if (!r?.late && !r?.other) showToast(t(r?.ok ? 'ui.crash.freed' : 'ui.crash.failed'), r?.ok ? 'success' : 'error', 8000);
 });
 
 // Tick the "connected since" counters once per second
@@ -4528,6 +4528,8 @@ dnsView = dnsProtectApi && window.GCDnsView && $('#dns-protect') && $('#dns-prot
 dnsPages = dnsProtectApi && window.GCDnsPages && $('#dns-pages')
 	? window.GCDnsPages.mount({ host: $('#dns-pages'), api: dnsProtectApi, t, state: window.GCDnsState, title: 'h-card', getLocale: () => window.gatecontrol.i18n.getLocale() })
 	: null;
+// the app may start on another page
+if (currentPage !== 'status') { dnsView?.hide(); dnsPages?.hide(); }
 
 // the unread count also while the page is not shown (a new mail, read elsewhere)
 mailApi?.onChanged?.(() => {
