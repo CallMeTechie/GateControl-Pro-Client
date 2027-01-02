@@ -266,8 +266,7 @@ test.describe('drive 1.12: several files and folders at once', () => {
     await row(root, 10).locator('.dv-cb').uncheck();
     await row(root, 13).locator('.dv-cb').check();
     await bar.locator('[data-act="zip"]').click();
-    await expect.poll(() => fs.existsSync(dest)).toBe(true);
-    expect(fs.readFileSync(dest, 'utf8')).toContain('setup.exe');
+    await expect.poll(() => (fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : '')).toContain('setup.exe');
     const asked = await app.evaluate(() => globalThis.__gcE2E.saveDialogs[0]);
     expect(asked.defaultPath).toMatch(/\.zip$/);
     await expect(root.locator('.dv-tr', { hasText: 'Auswahl.zip' })).toBeVisible();

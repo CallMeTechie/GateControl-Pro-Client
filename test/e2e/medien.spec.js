@@ -135,7 +135,7 @@ test.describe('medien', () => {
     await expect(det.locator('.md-fav')).toHaveAttribute('aria-pressed', 'false');
     await det.locator('.md-fav').click();
     await expect(det.locator('.md-fav')).toHaveAttribute('aria-pressed', 'true');
-    expect(jf.log.some((x) => x.method === 'POST' && /^\/UserFavoriteItems\//.test(x.path))).toBe(true);
+    await expect.poll(() => jf.log.some((x) => x.method === 'POST' && /^\/UserFavoriteItems\//.test(x.path))).toBe(true);
     await p.locator('.md-filters .md-fav-filter').click();
     await expect(grid.locator('.md-pst')).toHaveText([/Kobaltnacht/, /Moorlicht/]);
     await p.locator('.md-filters .md-fav-filter').click();

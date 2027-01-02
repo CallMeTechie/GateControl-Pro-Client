@@ -186,7 +186,7 @@ test.describe('chats – linked services and chats over a bridge', () => {
     await br.locator('#cv-br-ok').check();
     await expect(next).toBeEnabled();
     await next.click();
-    expect(ms.log.bridge[0]).toEqual({ op: 'consent' });
+    await expect.poll(() => ms.log.bridge[0]).toEqual({ op: 'consent' });
 
     // the number: checked before it is sent, a refusal of the service keeps the field
     const phone = br.locator('#cv-br-phone');

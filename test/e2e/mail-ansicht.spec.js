@@ -57,7 +57,7 @@ test.describe('mail: Ansicht', () => {
     await expect(split('w.list')).toBeVisible();
     await expect(split('h.list')).toBeHidden();
     await expect.poll(async () => (await box(side)).w).toBe(224);
-    expect((await box(list)).w).toBe(360);
+    await expect.poll(async () => (await box(list)).w).toBe(360);
     await root.locator('.ml-row[data-id="101"]').click();
     await expect(pane.locator('.ml-read-subj')).toBeVisible();
 
@@ -186,7 +186,7 @@ test.describe('mail: Ansicht', () => {
     await expect(pop.locator('[data-seg="folders"] button').nth(0)).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
     expect((await stored(page)).folders).toBe('full');
-    expect((await box(pane)).w).toBeGreaterThanOrEqual(420);
+    await expect.poll(async () => (await box(pane)).w).toBeGreaterThanOrEqual(420);
     await setSize(app, 1440, 900);
     await expect(ml).not.toHaveClass(/is-folders-narrow/);
     await expect.poll(async () => (await box(side)).w).toBe(224);

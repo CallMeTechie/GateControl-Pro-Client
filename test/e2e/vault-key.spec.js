@@ -482,7 +482,7 @@ test.describe('a new key of a vault', () => {
     await dialog(page).locator('input[type="password"]').fill(MASTER);
     await shots(page, 'vault-sichern');
     await act(page, 1).click();
-    await expect.poll(() => fs.existsSync(file)).toBe(true);
+    await expect.poll(() => fs.existsSync(file) && fs.statSync(file).size > 0).toBe(true);
     expect(fs.readFileSync(file, 'utf8')).not.toMatch(/Router|im Flur/);
     // back in the first dialog: now the copy goes, after its own box
     await expect(act(page, 0)).toHaveText('Kopie entfernen');

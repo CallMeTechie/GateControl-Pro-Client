@@ -159,8 +159,7 @@ test.describe('vault: signing keys from files', () => {
     const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gc-keys-out-')), 'kopie.jks');
     await answerSave(app, out);
     await page.locator('#vault-key-save').click();
-    await expect.poll(() => fs.existsSync(out)).toBe(true);
-    expect(fs.readFileSync(out).equals(Buffer.from(V.files['upload.jks'], 'base64'))).toBe(true);
+    await expect.poll(() => fs.existsSync(out) && fs.readFileSync(out).equals(Buffer.from(V.files['upload.jks'], 'base64'))).toBe(true);
     expect((await saveAsked(app)).defaultPath).toBe('upload-keystore.jks');
     await page.locator('#vault-copy-base64').click();
     await expect.poll(() => clip(app)).toBe(V.files['upload.jks']);

@@ -49,7 +49,7 @@ test.describe('the editor of a note', () => {
     await x.title.fill('Neuer Titel');
     await x.other.click();
     await expect.poll(x.body, { timeout: 15000 }).toBe('Unterwegs und weiter');
-    expect(x.n.srv.state.notes.get(41).title).toBe('Neuer Titel');
+    await expect.poll(() => x.n.srv.state.notes.get(41).title).toBe('Neuer Titel');
   });
 
   test('typed on during a slow request, then "Abbrechen": what was typed is saved', async ({ launchApp, mock }) => {

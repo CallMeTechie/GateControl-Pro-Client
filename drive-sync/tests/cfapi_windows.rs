@@ -159,7 +159,9 @@ fn real_sync_root_roundtrip() {
         }
         svc.handle(Command::SyncNow).unwrap();
         let p_fotos = area.join("Fotos");
-        wait_for("Fotos", || fs.stat(&p_fotos.join("Bild 14.jpg")).ok().flatten().is_some());
+        // alle 15 (angelegt wird nach Namen: „Bild 14“ kommt vor „Bild 2“), und der Abgleich ist fertig
+        wait_for("Fotos", || (0..15).all(|i| fs.stat(&p_fotos.join(format!("Bild {i}.jpg"))).ok().flatten().is_some()));
+        wait_for("Abgleich fertig", || svc.status().state == "idle");
         let st = Proc::new("cmd").args(["/C", "rmdir", "/S", "/Q"]).arg(&p_fotos).status().unwrap();
         assert!(st.success());
         wait_for("Nachfrage", || svc.status().mass_delete.is_some());

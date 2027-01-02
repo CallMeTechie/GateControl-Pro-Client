@@ -29,7 +29,7 @@ test.describe('medien ordner', () => {
     await page.locator('#nav-medien').click();
     const p = page$(page);
     await expect.poll(() => md.pairs, { timeout: 30000 }).toBe(1);
-    expect(md.log.some((x) => x.path === 'v1/sources/sh-1/secret')).toBe(true);
+    await expect.poll(() => md.log.some((x) => x.path === 'v1/sources/sh-1/secret')).toBe(true);
     expect(await page.content()).not.toContain(dav.password);
 
     // the overview: the share's chip; Leuchtfeuer from the NAS with its mark, Kobaltnacht once (Jellyfin's)
