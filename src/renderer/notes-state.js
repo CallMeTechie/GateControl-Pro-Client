@@ -971,18 +971,23 @@
 				if (left) break; // (cancelled or left while this one waited)
 				const v = o.read();
 				if (raw(v) === saved) break;
+				state('saving');
 				running = send(v).finally(() => { running = null; });
 				r = await running;
+				state(!good(r) ? 'unsaved' : raw(o.read()) === saved ? 'saved' : 'saving');
 				o.said(good(r) ? null : r);
 				if (good(r)) o.done(r.note);
 				else if (!left && !(r && FINAL.includes(r.code))) later(5000);
 			} while (all && good(r));
 			return r;
 		};
+		// 'saving' (typed, or under way) | 'saved' | 'unsaved' (the last request failed)
+		let last = 'saved';
+		const state = (s) => { if (s === last || left) return; last = s; if (o.state) o.state(s); };
 		const later = (ms = 2500) => { o.clearTimeout(timer); if (!left) timer = o.setTimeout(() => save(false), ms); };
 		return {
 			save,
-			later: () => later(),
+			later: () => { later(); if (last !== 'unsaved') state(raw(o.read()) === saved && !running ? 'saved' : 'saving'); },
 			/** Left for good, nothing more is saved (waits for the request under way). */
 			drop: () => { left = true; o.clearTimeout(timer); return free(); },
 			/** Another login: nothing of this goes out any more, whatever still waits. */

@@ -172,4 +172,23 @@ test.describe('the editor of a note', () => {
     await x.page.locator('[data-act="discard"]').click();
     await expect(x.ta).toHaveCount(0);
   });
+
+  test('the word beside the notebook says what is so', async ({ launchApp, mock }) => {
+    const x = await open({ launchApp, mock });
+    await x.page.evaluate(() => window.gatecontrol.locale.set('de'));
+    const word = x.d.locator('.nz-state');
+    await x.ta.fill('A');
+    await expect(word).toHaveText('wird gespeichert …');
+    await expect(word).toHaveText('gespeichert', { timeout: 15000 });
+    await x.how('fail');
+    await x.ta.fill('B');
+    await expect(word).toHaveText('nicht gespeichert', { timeout: 15000 });
+    if (process.env.GC_E2E_SHOTS) await x.page.screenshot({ path: `${process.env.GC_E2E_SHOTS}/notiz-stand.png` });
+    await x.other.click();
+    await x.page.waitForTimeout(500);
+    await x.root.locator('.nz-nc[data-id="41"]').click();
+    await expect(word).toHaveText('nicht gespeichert');
+    await x.how(null);
+    await expect(word).toHaveText('gespeichert', { timeout: 15000 });
+  });
 });

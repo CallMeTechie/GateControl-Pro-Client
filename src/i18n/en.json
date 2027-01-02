@@ -5428,6 +5428,8 @@
     "discardText": "It is not saved yet and will be lost.",
     "discardNo": "Keep writing",
     "discardYes": "Discard",
+    "stateSaving": "saving …",
+    "stateUnsaved": "not saved",
     "noteDraft": "The note was not saved: {{ why }} Open it again, your text is still there.",
     "noteLost": "The last change to the note was not saved: {{ why }}",
     "refused": {
