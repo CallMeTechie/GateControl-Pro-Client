@@ -289,6 +289,7 @@ const { systemExe, isInstalled } = require('@gatecontrol/client-core/src/utils/w
 const { noUserFiles } = require('./no-user-files');
 const { switchKillSwitch, liftKillSwitch } = require('./killswitch-setting');
 const { createStartGuard } = require('./start-guard');
+const { rememberSize } = require('./window-size');
 const { promisify: _promisify } = require('util');
 const execFileAsync = _promisify(_execFile);
 // what the tray shows for an RDP session (its name, the address only without one; same as the window)
@@ -750,11 +751,7 @@ function createWindow() {
     }
   });
 
-  mainWindow.on('resize', () => {
-    const [width, height] = mainWindow.getSize();
-    store.set('app.windowWidth', width);
-    store.set('app.windowHeight', height);
-  });
+  rememberSize(mainWindow, { store, log });
 
   mainWindow.on('close', (e) => {
     if (!app.isQuitting) {

@@ -88,18 +88,18 @@
 	/** After a reload: the mails still in the list stay ticked; a selection from "Alle" keeps its ids. */
 	function prune(sel, items) {
 		if (!sel || !(sel.ids instanceof Set)) return null;
-		if (sel.all) return sel;
+		if (sel.all || sel.wide) return sel;
 		const keep = new Set((Array.isArray(items) ? items : []).map((m) => m.id));
 		const ids = new Set([...sel.ids].filter((x) => keep.has(x)));
 		return ids.size ? { ids, anchor: keep.has(sel.anchor) ? sel.anchor : null, all: null } : null;
 	}
 
-	/** Mails gone (moved, deleted) leave the selection; null when none is left. */
+	/** Mails gone (moved, deleted) leave the selection; null when none is left. `wide`: of "Alle", the rest of it need not be loaded. */
 	function without(sel, gone) {
 		if (!sel || !(sel.ids instanceof Set)) return null;
 		const g = new Set(gone || []);
 		const ids = new Set([...sel.ids].filter((x) => !g.has(x)));
-		return ids.size ? { ids, anchor: g.has(sel.anchor) ? null : sel.anchor, all: sel.all && ids.size === sel.ids.size ? sel.all : null } : null;
+		return ids.size ? { ids, anchor: g.has(sel.anchor) ? null : sel.anchor, all: sel.all && ids.size === sel.ids.size ? sel.all : null, ...(sel.all || sel.wide ? { wide: true } : {}) } : null;
 	}
 
 	/**
